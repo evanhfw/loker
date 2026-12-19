@@ -88,7 +88,7 @@ Use a distinct `600` env file for staging vs production owner credentials. `go/c
 cd elt && uv run loker-pipeline migrate
 ```
 
-Run the bootstrap before ELT `0004_gold_public_read.sql`, because that migration grants access to the new `loker_gold_ro` roles. Run ELT migration `0005_public_job_contract.sql` before the next `dbt build`, which builds `gold.public_job` / `gold.job_private` and refreshes the narrow grant via the model post-hook.
+Run the bootstrap before ELT `0004_gold_public_read.sql`, because that migration grants access to the new `loker_gold_ro` roles. Run ELT migration `0005_public_job_contract.sql` before the next `dbt build`, which builds `gold.public_job` / `gold.job_private` and refreshes the narrow grant via the model post-hook. Apply ELT `0009_freshness_v2.sql` for lifecycle timestamps, `ops.close_report`, `ops.sweep_budget`, and narrow `loker_api*` grants (close-report writes, `silver.job` status updates, and `gold.public_job_tombstone` reads only; never `gold.job_private`); the tombstone view post-hook keeps the grant after rebuilds.
 
 App migration `0003_embeddings.sql` runs after `0002_grants.sql` and creates schema `loker_vectors` with guarded pgvector/array fallback and grants for `loker_embed_sync*` + local read roles; see [`embeddings.md`](embeddings.md).
 
@@ -175,4 +175,8 @@ Defined in [`db/migrations/0001_schema.sql`](../db/migrations/0001_schema.sql) u
 
 Migration `0005_core_data.sql` adds optimistic-concurrency `version` columns for `user_profile`, `job_preference`, `fact_bank_item`, `cv_document`, `saved_job`, `application`, and `tailored_resume`; adds `fact_bank_item.source` (`manual|cv|ai|import`), `verified_at`, and `deleted_at` (backfilling `verified_at` for already-verified facts); adds list indexes; and replaces `loker_vectors.profile_source` so soft-deleted facts are excluded while keeping the view owner/grants. Existing rows keep defaults (`version = 1`, `source = 'manual'`). It is additive and safe on fresh or existing app databases; `loker_ai` still cannot write facts/sessions or version columns.
 
+`close_report` stores user reports that a listing is closed. Migration `0007_close_report_v2.sql` adds opaque hashed `reporter_key` (no raw PII, emails, IPs, or free-text notes) with one report per reporter/job; authenticated `user_id` stays optional. Threshold: ≥2 unique reports, or 1 when the listing's `last_verified_at` is older than 3 days → Go API records the report in `app.close_report` and, through `ELT_DATABASE_URL`, in ELT `ops.close_report`, marking the job `stale` and queuing it for the priority sweeper. `fact_bank_item` is the single source of profile facts; Python AI has no write grant to it, and approval writes stay in Go API.
+
 Migration `0003_embeddings.sql` adds schema `loker_vectors` (`job_embedding`, `profile_embedding`, `sync_run`, owner-privilege `profile_source` view) for job and profile 1024-dim vectors with model/version/dim/content_hash. App roles get local `SELECT`; only `loker_embed_sync*` writes via the z6 batch sync. See [`embeddings.md`](embeddings.md).
+
+ELT migration `0009_freshness_v2.sql` adds `last_checked_at`/`closed_at`/`status_reason` to `silver.job`, `ops.close_report`, `ops.sweep_budget`, and narrow `loker_api*` grants for close-report writes and tombstone reads; `0004_gold_public_read.sql` remains the public-read boundary.

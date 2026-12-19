@@ -54,8 +54,9 @@ func TestOpenAPIMatchesHandlers(t *testing.T) {
 				Logger: logger,
 			})
 			core.RegisterRoutes(m, core.Deps{
-				Auth:   authHandler,
-				Logger: logger,
+				Auth:               authHandler,
+				Logger:             logger,
+				DisableReportRoute: true,
 			})
 		},
 	})

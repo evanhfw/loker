@@ -20,6 +20,7 @@ import (
 	"github.com/evanhfw/loker/go/internal/core"
 	"github.com/evanhfw/loker/go/internal/database"
 	"github.com/evanhfw/loker/go/internal/email"
+	jobsvc "github.com/evanhfw/loker/go/internal/jobs"
 	"github.com/evanhfw/loker/go/internal/server"
 	"github.com/evanhfw/loker/go/internal/telemetry"
 )
@@ -51,14 +52,14 @@ func main() {
 	cfg := telemetry.LoadConfig("loker-api")
 	logger := telemetry.NewLogger(cfg)
 
-	var jobs publicJobStore
+	var goldPool *pgxpool.Pool
 	if dsn := strings.TrimSpace(os.Getenv("GOLD_DATABASE_URL")); dsn != "" {
 		pool, err := pgxpool.New(context.Background(), dsn)
 		if err != nil {
 			logger.Error("GOLD_DATABASE_URL is invalid; job endpoints disabled", "error_type", fmt.Sprintf("%T", err))
 		} else {
+			goldPool = pool
 			defer pool.Close()
-			jobs = &pgJobStore{pool: pool}
 		}
 	} else {
 		logger.Info("GOLD_DATABASE_URL not set; job endpoints disabled")
@@ -83,6 +84,23 @@ func main() {
 		}
 		metrics.RegisterDBStats(db, cfg)
 		defer db.Close()
+	}
+
+	var eltDB *sql.DB
+	eltDSN := strings.TrimSpace(os.Getenv("ELT_DATABASE_URL"))
+	if eltDSN == "" {
+		eltDSN = strings.TrimSpace(os.Getenv("GOLD_DATABASE_URL"))
+	}
+	if eltDSN != "" {
+		eltDB, err = database.Open(eltDSN)
+		if err != nil {
+			logger.Error("elt database config failed; close reports and tombstones disabled", "error_type", fmt.Sprintf("%T", err))
+			eltDB = nil
+		} else {
+			defer eltDB.Close()
+		}
+	} else {
+		logger.Warn("ELT_DATABASE_URL is not set; close reports and tombstones disabled")
 	}
 
 	authCfg := auth.LoadConfig()
@@ -116,6 +134,14 @@ func main() {
 	if db != nil {
 		coreStore = core.NewStore(db)
 	}
+	var jobs publicJobStore
+	if goldPool != nil {
+		store := &pgJobStore{pool: goldPool, eltDB: eltDB}
+		if db != nil {
+			store.reports = jobsvc.New(db, eltDB)
+		}
+		jobs = store
+	}
 	var jobResolver core.JobResolver
 	if jobs != nil {
 		jobResolver = coreJobResolver{store: jobs}
@@ -136,11 +162,12 @@ func main() {
 				Logger:   logger,
 			})
 			core.RegisterRoutes(mux, core.Deps{
-				Auth:   authHandler,
-				Store:  coreStore,
-				Jobs:   jobResolver,
-				Logger: logger,
-				Limits: core.LoadLimits(),
+				Auth:               authHandler,
+				Store:              coreStore,
+				Jobs:               jobResolver,
+				Logger:             logger,
+				Limits:             core.LoadLimits(),
+				DisableReportRoute: true,
 			})
 		},
 	})

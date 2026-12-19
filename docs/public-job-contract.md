@@ -125,12 +125,26 @@ Endpoints (see `go/cmd/api/jobs.go`):
 
 - `GET /v1/jobs?limit=20` — active safe jobs, newest first; `limit` 1..100
   (default 20). Returns `{"jobs": [...], "count": N}`.
-- `GET /v1/jobs/{slug}` — one safe job or 404.
-- `POST /v1/jobs/{slug}/report` — authenticated close report (`{"reason":"closed"}`), returns `202` and upserts `app.close_report` per user/job; rate-limited per user.
+- `GET /v1/jobs/{slug}` — one safe job or 404. If `ELT_DATABASE_URL` is
+  configured and the slug is closed/stale/expired, returns `410` with tombstone
+  metadata (`status`, `status_reason`, `last_checked_at`, `apply_disabled`).
+- `POST /v1/jobs/{slug}/report` — public close report with JSON
+  `{"reason":"closed"}` (allowed reasons `closed`, `expired`, `not_found`,
+  `other`; free text is discarded). Auth is optional; reporter identity is
+  hashed with `LOKER_REPORT_HASH_SALT` (or the shared default salt) before
+  storage. One report per reporter/job in `app.close_report` and ELT
+  `ops.close_report`; threshold ≥2 unique reports, or 1 when `last_verified_at`
+  is older than 3 days, marks the job `stale` (`status_reason='user_report'`)
+  and queues it for the priority sweeper. First report returns `201`; duplicate
+  returns `200`; missing/unpublished slug returns `404`.
 
 The API selects an explicit column list matching the table above; raw JD is not
-in the Go struct or SQL query. When `GOLD_DATABASE_URL` is unset the endpoints
-return `503 {"error":"jobs storage unavailable"}`; `/healthz` stays available.
+in the Go struct or SQL query. Close-report writes use the narrow
+`ELT_DATABASE_URL` role grants from `elt/sql/migrations/0009_freshness_v2.sql`
+(`ops.close_report`, status fields on `silver.job`, and `gold.public_job_tombstone`
+only; never `gold.job_private`). When `GOLD_DATABASE_URL` is unset the read
+endpoints return `503 {"error":"jobs storage unavailable"}`; `/healthz` stays
+available.
 
 Sample `GET /v1/jobs` response item:
 

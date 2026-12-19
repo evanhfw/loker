@@ -81,6 +81,14 @@ JSON logs continue to work and no network export is attempted.
   - `loker_llm_calls_total{model,status}`, `loker_llm_tokens_total{model,token_type}`,
     `loker_llm_call_duration_seconds{model}`, `loker_llm_cost_usd_total{model}`,
     `loker_llm_spend_cap_usd` (Python AI)
+  - ELT freshness (`loker-pipeline metrics`, optional textfile via `LOKER_ELT_METRICS_PATH`):
+    `loker_elt_jobs_total{status}`, `loker_elt_closed_total`, `loker_elt_stale_ratio`,
+    `loker_elt_public_active`, `loker_elt_expired_active`, `loker_elt_sweep_closed_total`,
+    `loker_elt_sweep_failures_total`, `loker_elt_sweep_requests_total`,
+    `loker_elt_sweep_budget_used{source}`, `loker_elt_sweep_budget_limit{source}`.
+    ELT Telegram alerts also emit `sweep_failures` (failed/transient sweep threshold),
+    `closed_spike` (mass closure), and `stale_ratio_high` (≥50% stale of active+stale, ≥20 jobs)
+    into `ops.alert_log` with dedupe.
 - **Trace attributes**: `service.name`, `service.version`,
   `deployment.environment.name`; HTTP spans use method/route/status only.
   Worker CV spans (`worker.poll`, `job.process`, `cv.fetch`, `cv.extract`,

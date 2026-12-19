@@ -1,8 +1,10 @@
 import { injectTraceHeaders } from '../server/telemetry';
 import {
   isSafeSlug,
+  parseJobTombstone,
   parsePublicJob,
   parsePublicJobsResponse,
+  type JobTombstone,
   type PublicJob,
 } from './jobs';
 
@@ -87,11 +89,16 @@ export async function fetchPublicJobs(options: FetchJobsOptions = {}): Promise<P
   return parsePublicJobsResponse(body, options.now);
 }
 
-export async function fetchPublicJob(
+export type PublicJobDetail =
+  | { kind: 'active'; job: PublicJob }
+  | { kind: 'closed'; tombstone: JobTombstone }
+  | { kind: 'missing' };
+
+export async function fetchPublicJobDetail(
   slug: string,
   options: FetchJobsOptions = {},
-): Promise<PublicJob | null> {
-  if (!isSafeSlug(slug)) return null;
+): Promise<PublicJobDetail> {
+  if (!isSafeSlug(slug)) return { kind: 'missing' };
   const origin = httpOrigin(options.origin, getApiOrigin(options.env));
   const fetchImpl = options.fetchImpl ?? fetch;
   const signal = options.signal ?? AbortSignal.timeout(4000);
@@ -107,7 +114,15 @@ export async function fetchPublicJob(
       503,
     );
   }
-  if (response.status === 404) return null;
+  if (response.status === 404) return { kind: 'missing' };
+  if (response.status === 410) {
+    try {
+      const tombstone = parseJobTombstone(await response.json());
+      return tombstone ? { kind: 'closed', tombstone } : { kind: 'missing' };
+    } catch {
+      return { kind: 'missing' };
+    }
+  }
   if (!response.ok) {
     throw new JobsApiError(`job API returned ${response.status}`, response.status);
   }
@@ -117,7 +132,16 @@ export async function fetchPublicJob(
   } catch {
     throw new JobsApiError('job API returned invalid JSON', 502);
   }
-  return parsePublicJob(body, options.now);
+  const job = parsePublicJob(body, options.now);
+  return job ? { kind: 'active', job } : { kind: 'missing' };
+}
+
+export async function fetchPublicJob(
+  slug: string,
+  options: FetchJobsOptions = {},
+): Promise<PublicJob | null> {
+  const detail = await fetchPublicJobDetail(slug, options);
+  return detail.kind === 'active' ? detail.job : null;
 }
 
 export interface ReportJobResult {

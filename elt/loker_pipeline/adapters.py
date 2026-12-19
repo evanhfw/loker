@@ -1039,11 +1039,18 @@ def adapter_karircom(ctx: RunContext, q: dict):
                 sal = f"Rp {int(lo):,} - {int(hi):,}".replace(",", ".")
             elif lo:
                 sal = f"Rp {int(lo):,}".replace(",", ".")
+            exp = None
+            for key in ("expires_at", "expired_at", "valid_through", "validThrough"):
+                if it.get(key):
+                    exp = _wib_dt(it.get(key))
+                    if exp:
+                        break
             out.append(_rec(
                 "karircom", oid, title, it.get("company_name") or "", it.get("description") or "",
                 "", f"https://karir.com/search-lowongan/job/{oid}", sal,
                 extra=it.get("salary_info") or "",
                 posted_at=_wib_dt(it.get("posted_at")),
+                expires_at=exp,
             ))
         total = int(d.get("total_opportunities") or 0)
         offset += len(items)
@@ -1161,12 +1168,19 @@ def adapter_techinasia(ctx: RunContext, q: dict):
                     sal = f"{cur}{int(lo):,} - {cur}{int(hi):,}".replace(",", ".")
                 elif lo:
                     sal = f"{cur}{int(lo):,}".replace(",", ".")
+            exp = None
+            for key in ("expires_at", "expired_at", "valid_through", "validThrough", "expiry_date"):
+                if hit.get(key):
+                    exp = _wib_dt(hit.get(key))
+                    if exp:
+                        break
             out.append(_rec(
                 "techinasia", oid, title, company.get("name") or "Tech in Asia",
                 loc, wt, f"https://www.techinasia.com/jobs/{oid}", sal,
                 extra=extra, description=(desc[:15000] if desc else None),
                 posted_at=_wib_dt(hit.get("published_at")),
                 work_arrangement=arr,
+                expires_at=exp,
             ))
         nb = int(data.get("nbHits") or 0)
         if len(hits) < 200 or (page + 1) * 200 >= nb:

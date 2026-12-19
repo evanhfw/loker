@@ -21,12 +21,16 @@ type JobResolver interface {
 
 // Deps are the runtime dependencies of the core data routes.
 type Deps struct {
-	Auth   *auth.Handler
-	Store  *Store
-	Jobs   JobResolver
-	Logger *slog.Logger
-	Limits Limits
-	Now    func() time.Time
+	Auth  *auth.Handler
+	Store *Store
+	Jobs  JobResolver
+	// DisableReportRoute lets the public jobs API own POST /v1/jobs/{slug}/report
+	// (issue #11 public report + ELT tombstone flow); core tests can keep exercising
+	// the authenticated handler directly.
+	DisableReportRoute bool
+	Logger             *slog.Logger
+	Limits             Limits
+	Now                func() time.Time
 }
 
 // Handler serves authenticated user data endpoints.
@@ -118,11 +122,17 @@ func RegisterRoutes(mux *http.ServeMux, deps Deps) {
 	h := NewHandler(deps)
 	for _, spec := range routes {
 		spec := spec
+		if deps.DisableReportRoute && spec.path == "/v1/jobs/{slug}/report" {
+			continue
+		}
 		mux.Handle(spec.method+" "+spec.path, h.wrap(spec.csrf, func(w http.ResponseWriter, r *http.Request, user auth.User) {
 			spec.handler(h, w, r, user)
 		}))
 	}
 	for _, path := range []string{"/v1/me", "/v1/me/", "/v1/jobs/{slug}/report"} {
+		if deps.DisableReportRoute && strings.Contains(path, "/report") {
+			continue
+		}
 		mux.Handle("OPTIONS "+path, h.wrap(false, func(http.ResponseWriter, *http.Request, auth.User) {}))
 	}
 }

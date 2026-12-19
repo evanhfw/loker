@@ -7,10 +7,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/evanhfw/loker/go/internal/jobs"
 )
 
 type fakeJobStore struct {
@@ -89,6 +92,131 @@ func TestPublicJobsResponseIsSafeAndBounded(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("%s status = %d, want 400", path, rec.Code)
 		}
+	}
+}
+
+type fakeReportStore struct {
+	fakeJobStore
+	tombstone    *jobTombstone
+	reportResult jobs.ReportResult
+	reportErr    error
+	gotSlug      string
+	gotIdentity  string
+	gotReason    string
+	reportCalls  int
+}
+
+func (f *fakeReportStore) ReportClosed(_ context.Context, slug, identity, reason string) (jobs.ReportResult, error) {
+	f.reportCalls++
+	f.gotSlug = slug
+	f.gotIdentity = identity
+	f.gotReason = reason
+	return f.reportResult, f.reportErr
+}
+
+func (f *fakeReportStore) GetTombstone(_ context.Context, _ string) (*jobTombstone, error) {
+	return f.tombstone, nil
+}
+
+func TestCloseReportRouteRecordsAndDedupes(t *testing.T) {
+	store := &fakeReportStore{
+		fakeJobStore: fakeJobStore{jobs: []publicJob{{JobKey: 7, Slug: "data-analyst-7", Verified: true}}},
+		reportResult: jobs.ReportResult{Reported: true, Reports: 1, Status: "open"},
+	}
+	mux := http.NewServeMux()
+	registerJobRoutes(mux, store, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/jobs/data-analyst-7/report", strings.NewReader(`{"reason":"closed"}`))
+	req.Header.Set("X-Reporter-Id", "visitor@example.com")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("first report status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if store.reportCalls != 1 || store.gotSlug != "data-analyst-7" || store.gotReason != "closed" {
+		t.Fatalf("unexpected report call: calls=%d slug=%q reason=%q", store.reportCalls, store.gotSlug, store.gotReason)
+	}
+	if store.gotIdentity != "visitor@example.com" {
+		t.Fatalf("unexpected reporter identity: %q", store.gotIdentity)
+	}
+
+	store.reportResult = jobs.ReportResult{Reported: false, Duplicate: true, Reports: 1, Status: "open"}
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("duplicate report status = %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCloseReportRouteValidationAndFallbackIdentity(t *testing.T) {
+	store := &fakeReportStore{
+		fakeJobStore: fakeJobStore{jobs: []publicJob{{JobKey: 7, Slug: "data-analyst-7", Verified: true}}},
+		reportResult: jobs.ReportResult{Reported: true, Reports: 1, Status: "open"},
+	}
+	mux := http.NewServeMux()
+	registerJobRoutes(mux, store, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/jobs/data-analyst-7/report", strings.NewReader("not-json")))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad body status = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/jobs/data-analyst-7/report", nil))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("anonymous report status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if strings.TrimSpace(store.gotIdentity) == "" {
+		t.Fatal("anonymous reporter identity should be non-empty")
+	}
+	if store.gotReason != "closed" {
+		t.Fatalf("default reason = %q, want closed", store.gotReason)
+	}
+
+	store.reportErr = jobs.ErrNotFound
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/jobs/missing/report", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("missing job report status = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	unavailable := http.NewServeMux()
+	registerJobRoutes(unavailable, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	rec = httptest.NewRecorder()
+	unavailable.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/jobs/data-analyst-7/report", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unavailable report status = %d", rec.Code)
+	}
+}
+
+func TestClosedJobDetailReturnsTombstone(t *testing.T) {
+	reason := "soft_404"
+	checked := time.Now().UTC().Truncate(time.Second)
+	store := &fakeReportStore{
+		tombstone: &jobTombstone{
+			JobKey: 9, Slug: "closed-role-9", Status: "closed", StatusReason: &reason,
+			Title: "Closed Role", Company: "Example", Location: "Jakarta",
+			LastCheckedAt: &checked, ApplyDisabled: true,
+		},
+	}
+	mux := http.NewServeMux()
+	registerJobRoutes(mux, store, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/jobs/closed-role-9", nil))
+	if rec.Code != http.StatusGone {
+		t.Fatalf("closed detail status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode tombstone: %v", err)
+	}
+	if body["status"] != "closed" || body["apply_disabled"] != true || body["last_checked_at"] == nil {
+		t.Fatalf("unexpected tombstone body: %s", rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "description") {
+		t.Fatalf("tombstone exposed raw JD field: %s", rec.Body.String())
 	}
 }
 

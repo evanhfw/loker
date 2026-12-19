@@ -1006,6 +1006,7 @@ def _apply_update(conn, cur, job_key: int, fields: dict, mark_verified: bool = T
         vals.append(value)
     if mark_verified:
         sets.append("last_verified_at = now()")
+        sets.append("last_checked_at = now()")
     vals.append(job_key)
     cur.execute(f"UPDATE silver.job SET {', '.join(sets)} WHERE job_key = %s", vals)
     return True
@@ -1318,9 +1319,11 @@ def run_enrich(conn, source: str = "linkedin", limit: int = 10, delay: float = 0
                         continue
                     if res.status in (404, 410):
                         cur.execute(
-                            """UPDATE silver.job SET status='closed', last_verified_at=now()
+                            """UPDATE silver.job
+                               SET status='closed', status_reason=%s, closed_at=COALESCE(closed_at, now()),
+                                   last_checked_at=now(), last_verified_at=now()
                                WHERE job_key=%s""",
-                            (row["job_key"],),
+                            (f"enrich_http_{res.status}", row["job_key"]),
                         )
                         conn.commit()
                         fetcher.mark_parse(res.fetch_id, False, f"http {res.status}")

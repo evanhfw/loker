@@ -16,6 +16,7 @@ from . import (
     emit as emit_mod,
     embeddings,
     extract,
+    freshness,
     housekeeping,
     ingest,
     verdicts,
@@ -109,15 +110,20 @@ def cmd_nightly(args):
                 verdicts.load_verdicts(conn)
                 ing = ingest.run_ingest(conn, "nightly", only_source=args.only_source,
                                         limit_queries=args.limit_queries)
+                reports = freshness.process_close_reports(conn)
+                expired = ingest.expire_update(conn)
                 sw = {} if args.skip_sweep else ingest.run_sweep(conn, budget=args.sweep_budget)
                 stales = ingest.stale_update(conn)
                 zombies = ingest.zombie_update(conn)
                 ex = {} if args.skip_extract else extract.run_extract(conn)
                 _dbt_build()
                 pr = ingest.prune_raw(conn, retention_days=args.prune_days)
+                metrics = freshness.write_metrics(conn, sweep_meta=sw or None)
                 fired = alerts.check_alerts(conn, run_id=ing["run_id"])
-                print(json.dumps({"ingest": ing, "sweep": sw, "stale": stales, "zombies": zombies,
-                                  "extract": ex, "prune": pr, "alerts": fired},
+                print(json.dumps({"ingest": ing, "reports": reports, "expired": expired,
+                                  "sweep": sw, "stale": stales, "zombies": zombies,
+                                  "extract": ex, "prune": pr, "metrics": metrics["metrics"],
+                                  "metrics_path": metrics["path"], "alerts": fired},
                                  ensure_ascii=False, default=str))
             except Exception as e:
                 try:
@@ -173,6 +179,58 @@ def cmd_sweep(args):
     conn = _connect()
     try:
         print(json.dumps(ingest.run_sweep(conn, budget=args.budget), ensure_ascii=False, default=str))
+    finally:
+        conn.close()
+
+
+def cmd_expire(args):
+    conn = _connect()
+    try:
+        print(json.dumps({
+            "expired": ingest.expire_update(conn),
+            "stale": ingest.stale_update(conn),
+            "zombie": ingest.zombie_update(conn),
+        }, ensure_ascii=False))
+    finally:
+        conn.close()
+
+
+def cmd_process_reports(args):
+    conn = _connect()
+    try:
+        print(json.dumps(freshness.process_close_reports(conn), ensure_ascii=False))
+    finally:
+        conn.close()
+
+
+def cmd_report_closed(args):
+    conn = _connect()
+    try:
+        res = freshness.submit_close_report(
+            conn, args.job_key,
+            reporter_identity=args.reporter,
+            reporter_key=args.reporter_key,
+            reason=args.reason,
+        )
+        print(json.dumps(res, ensure_ascii=False, default=str))
+    finally:
+        conn.close()
+
+
+def cmd_metrics(args):
+    conn = _connect()
+    try:
+        out = freshness.write_metrics(conn, path=args.path)
+        print(out["text"], end="")
+    finally:
+        conn.close()
+
+
+def cmd_audit_closed(args):
+    conn = _connect()
+    try:
+        print(json.dumps(freshness.audit_closed_jobs(conn, sample=args.sample),
+                         ensure_ascii=False, default=str))
     finally:
         conn.close()
 
@@ -375,6 +433,21 @@ def build_parser():
     s = sub.add_parser("sweep", help="jalankan sweeper saja")
     s.add_argument("--budget", type=int, default=1500)
 
+    sub.add_parser("expire", help="tutup job expired + tandai stale/zombie")
+    sub.add_parser("process-reports", help="terapkan threshold close_report")
+
+    rc = sub.add_parser("report-closed", help="catat laporan tutup (tanpa PII mentah)")
+    rc.add_argument("--job-key", type=int, required=True)
+    rc.add_argument("--reporter", help="identitas reporter (di-hash sebelum disimpan)")
+    rc.add_argument("--reporter-key", help="hash opaque reporter (dari API)")
+    rc.add_argument("--reason", help="closed|expired|not_found|other")
+
+    mx = sub.add_parser("metrics", help="cetak/ tulis metrik freshness Prometheus")
+    mx.add_argument("--path", help="tulis juga ke file (env LOKER_ELT_METRICS_PATH)")
+
+    ac = sub.add_parser("audit-closed", help="audit sampel job closed (default 20)")
+    ac.add_argument("--sample", type=int, default=20)
+
     sub.add_parser("load-verdicts")
     pr = sub.add_parser("prune")
     pr.add_argument("--days", type=int, default=21)
@@ -430,6 +503,11 @@ HANDLERS = {
     "enrich": cmd_enrich,
     "extract": cmd_extract,
     "sweep": cmd_sweep,
+    "expire": cmd_expire,
+    "process-reports": cmd_process_reports,
+    "report-closed": cmd_report_closed,
+    "metrics": cmd_metrics,
+    "audit-closed": cmd_audit_closed,
     "load-verdicts": cmd_load_verdicts,
     "prune": cmd_prune,
     "coverage": cmd_coverage,
