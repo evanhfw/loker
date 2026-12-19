@@ -65,7 +65,7 @@ Live staging setup (not run from repo/CI; no real secrets in repo):
 4. Keep `EMAIL_LIVE_SEND=false` in staging until the email domain-auth checklist in [`../docs/email.md`](../docs/email.md) passes; email rows are enqueued in `app.email_outbox`, and live staging sends require `EMAIL_TEST_RECIPIENT` allowlisting.
 5. Verify `/healthz` and `GET /v1/auth/csrf`; full frontend login wiring is tracked separately.
 
-Secrets are supplied by the host environment, never committed ([`.env.example`](../.env.example)).
+Secrets are supplied by the host environment, never committed ([`.env.example`](../.env.example)). R2 env names and scoped tokens are in [`docs/env-inventory.md`](../docs/env-inventory.md) and [`docs/object-storage.md`](../docs/object-storage.md); set `R2_STORAGE_MODE=live` only on staging/production hosts.
 
 ## Core data API (#15)
 
@@ -83,12 +83,14 @@ Authenticated routes require the `loker_session` cookie; state-changing routes r
 | `GET`, `PATCH`, `DELETE` | `/v1/me/facts/{id}` | Get, versioned edit, or soft-delete a fact. |
 | `POST` | `/v1/me/facts/{id}/approve` | Approves/verifies a fact (optional `?version=`); idempotent once verified. |
 | `GET`, `POST` | `/v1/me/cvs` | CV metadata list/register. `POST` validates filename, PDF/DOCX MIME, 1..2 MiB size, optional SHA-256, and `cvs/{user_id}/` R2 key; enforces per-user upload rate limit and active CV quota (`429` + `Retry-After` for windowed limit). |
-| `POST` | `/v1/me/cvs/upload` | Multipart `file` (PDF/DOCX, max 2 MiB, content-validated) plus optional `role_tag`/`include_in_ai_memory`. Stores bytes in private R2 under `cvs/{user_id}/`, inserts `cv_document` + `cv_parse` queue job in one transaction, and returns `201 CV`. Fails closed `503` when R2 is unconfigured/unavailable. |
+| `POST` | `/v1/me/cvs/upload` | Multipart `file` (PDF/DOCX, max 2 MiB, content-validated) plus optional `role_tag`/`include_in_ai_memory`. Stores bytes in private R2 under `cvs/{user_id}/` via `internal/storage`, inserts `cv_document` + `cv_parse` queue job in one transaction, and returns `201 CV`. Fails closed `503` when R2 is unconfigured/unavailable. |
 | `GET` | `/v1/me/fact-proposals` | Paginated `app.fact_proposal` candidates (`status=pending|approved|rejected`, default `pending`) with plain-text source snippets for UI review. |
 | `POST` | `/v1/me/fact-proposals/{id}/approve` | Optional JSON reviewer edits; validates the merged fact, rejects `[X]`/`[N]` placeholder values and empty facts (`400`), atomically creates a verified `fact_bank_item` (`source=cv`) and marks the proposal approved. Re-approving is idempotent. |
 | `POST` | `/v1/me/fact-proposals/{id}/reject` | Marks a pending proposal rejected (discard); idempotent for rejected, `409` after approval. |
 | `POST` | `/v1/me/onboarding/complete` | Stamps `user_profile.onboarding_completed_at` once and returns the profile (idempotent). |
-| `GET`, `PATCH`, `DELETE` | `/v1/me/cvs/{id}` | Get, versioned metadata edit (`file_name`, `role_tag`, `include_in_ai_memory`), soft-delete. |
+| `GET`, `PATCH`, `DELETE` | `/v1/me/cvs/{id}` | Get, versioned metadata edit (`file_name`, `role_tag`, `include_in_ai_memory`), soft-delete (also deletes the private R2 object; failures are retried by orphan cleanup). |
+| `POST` | `/v1/me/cvs/{id}/upload-url` | Owner-only short-lived presigned PUT URL (signed `Content-Type` + `If-None-Match: *`, no overwrite). |
+| `POST` | `/v1/me/cvs/{id}/download-url` | Owner-only short-lived presigned GET URL. |
 | `GET`, `POST` | `/v1/me/saved-jobs` | Bookmark list; `POST` upserts by `job_key` (201 created / 200 updated). |
 | `PATCH`, `DELETE` | `/v1/me/saved-jobs/{job_key}` | Versioned note/snapshot edit or delete. |
 | `GET`, `POST` | `/v1/me/applications` | Tracker list (optional `stage` filter); create rejects duplicate user/job (`409`) and verifies owned tailored-resume/cover-letter refs. |
@@ -97,6 +99,8 @@ Authenticated routes require the `loker_session` cookie; state-changing routes r
 | `POST` | `/v1/jobs/{slug}/report` | Close report (see above). |
 
 Rate/quota hooks: `core.Limits` / `core.Limiter` enforce CV upload and close-report windows plus the active CV quota; `Limiter.AllowTailor` is the hook ready for tailoring endpoints in the AI workflow issue. Both use in-memory fixed windows (`shortcut: per-process counters; replace with shared storage before running multiple API replicas.`). CV uploads stage an object in R2 before transactionally recording metadata + queue job; if the DB write fails, the uploaded object is best-effort deleted. Raw CV bytes are never stored in Postgres, queue results, logs, or traces.
+
+Object storage (#26): `internal/storage` implements private R2 SigV4 upload/presigned PUT/GET/delete, validation (`cvs|exports/{user_id}/{uuid}.{ext}`, content-type/size limits), safe `R2_STORAGE_MODE=live|test|disabled` behavior (default `test` in-memory), delete on CV/account deletion, and `loker_storage_errors_total` metrics. API upload/download URL routes enforce authentication, CSRF, ownership, and TTL clamped to 30..900s (default 300s). Host wiring and rotation: [`docs/object-storage.md`](../docs/object-storage.md). The Go API never stores raw CV bytes in Postgres and never logs object keys/signed URLs.
 
 ### Tests (Postgres integration)
 

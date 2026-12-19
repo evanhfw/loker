@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Loker R2 orphan/export lifecycle cleanup
+
+[Timer]
+OnCalendar=*-*-* 04:45:00 UTC
+RandomizedDelaySec=300
+Persistent=false
+Unit=loker-storage-maintenance.service
+
+[Install]
+WantedBy=timers.target

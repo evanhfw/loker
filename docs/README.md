@@ -13,8 +13,9 @@
 - [`email.md`](email.md) — transactional email provider decision (Resend), sending-domain SPF/DKIM/DMARC setup, outbox/unsubscribe/suppression contract, staging capture mode, metrics/logs and live verification runbook.
 - [`deployment.md`](deployment.md) — staging/production Compose deploy, promotion, rollback, routing and resource budget.
 - [`observability.md`](observability.md) — OTLP endpoints, telemetry env vars, metrics/log/alert catalog, dashboard provisioning, local disable.
+- [`object-storage.md`](object-storage.md) — private Cloudflare R2 buckets, keys/presigned URLs, lifecycle/CORS, and encrypted offsite backups.
 - [`runbooks/deploy.md`](runbooks/deploy.md) — build, staging auto-deploy, production promotion by SHA, health checks, rollback.
-- [`runbooks/backup-restore.md`](runbooks/backup-restore.md) — pg-shared dump location/timer, scratch restore test, R2 offsite status.
+- [`runbooks/backup-restore.md`](runbooks/backup-restore.md) — pg-shared dump location/timer, scratch restore test, R2 encrypted offsite backup/restore.
 - [`runbooks/observability.md`](runbooks/observability.md) — Grafana/Tempo/Loki/Prometheus endpoints, OTLP ports, dashboards/alerts, trace/log checks.
 - [`runbooks/incidents.md`](runbooks/incidents.md) — first response for DB down, OVMS down, queue stuck, LLM spend kill-switch, leaked credentials.
 - [`runbooks/secrets.md`](runbooks/secrets.md) — rotation, emergency revocation, history scrub/archive, GitHub security settings and public-repo/Actions-log checks; no values.

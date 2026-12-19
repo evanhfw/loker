@@ -60,8 +60,11 @@ write `app.fact_bank_item` or approve proposals.
 3. Reject `size_bytes > 2097152` (2 MB) before R2; R2 fetch streams with a
    2 MB cap and signed SigV4 requests using `R2_ENDPOINT` (or
    `R2_ACCOUNT_ID`), `R2_BUCKET_CVS`, `R2_ACCESS_KEY_ID`,
-   `R2_SECRET_ACCESS_KEY`. The worker fetches by object key; raw bytes are
-   never written to Postgres, logs, metrics, trace attributes, or queue result.
+   `R2_SECRET_ACCESS_KEY`, and `R2_STORAGE_MODE` (`live` in staging/prod;
+   `test` in-memory no-op default; `disabled` fails closed). `R2_STORAGE_MODE`
+   and lifecycle rules are documented in [`object-storage.md`](object-storage.md).
+   The worker fetches by object key; raw bytes are never written to Postgres,
+   logs, metrics, trace attributes, or queue result.
 4. Extract text from PDF (`pypdf`) and DOCX (`word/document.xml` XML),
    rejecting encrypted, corrupted, unsupported, empty, oversized, missing, or
    hash-mismatched files with safe codes: `file_too_large`, `unsupported_file`,
@@ -117,11 +120,13 @@ auto-approve. `POST /v1/me/onboarding/complete` stamps
 
 ## Observability and privacy
 
-- Metrics: `loker_queue_depth{state=pending|processing|dead}`,
-  `loker_queue_oldest_age_seconds`, `loker_cv_parse_total{status=success|duplicate|failure}`,
-  `loker_cv_parse_duration_seconds`, `loker_worker_jobs_total{job_kind,status}`,
-  `loker_worker_dead_letters_total{job_kind}`,
-  `loker_worker_queue_wait_seconds{job_kind}`, plus worker heartbeat.
+ - Metrics: `loker_queue_depth{state=pending|processing|dead}`,
+   `loker_queue_oldest_age_seconds`, `loker_cv_parse_total{status=success|duplicate|failure}`,
+   `loker_cv_parse_duration_seconds`, `loker_worker_jobs_total{job_kind,status}`,
+   `loker_worker_dead_letters_total{job_kind}`,
+   `loker_worker_queue_wait_seconds{job_kind}`,
+   `loker_storage_errors_total{operation,code}` (safe codes only, never object
+   keys/URLs/bytes), plus worker heartbeat.
 - Traces: `worker.poll`, `job.process`, `cv.fetch`, `cv.extract`,
   `cv.proposals`, `cv.raw_delete` with safe identifiers/counts only; query
   strings, payloads, object keys, file names, snippets, emails, phones, and raw
@@ -150,11 +155,15 @@ user, uploads a tiny sanitized PDF to `R2_BUCKET_CVS`, inserts the
 pending proposals + no raw key/fact-bank rows, prints metadata counts only, and
 cleans up with `--cleanup` (omit it to inspect proposals; clean up SQL then).
 Requirements on staging host: migration `0006_cv_parsing.sql` applied, R2
-bucket/credentials set on both `api` and `worker` (`R2_*`), `QUEUE_DATABASE_URL` set, staging worker running the
-same image SHA as staging `api`/`ai`, and `WORKER_ALERT_WEBHOOK_URL` set if
-webhook alerts are desired. Verify queue metrics and no PII in Loki/Tempo before
-promoting production. No live staging/production commands are run from this
-repo checkout.
+bucket/CORS/credentials, `R2_STORAGE_MODE=live`, `R2_*` and `QUEUE_DATABASE_URL`
+set on both `api` and `worker`, staging worker running the same image SHA as
+staging `api`/`ai`, and `WORKER_ALERT_WEBHOOK_URL` set if webhook alerts are
+desired. Verify queue metrics, no PII in Loki/Tempo, raw object deleted, and
+`loker_storage_errors_total` not increasing before promoting production. Bucket
+setup, lifecycle, expire rules, signed URLs, and live smoke
+(`loker_ai.storage_smoke`) are documented in
+[`object-storage.md`](object-storage.md). No live staging/production commands
+are run from this repo checkout.
 
 ## Known limits
 

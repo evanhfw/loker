@@ -1660,6 +1660,88 @@
         }
       }
     },
+    "/v1/me/cvs/{id}/upload-url": {
+      "post": {
+        "tags": [
+          "cvs"
+        ],
+        "operationId": "createCVUploadURL",
+        "summary": "Create a short-lived presigned private R2 PUT URL for an owned CV",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ResourceID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Short-lived presigned PUT request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresignedRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/v1/me/cvs/{id}/download-url": {
+      "post": {
+        "tags": [
+          "cvs"
+        ],
+        "operationId": "createCVDownloadURL",
+        "summary": "Create a short-lived presigned private R2 GET URL for an owned CV",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ResourceID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Short-lived presigned GET request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresignedRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/v1/me/saved-jobs": {
       "get": {
         "tags": [
@@ -3535,6 +3617,44 @@
           },
           "has_more": {
             "type": "boolean"
+          }
+        }
+      },
+      "PresignedRequest": {
+        "type": "object",
+        "required": [
+          "url",
+          "method",
+          "headers",
+          "expires_at",
+          "expires_in"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "PUT",
+              "GET"
+            ]
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_in": {
+            "type": "integer",
+            "minimum": 30,
+            "maximum": 900
           }
         }
       },

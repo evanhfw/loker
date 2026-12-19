@@ -30,7 +30,7 @@ The application folders are initial skeletons; work is tracked in GitHub Issues.
 - **Frontend split**: `web/` Astro for content/SEO + animated landing; `app/` SvelteKit for authenticated workspace. Both Svelte 5 + Tailwind v4 + Bun.
 - **z6** runs ELT development and OpenVINO model serving only.
 - **Auth**: Google OAuth + magic link via email.
-- **Object storage**: Cloudflare R2 for CVs and generated files.
+- **Object storage**: private Cloudflare R2 buckets for CVs, generated files, and age-encrypted offsite Postgres backups; short-lived presigned URLs and lifecycle rules ([`docs/object-storage.md`](docs/object-storage.md)).
 - **AI workflows**: LangGraph for Plan with AI, Bank Profile chat, tailoring and cover letters; Python AI API and worker share one codebase.
 - **Observability**: Grafana + Prometheus + Loki + Alloy + Tempo on sumo-jkt; apps emit OTLP traces to Alloy, Prometheus metrics on `/metrics`, and trace-correlated JSON logs. See [`docs/observability.md`](docs/observability.md).
 

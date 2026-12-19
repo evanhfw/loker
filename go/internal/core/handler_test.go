@@ -251,6 +251,66 @@ func TestFactsCRUDApproveAndSoftDelete(t *testing.T) {
 	env.assertLogsSafe(t, alice.Email, "Example Co", "Senior Data Analyst")
 }
 
+func TestCVStoragePresignDeleteAndAccountDeletion(t *testing.T) {
+	env := newTestEnv(t)
+	alice := env.createUser("alice-storage@example.test")
+	bob := env.createUser("bob-storage@example.test")
+	cv := createCVAPI(t, env, alice, validCVBody(alice.ID, "alice.pdf"))
+	key := "cvs/" + alice.ID + "/alice.pdf"
+	if err := env.storage.Put(t.Context(), "cvs", key, []byte("%PDF-1.4 sample"), "application/pdf"); err != nil {
+		t.Fatalf("put fixture object: %v", err)
+	}
+
+	upload := env.do(&alice, http.MethodPost, "/v1/me/cvs/"+cv.ID+"/upload-url", nil)
+	requireStatus(t, upload, http.StatusOK)
+	uploadReq := decodeBody[struct {
+		URL       string            `json:"url"`
+		Method    string            `json:"method"`
+		Headers   map[string]string `json:"headers"`
+		ExpiresIn int               `json:"expires_in"`
+	}](t, upload)
+	if uploadReq.Method != http.MethodPut || uploadReq.ExpiresIn != 300 ||
+		uploadReq.Headers["If-None-Match"] != "*" || uploadReq.Headers["Content-Type"] != "application/pdf" {
+		t.Fatalf("unexpected upload presign: %+v", uploadReq)
+	}
+	if strings.Contains(uploadReq.URL, "official-secret") {
+		t.Fatalf("unexpected secret in URL: %s", uploadReq.URL)
+	}
+
+	download := env.do(&alice, http.MethodPost, "/v1/me/cvs/"+cv.ID+"/download-url", nil)
+	requireStatus(t, download, http.StatusOK)
+	downloadReq := decodeBody[struct {
+		URL    string `json:"url"`
+		Method string `json:"method"`
+	}](t, download)
+	if downloadReq.Method != http.MethodGet || downloadReq.URL == "" {
+		t.Fatalf("unexpected download presign: %+v", downloadReq)
+	}
+
+	// Another user cannot obtain signed URLs for Alice's CV.
+	requireError(t, env.do(&bob, http.MethodPost, "/v1/me/cvs/"+cv.ID+"/upload-url", nil), http.StatusNotFound)
+	requireError(t, env.do(&bob, http.MethodPost, "/v1/me/cvs/"+cv.ID+"/download-url", nil), http.StatusNotFound)
+	// Unauthenticated requests are rejected by auth middleware.
+	requireStatus(t, env.do(nil, http.MethodPost, "/v1/me/cvs/"+cv.ID+"/download-url", nil), http.StatusUnauthorized)
+
+	requireStatus(t, env.do(&alice, http.MethodDelete, "/v1/me/cvs/"+cv.ID, nil), http.StatusNoContent)
+	if _, err := env.storage.Get(t.Context(), "cvs", key, 0); err == nil {
+		t.Fatal("CV delete did not remove R2 object")
+	}
+	requireError(t, env.do(&alice, http.MethodPost, "/v1/me/cvs/"+cv.ID+"/upload-url", nil), http.StatusNotFound)
+
+	// Account deletion also removes all remaining user-owned objects.
+	secondKey := "cvs/" + alice.ID + "/second.pdf"
+	if err := env.storage.Put(t.Context(), "cvs", secondKey, []byte("%PDF-1.4"), "application/pdf"); err != nil {
+		t.Fatalf("put second object: %v", err)
+	}
+	requireStatus(t, env.do(&alice, http.MethodPost, "/v1/auth/account/delete", nil), http.StatusAccepted)
+	if _, err := env.storage.Get(t.Context(), "cvs", secondKey, 0); err == nil {
+		t.Fatal("account delete did not remove user CV objects")
+	}
+	env.assertLogsSafe(t, alice.Email, bob.Email, key, secondKey)
+}
+
 func TestCVMetadataQuotaRateLimitAndSoftDelete(t *testing.T) {
 	env := newTestEnv(t)
 	alice := env.createUser("alice@example.test")

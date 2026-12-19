@@ -12,6 +12,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/evanhfw/loker/go/internal/storage"
 )
 
 type fakeCVStorage struct {
@@ -26,7 +29,7 @@ func newFakeCVStorage() *fakeCVStorage {
 	return &fakeCVStorage{objects: map[string][]byte{}, types: map[string]string{}}
 }
 
-func (f *fakeCVStorage) Put(_ context.Context, key string, data []byte, contentType string) error {
+func (f *fakeCVStorage) Put(_ context.Context, _ string, key string, data []byte, contentType string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.putErr != nil {
@@ -38,12 +41,24 @@ func (f *fakeCVStorage) Put(_ context.Context, key string, data []byte, contentT
 	return nil
 }
 
-func (f *fakeCVStorage) Delete(_ context.Context, key string) error {
+func (f *fakeCVStorage) Delete(_ context.Context, _ string, key string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.objects, key)
 	f.deleted = append(f.deleted, key)
 	return nil
+}
+
+func (f *fakeCVStorage) PresignPut(
+	context.Context, string, string, string, string, int64, time.Duration,
+) (storage.PresignedRequest, error) {
+	return storage.PresignedRequest{}, errors.New("not implemented")
+}
+
+func (f *fakeCVStorage) PresignGet(
+	context.Context, string, string, string, time.Duration,
+) (storage.PresignedRequest, error) {
+	return storage.PresignedRequest{}, errors.New("not implemented")
 }
 
 func multipartCVRequest(t *testing.T, env *testEnv, user testUser, fileName string, data []byte, include string) *httptest.ResponseRecorder {
@@ -188,7 +203,7 @@ func TestCVUploadStorageFailuresAndDisabled(t *testing.T) {
 		t.Fatalf("failed upload left rows: cv=%d jobs=%d", cvCount, jobCount)
 	}
 
-	disabled := newTestEnv(t)
+	disabled := newTestEnv(t, func(o *testOptions) { o.disableStorage = true })
 	alice = disabled.createUser("alice@example.test")
 	rec = multipartCVRequest(t, disabled, alice, "cv.pdf", []byte("%PDF-1.4"), "")
 	if msg := requireError(t, rec, http.StatusServiceUnavailable); msg != "cv storage unavailable" {

@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/evanhfw/loker/go/internal/auth"
+	"github.com/evanhfw/loker/go/internal/storage"
 )
 
 // JobResolver resolves a public job slug to its numeric job_key.
@@ -26,12 +27,20 @@ type JobResolver interface {
 	JobKeyBySlug(ctx context.Context, slug string) (int64, error)
 }
 
+// ObjectStorage is the private object storage boundary used by CV routes.
+type ObjectStorage interface {
+	PresignPut(ctx context.Context, kind, userID, key, contentType string, sizeBytes int64, ttl time.Duration) (storage.PresignedRequest, error)
+	PresignGet(ctx context.Context, kind, userID, key string, ttl time.Duration) (storage.PresignedRequest, error)
+	Put(ctx context.Context, kind, key string, data []byte, contentType string) error
+	Delete(ctx context.Context, kind, key string) error
+}
+
 // Deps are the runtime dependencies of the core data routes.
 type Deps struct {
 	Auth          *auth.Handler
 	Store         *Store
 	Jobs          JobResolver
-	Storage       CVStorage
+	Storage       ObjectStorage
 	ParserVersion string
 	// DisableReportRoute lets the public jobs API own POST /v1/jobs/{slug}/report
 	// (issue #11 public report + ELT tombstone flow); core tests can keep exercising
@@ -47,7 +56,7 @@ type Handler struct {
 	auth          *auth.Handler
 	store         *Store
 	jobs          JobResolver
-	storage       CVStorage
+	storage       ObjectStorage
 	parserVersion string
 	logger        *slog.Logger
 	limiter       *Limiter
@@ -111,6 +120,8 @@ var routes = []routeSpec{
 	{http.MethodGet, "/v1/me/cvs/{id}", false, (*Handler).handleGetCV},
 	{http.MethodPatch, "/v1/me/cvs/{id}", true, (*Handler).handlePatchCV},
 	{http.MethodDelete, "/v1/me/cvs/{id}", true, (*Handler).handleDeleteCV},
+	{http.MethodPost, "/v1/me/cvs/{id}/upload-url", true, (*Handler).handleCVUploadURL},
+	{http.MethodPost, "/v1/me/cvs/{id}/download-url", true, (*Handler).handleCVDownloadURL},
 	{http.MethodGet, "/v1/me/saved-jobs", false, (*Handler).handleListSavedJobs},
 	{http.MethodPost, "/v1/me/saved-jobs", true, (*Handler).handleCreateSavedJob},
 	{http.MethodPatch, "/v1/me/saved-jobs/{job_key}", true, (*Handler).handlePatchSavedJob},
@@ -693,7 +704,7 @@ func (h *Handler) handleUploadCV(w http.ResponseWriter, r *http.Request, user au
 		writeError(w, http.StatusTooManyRequests, "cv quota exceeded")
 		return
 	}
-	if err := h.storage.Put(r.Context(), create.R2ObjectKey, data, create.MimeType); err != nil {
+	if err := h.storage.Put(r.Context(), storage.KindCVs, create.R2ObjectKey, data, create.MimeType); err != nil {
 		h.logError(r, "cv storage upload failed", err)
 		writeError(w, http.StatusServiceUnavailable, "cv storage unavailable")
 		return
@@ -701,7 +712,7 @@ func (h *Handler) handleUploadCV(w http.ResponseWriter, r *http.Request, user au
 	cv, err := h.store.CreateCVWithJob(r.Context(), user.ID, create, h.parserVersion)
 	if err != nil {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		if delErr := h.storage.Delete(cleanupCtx, create.R2ObjectKey); delErr != nil {
+		if delErr := h.storage.Delete(cleanupCtx, storage.KindCVs, create.R2ObjectKey); delErr != nil {
 			h.logError(r, "cv storage cleanup failed", delErr)
 		}
 		cancel()
@@ -804,11 +815,100 @@ func (h *Handler) handleDeleteCV(w http.ResponseWriter, r *http.Request, user au
 		writeValidation(w, err)
 		return
 	}
+	cv, err := h.store.GetCV(r.Context(), user.ID, id)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
 	if err := h.store.DeleteCV(r.Context(), user.ID, id, version); err != nil {
 		h.writeStoreError(w, r, err)
 		return
 	}
+	if h.storage != nil && cv.R2ObjectKey != nil && *cv.R2ObjectKey != "" {
+		if err := h.storage.Delete(r.Context(), storage.KindCVs, *cv.R2ObjectKey); err != nil {
+			// Metadata is deleted; a failed object delete is retried by orphan cleanup.
+			h.logger.WarnContext(r.Context(), "cv object delete failed",
+				"error_code", storage.ErrorCode(err))
+		}
+	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) handleCVUploadURL(w http.ResponseWriter, r *http.Request, user auth.User) {
+	if h.storage == nil {
+		writeError(w, http.StatusServiceUnavailable, "storage unavailable")
+		return
+	}
+	id, ok := validatePathID(w, r)
+	if !ok {
+		return
+	}
+	cv, err := h.store.GetCV(r.Context(), user.ID, id)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	if cv.R2ObjectKey == nil || *cv.R2ObjectKey == "" || cv.MimeType == nil || cv.SizeBytes == nil {
+		writeError(w, http.StatusNotFound, "cv file not available")
+		return
+	}
+	req, err := h.storage.PresignPut(
+		r.Context(), storage.KindCVs, user.ID, *cv.R2ObjectKey,
+		*cv.MimeType, *cv.SizeBytes, 0,
+	)
+	if err != nil {
+		h.writeStorageError(w, r, "presign_put", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, req)
+}
+
+func (h *Handler) handleCVDownloadURL(w http.ResponseWriter, r *http.Request, user auth.User) {
+	if h.storage == nil {
+		writeError(w, http.StatusServiceUnavailable, "storage unavailable")
+		return
+	}
+	id, ok := validatePathID(w, r)
+	if !ok {
+		return
+	}
+	cv, err := h.store.GetCV(r.Context(), user.ID, id)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	if cv.R2ObjectKey == nil || *cv.R2ObjectKey == "" {
+		writeError(w, http.StatusNotFound, "cv file not available")
+		return
+	}
+	req, err := h.storage.PresignGet(
+		r.Context(), storage.KindCVs, user.ID, *cv.R2ObjectKey, 0,
+	)
+	if err != nil {
+		h.writeStorageError(w, r, "presign_get", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, req)
+}
+
+func (h *Handler) writeStorageError(w http.ResponseWriter, r *http.Request, operation string, err error) {
+	code := storage.ErrorCode(err)
+	var validation *storage.ValidationError
+	switch {
+	case errors.As(err, &validation):
+		writeError(w, http.StatusBadRequest, "invalid storage request")
+	case errors.Is(err, storage.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not found")
+	case errors.Is(err, storage.ErrDisabled), errors.Is(err, storage.ErrUnconfigured),
+		errors.Is(err, storage.ErrUnavailable), errors.Is(err, storage.ErrAccessDenied):
+		h.logger.WarnContext(r.Context(), "object storage unavailable",
+			"operation", operation, "error_code", code)
+		writeError(w, http.StatusServiceUnavailable, "storage unavailable")
+	default:
+		h.logger.ErrorContext(r.Context(), "object storage operation failed",
+			"operation", operation, "error_code", code)
+		writeError(w, http.StatusInternalServerError, "storage error")
+	}
 }
 
 func (h *Handler) handleListSavedJobs(w http.ResponseWriter, r *http.Request, user auth.User) {

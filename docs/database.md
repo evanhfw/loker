@@ -98,7 +98,7 @@ Migration `0008_email_provider.sql` runs after `0006_cv_parsing.sql`. It adds ou
 
 ## Backups and restore smoke test
 
-`pg-shared-backup.timer` runs the host-local backup script under `~/docker/pg-shared/backup/` (outside this repo). Add both new databases to its database list so the next run includes them:
+`pg-shared-backup.timer` runs the host-local backup script under `~/docker/pg-shared/backup/` (outside this repo). Encrypted offsite copies are uploaded to private R2 by `loker-r2-backup.timer` (see [`runbooks/backup-restore.md`](runbooks/backup-restore.md) and [`object-storage.md`](object-storage.md)). Add both new databases to its database list so the next run includes them:
 
 ```text
 # ~/docker/pg-shared/backup/nightly.sh on sumo-jkt — add to DB list

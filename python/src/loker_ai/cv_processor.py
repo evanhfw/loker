@@ -17,7 +17,7 @@ from .cv_parser import (
     extract_text,
     generate_fact_candidates,
 )
-from .cv_storage import CVStorageError, R2CvStore
+from .cv_storage import CVStorageError, ObjectStorage
 from .cv_repository import CVRepository
 from .queue import ClaimedJob
 
@@ -92,7 +92,7 @@ class CVParseProcessor:
     def __init__(
         self,
         repository: CVRepository,
-        storage: R2CvStore,
+        storage: ObjectStorage,
         *,
         tracer: trace.Tracer | None = None,
         config: CVProcessorConfig | None = None,

@@ -19,7 +19,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from .config import cv_delete_raw_after_parse, cv_parser_version, normalize_env
-from .cv_storage import R2CvStore
+from .cv_storage import ObjectStorage, load_r2_config, open_object_storage
 
 _SAMPLE_LINES = [
     "Staging Smoke Example",
@@ -94,7 +94,7 @@ def _require_staging(env: Mapping[str, str]) -> None:
 def run_smoke(
     *,
     dsn: str,
-    r2: R2CvStore,
+    r2: ObjectStorage,
     parser_version: str,
     delete_raw_after_parse: bool,
     confirm: bool,
@@ -274,7 +274,9 @@ def main(argv: list[str] | None = None) -> int:
         dsn = (env.get("SMOKE_DATABASE_URL") or env.get("DATABASE_URL") or "").strip()
         if not dsn:
             raise RuntimeError("SMOKE_DATABASE_URL or DATABASE_URL is required")
-        r2 = R2CvStore.from_env(env)
+        if (env.get("R2_STORAGE_MODE") or "").strip().lower() != "live":
+            raise RuntimeError("R2_STORAGE_MODE must be live for staging CV smoke")
+        r2 = open_object_storage(config=load_r2_config(env))
         try:
             if not r2.config.configured:
                 raise RuntimeError("R2 configuration is incomplete")
