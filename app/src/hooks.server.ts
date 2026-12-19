@@ -6,6 +6,7 @@ import {
   normalizeRoute,
   type LogFields,
 } from './lib/server/telemetry';
+import { applySecurityHeaders } from './lib/server/security';
 import { resolveSession } from './lib/server/go';
 
 const telemetry = getTelemetry('loker-app');
@@ -21,7 +22,9 @@ function isPageRequest(pathname: string, method: string): boolean {
 export const handle: Handle = async ({ event, resolve }) => {
   const pathname = event.url.pathname;
   if (pathname === '/metrics') {
-    return resolve(event);
+    const response = await resolve(event);
+    applySecurityHeaders(response.headers, { dev: process.env.NODE_ENV !== 'production' });
+    return response;
   }
 
   const method = event.request.method;
@@ -49,6 +52,7 @@ export const handle: Handle = async ({ event, resolve }) => {
         }
         const response = await resolve(event);
         status = response.status;
+        applySecurityHeaders(response.headers, { dev: process.env.NODE_ENV !== 'production' });
         return response;
       } catch (error) {
         errorType = error instanceof Error ? error.name : 'Error';

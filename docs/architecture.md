@@ -66,7 +66,7 @@ All app workloads use `pg-shared:5432` inside the `pg-shared-net` Docker network
 - AI proposals require explicit user approval; no auto-write to facts; prompt-injection/PII guardrails in AI service.
 - Auth: Google OAuth + email magic link; session cookies HttpOnly/Secure/SameSite. Transactional email provider decision, outbox, unsubscribe tokens, staging capture mode and domain setup: [`email.md`](email.md).
 - R2 objects private; short-lived signed URLs; upload size/type validation.
-- All user-facing endpoints rate-limited; PII redaction in logs/traces.
+- All user-facing endpoints rate-limited; PII redaction in logs/traces; XSS escaping/CSP, prompt-injection boundaries/verifiers, upload validation, LLM quotas/spend cap/kill switch, and account-deletion cascades are documented with a threat model and staging checklist in [`security.md`](security.md); report vulnerabilities privately via [`../SECURITY.md`](../SECURITY.md).
 
 ## Observability
 

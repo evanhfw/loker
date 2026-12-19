@@ -31,6 +31,9 @@ func TestLimiterActionsAndWindowReset(t *testing.T) {
 	if !limiter.Allow("user-1", actionReport, now) || limiter.Allow("user-1", actionReport, now) {
 		t.Fatal("report limit hook should enforce one per window")
 	}
+	if !limiter.AllowParse("user-1", now) || !limiter.AllowChat("user-1", now) {
+		t.Fatal("parse/chat limits should allow first action")
+	}
 	later := now.Add(2 * time.Minute)
 	if !limiter.Allow("user-1", actionCVUpload, later) {
 		t.Fatal("new window should allow CV upload again")
@@ -49,23 +52,29 @@ func TestLimiterActionsAndWindowReset(t *testing.T) {
 func TestLoadLimitsDefaultsAndOverrides(t *testing.T) {
 	t.Setenv("CORE_RATE_WINDOW_SECONDS", "")
 	t.Setenv("CV_UPLOAD_LIMIT", "")
+	t.Setenv("CV_PARSE_LIMIT", "")
 	t.Setenv("TAILOR_LIMIT", "")
+	t.Setenv("CHAT_LIMIT", "")
 	t.Setenv("REPORT_LIMIT", "")
 	t.Setenv("CV_ACTIVE_QUOTA", "")
 	defaults := LoadLimits()
 	if defaults.Window != time.Hour || defaults.CVUploadLimit != 10 ||
-		defaults.TailorLimit != 20 || defaults.ReportLimit != 20 ||
+		defaults.CVParseLimit != 10 || defaults.TailorLimit != 20 ||
+		defaults.ChatLimit != 60 || defaults.ReportLimit != 20 ||
 		defaults.CVActiveQuota != 20 {
 		t.Fatalf("unexpected default limits: %+v", defaults)
 	}
 	t.Setenv("CORE_RATE_WINDOW_SECONDS", "120")
 	t.Setenv("CV_UPLOAD_LIMIT", "3")
+	t.Setenv("CV_PARSE_LIMIT", "7")
 	t.Setenv("TAILOR_LIMIT", "4")
+	t.Setenv("CHAT_LIMIT", "8")
 	t.Setenv("REPORT_LIMIT", "5")
 	t.Setenv("CV_ACTIVE_QUOTA", "6")
 	overridden := LoadLimits()
 	if overridden.Window != 2*time.Minute || overridden.CVUploadLimit != 3 ||
-		overridden.TailorLimit != 4 || overridden.ReportLimit != 5 ||
+		overridden.CVParseLimit != 7 || overridden.TailorLimit != 4 ||
+		overridden.ChatLimit != 8 || overridden.ReportLimit != 5 ||
 		overridden.CVActiveQuota != 6 {
 		t.Fatalf("unexpected overridden limits: %+v", overridden)
 	}

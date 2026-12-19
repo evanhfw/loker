@@ -94,11 +94,22 @@ Optional tunables for the in-memory core limiter/quota defaults (`go/internal/co
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `CORE_RATE_WINDOW_SECONDS` | `3600` | Fixed rate-limit window for CV uploads, close reports, and the tailor hook |
-| `CV_UPLOAD_LIMIT` | `10` | CV metadata registrations per user per window |
+| `CORE_RATE_WINDOW_SECONDS` | `3600` | Fixed rate-limit window for CV uploads/parse, close reports, chat/tailor hooks |
+| `CV_UPLOAD_LIMIT` | `10` | CV uploads/metadata registrations per user per window |
+| `CV_PARSE_LIMIT` | `10` | CV parse actions per user per window/day (Go upload gate + Python quota) |
 | `CV_ACTIVE_QUOTA` | `20` | Maximum active (non-deleted) CV metadata rows per user |
-| `TAILOR_LIMIT` | `20` | Tailoring actions per user per window (hook ready for the AI workflow issue) |
+| `TAILOR_LIMIT` | `20` | Tailoring actions per user per window/day (Go + Python AI quota) |
+| `CHAT_LIMIT` | `60` | Chat actions per user per window/day (Go + Python AI quota) |
 | `REPORT_LIMIT` | `20` | Close reports per user per window |
+
+Security guardrails (#25) variables are non-secret config (host env mode `600`);
+`LLM_KILL_SWITCH=true` (or `LLM_DISABLED=true`) blocks all LLM calls, positive
+`LLM_SPEND_CAP_USD` is the global daily cap (unset/`0` disables enforcement, so
+set it in staging/production), and `CV_DELETE_RAW_AFTER_PARSE` defaults to
+`true` (delete raw CV immediately after parse; keeping raw files requires an
+approved retention exception). Abuse events are logged with safe
+`guardrail`/`outcome` labels and `loker_abuse_events_total` metrics only — never
+emails, tokens, CV text, prompts, or object keys. See [`security.md`](security.md).
 
 | Variable | Owning service/process | Purpose | Host location | Secret? | Rotation / notes |
 | --- | --- | --- | --- | --- | --- |
@@ -137,7 +148,7 @@ Optional tunables for the in-memory core limiter/quota defaults (`go/internal/co
 | `OVMS_ENDPOINT` | ELT embedding sync on z6 (default `http://127.0.0.1:18000`); Python AI/worker env reserved | z6 OVMS embeddings endpoint; batch job runs on z6 against local OVMS, never called per sumo request | `Z6_ELT_ENV` (ELT); `STAGING_ENV` / `PROD_ENV` (reserved) | No | Keep bound to `127.0.0.1:18000` on z6 and never expose publicly; no OVMS API key is configured today — if one is added, treat it as a secret and rotate it here; see [`embeddings.md`](embeddings.md) |
 | `OVMS_MODEL` | ELT embedding sync on z6 | OVMS model id (default `OpenVINO/Qwen3-Embedding-0.6B-int8-ov`) | `Z6_ELT_ENV` | No | Must match served model; changing it re-embeds all rows |
 | `OVMS_MODEL_VERSION` | ELT embedding sync on z6 | Version stored with vectors (default `v1`) | `Z6_ELT_ENV` | No | Bump to force a controlled full re-embed on model changes |
-| `LLM_API_KEY` | Python AI API/worker; homelab/frigate-ha stack has its own provider key | LLM provider API key | `STAGING_ENV` / `PROD_ENV`; `HOMELAB_ENV` for homelab/frigate-ha | **Yes** | Rotate at LLM provider; update env; restart `ai` + `worker` (or homelab frigate-ha service); revoke old key. Use separate provider keys per stack/env when practical. Global daily spend cap/kill-switch env names are not yet implemented — see #25 and [`runbooks/incidents.md`](runbooks/incidents.md) |
+| `LLM_API_KEY` | Python AI API/worker; homelab/frigate-ha stack has its own provider key | LLM provider API key | `STAGING_ENV` / `PROD_ENV`; `HOMELAB_ENV` for homelab/frigate-ha | **Yes** | Rotate at LLM provider; update env; restart `ai` + `worker` (or homelab frigate-ha service); revoke old key. Use separate provider keys per stack/env when practical. Guardrails (#25): `LLM_KILL_SWITCH` (`false`; `true` blocks all LLM calls), `LLM_SPEND_CAP_USD` (global daily cap; set positive in staging/prod), `CHAT_LIMIT`/`TAILOR_LIMIT`/`CV_PARSE_LIMIT` per-user quotas; see [`security.md`](security.md) and [`runbooks/incidents.md`](runbooks/incidents.md) |
 
 ## Object storage (Cloudflare R2, #26)
 

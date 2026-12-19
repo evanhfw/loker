@@ -10,7 +10,9 @@ import (
 
 const (
 	actionCVUpload = "cv_upload"
+	actionCVParse  = "cv_parse"
 	actionTailor   = "tailor"
+	actionChat     = "chat"
 	actionReport   = "report"
 )
 
@@ -18,7 +20,9 @@ const (
 type Limits struct {
 	Window        time.Duration
 	CVUploadLimit int
+	CVParseLimit  int
 	TailorLimit   int
+	ChatLimit     int
 	ReportLimit   int
 	CVActiveQuota int
 }
@@ -28,7 +32,9 @@ func DefaultLimits() Limits {
 	return Limits{
 		Window:        time.Hour,
 		CVUploadLimit: 10,
+		CVParseLimit:  10,
 		TailorLimit:   20,
+		ChatLimit:     60,
 		ReportLimit:   20,
 		CVActiveQuota: 20,
 	}
@@ -47,9 +53,19 @@ func LoadLimits() Limits {
 			limits.CVUploadLimit = n
 		}
 	}
+	if raw := strings.TrimSpace(os.Getenv("CV_PARSE_LIMIT")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limits.CVParseLimit = n
+		}
+	}
 	if raw := strings.TrimSpace(os.Getenv("TAILOR_LIMIT")); raw != "" {
 		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
 			limits.TailorLimit = n
+		}
+	}
+	if raw := strings.TrimSpace(os.Getenv("CHAT_LIMIT")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limits.ChatLimit = n
 		}
 	}
 	if raw := strings.TrimSpace(os.Getenv("REPORT_LIMIT")); raw != "" {
@@ -73,8 +89,14 @@ func (l Limits) withDefaults() Limits {
 	if l.CVUploadLimit <= 0 {
 		l.CVUploadLimit = defaults.CVUploadLimit
 	}
+	if l.CVParseLimit <= 0 {
+		l.CVParseLimit = defaults.CVParseLimit
+	}
 	if l.TailorLimit <= 0 {
 		l.TailorLimit = defaults.TailorLimit
+	}
+	if l.ChatLimit <= 0 {
+		l.ChatLimit = defaults.ChatLimit
 	}
 	if l.ReportLimit <= 0 {
 		l.ReportLimit = defaults.ReportLimit
@@ -106,7 +128,9 @@ func NewLimiter(limits Limits) *Limiter {
 		window: limits.Window,
 		limits: map[string]int{
 			actionCVUpload: limits.CVUploadLimit,
+			actionCVParse:  limits.CVParseLimit,
 			actionTailor:   limits.TailorLimit,
+			actionChat:     limits.ChatLimit,
 			actionReport:   limits.ReportLimit,
 		},
 		buckets: make(map[string]*limitBucket),
@@ -151,4 +175,14 @@ func (l *Limiter) RetryAfter() int {
 // AllowTailor is the hook used by tailoring endpoints (wired with the AI workflow issue).
 func (l *Limiter) AllowTailor(userID string, now time.Time) bool {
 	return l.Allow(userID, actionTailor, now)
+}
+
+// AllowParse is the hook used by CV parse enqueue/upload routes.
+func (l *Limiter) AllowParse(userID string, now time.Time) bool {
+	return l.Allow(userID, actionCVParse, now)
+}
+
+// AllowChat is the hook used by AI chat routes (wired with the AI workflow issue).
+func (l *Limiter) AllowChat(userID string, now time.Time) bool {
+	return l.Allow(userID, actionChat, now)
 }

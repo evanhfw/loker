@@ -21,9 +21,11 @@ from opentelemetry.sdk.trace.export import (
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
 from .config import TelemetryConfig, load_config
+from .redaction import redact_text, redact_value
 
 SAFE_LOG_FIELDS = (
     "method",
+    "guardrail",
     "route",
     "status",
     "duration_ms",
@@ -64,7 +66,7 @@ class JsonLogFormatter(logging.Formatter):
             .isoformat(timespec="milliseconds")
             .replace("+00:00", "Z"),
             "level": record.levelname.lower(),
-            "msg": record.getMessage(),
+            "msg": redact_text(record.getMessage()),
             "logger": record.name,
             "service": self.service,
             "env": self.env,
@@ -76,7 +78,8 @@ class JsonLogFormatter(logging.Formatter):
             payload["span_id"] = format(span_context.span_id, "016x")
         for key in SAFE_LOG_FIELDS:
             if hasattr(record, key):
-                payload[key] = getattr(record, key)
+                value = getattr(record, key)
+                payload[key] = redact_value(value) if isinstance(value, str) else value
         if record.exc_info and record.exc_info[1] is not None:
             payload["error_type"] = type(record.exc_info[1]).__name__
         return json.dumps(payload, separators=(",", ":"), default=str)

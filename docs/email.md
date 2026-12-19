@@ -107,8 +107,10 @@ live in `python/src/loker_ai/email_digest.py`:
 - **Magic link** (`template=magic_link`): single-use link with 15-minute expiry
   (configurable via `MagicLinkTTL`), plain-text and HTML (escaped via
   `html/template`). Subject: `Your Loker sign-in link`.
-- **Account/security notice** (`template=account_security`): account deletion
-  request notice with escaped title/body/link. More security events can reuse
+- **Account/security notice** (`template=account_security`): escaped
+  title/body/link for security events. Account deletion is hard-purged
+  immediately on request and intentionally does not enqueue a post-deletion
+  outbox row (no deleted PII retained); more security events can reuse
   `RenderAccountSecurityNotice` without changing the outbox contract.
 - **Daily Picks digest** (`template=daily_picks_digest`): top 3–5 picks from the
   latest `app.daily_pick` date (`status` in `new|viewed|saved`), ordered by

@@ -179,6 +179,18 @@ Migration `0005_core_data.sql` adds optimistic-concurrency `version` columns for
 
 `close_report` stores user reports that a listing is closed. Migration `0007_close_report_v2.sql` adds opaque hashed `reporter_key` (no raw PII, emails, IPs, or free-text notes) with one report per reporter/job; authenticated `user_id` stays optional. Threshold: ≥2 unique reports, or 1 when the listing's `last_verified_at` is older than 3 days → Go API records the report in `app.close_report` and, through `ELT_DATABASE_URL`, in ELT `ops.close_report`, marking the job `stale` and queuing it for the priority sweeper. `fact_bank_item` is the single source of profile facts; Python AI has no write grant to it, and approval writes stay in Go API.
 
+Account deletion (`POST /v1/auth/account/delete`) is a hard purge, not a soft
+status flip: the Go API first deletes user-owned R2 CV/export objects (fails
+closed with `503` if object deletion fails), then in one transaction deletes
+`email_suppression`, `email_outbox`, `queue_job` (including `payload->>'user_id'`
+references), `llm_usage`, revokes sessions, and deletes the `app.users` row,
+cascading `user_profile`, `job_preference`, `cv_document`, `fact_bank_item`,
+`fact_proposal`, `tailored_resume`, `cover_letter`, `saved_job`, `application`,
+`daily_pick`, `sessions`, and `close_report`. Encrypted offsite backups remain
+only for the documented retention window (`R2_BACKUP_RETENTION_DAYS`, default
+30 days) and are not queried by the app; see [`security.md`](security.md) for the
+privacy/legal backup policy.
+
 Migration `0003_embeddings.sql` adds schema `loker_vectors` (`job_embedding`, `profile_embedding`, `sync_run`, owner-privilege `profile_source` view) for job and profile 1024-dim vectors with model/version/dim/content_hash. App roles get local `SELECT`; only `loker_embed_sync*` writes via the z6 batch sync. See [`embeddings.md`](embeddings.md).
 
 ELT migration `0009_freshness_v2.sql` adds `last_checked_at`/`closed_at`/`status_reason` to `silver.job`, `ops.close_report`, `ops.sweep_budget`, and narrow `loker_api*` grants for close-report writes and tombstone reads; `0004_gold_public_read.sql` remains the public-read boundary.

@@ -38,8 +38,8 @@
 <section class="rounded-2xl border border-red-200 bg-white p-5" aria-labelledby="delete-account-heading">
 	<h2 id="delete-account-heading" class="text-base font-semibold text-slate-900">Delete account</h2>
 	<p class="mt-1 text-sm text-slate-600">
-		This signs you out and marks your account for deletion. Data cleanup runs separately and cannot
-		be undone from the app.
+		This permanently deletes your account, sessions, profile, facts, CV metadata and stored CV
+		objects, tailored documents, queues, and email suppression records. This cannot be undone.
 	</p>
 	{#if !confirming}
 		<button

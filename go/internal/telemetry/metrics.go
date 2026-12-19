@@ -17,6 +17,7 @@ type Metrics struct {
 	requests      *prometheus.CounterVec
 	duration      *prometheus.HistogramVec
 	storageErrors *prometheus.CounterVec
+	abuseEvents   *prometheus.CounterVec
 }
 
 // NewMetrics creates a registry with service/env labels on every series.
@@ -42,7 +43,12 @@ func NewMetrics(cfg Config) *Metrics {
 		Help:        "Object storage operation errors by operation and safe error code.",
 		ConstLabels: labels,
 	}, []string{"operation", "code"})
-	registry.MustRegister(m.requests, m.duration, m.storageErrors)
+	m.abuseEvents = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name:        "loker_abuse_events_total",
+		Help:        "Abuse guardrail triggers by safe guardrail and outcome labels.",
+		ConstLabels: labels,
+	}, []string{"guardrail", "outcome"})
+	registry.MustRegister(m.requests, m.duration, m.storageErrors, m.abuseEvents)
 	return m
 }
 
@@ -65,6 +71,17 @@ func (m *Metrics) RecordStorageError(operation, code string) {
 		code = "storage_error"
 	}
 	m.storageErrors.WithLabelValues(operation, code).Inc()
+}
+
+// RecordAbuse increments the abuse guardrail counter with safe labels only.
+func (m *Metrics) RecordAbuse(guardrail, outcome string) {
+	if guardrail == "" {
+		guardrail = "unknown"
+	}
+	if outcome == "" {
+		outcome = "blocked"
+	}
+	m.abuseEvents.WithLabelValues(guardrail, outcome).Inc()
 }
 
 // Handler returns the Prometheus scrape handler.

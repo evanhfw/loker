@@ -6,6 +6,7 @@ import {
   normalizeRoute,
   type LogFields,
 } from './server/telemetry';
+import { applySecurityHeaders } from './lib/server/security';
 
 export const onRequest = defineMiddleware(async (astroContext, next) => {
   const pathname = astroContext.url.pathname;
@@ -35,6 +36,7 @@ export const onRequest = defineMiddleware(async (astroContext, next) => {
       try {
         const response = await next();
         status = response.status;
+        applySecurityHeaders(response.headers, { dev: process.env.NODE_ENV !== 'production' });
         return response;
       } catch (error) {
         errorType = error instanceof Error ? error.name : 'Error';

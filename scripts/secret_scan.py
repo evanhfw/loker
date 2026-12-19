@@ -111,7 +111,7 @@ def _sensitive_assignment(line: str) -> bool:
     match = ASSIGNMENT_RE.match(line)
     if match:
         name, separator, raw_value = match.groups()
-        if name.isupper():
+        if name.isupper() and not name.startswith("_"):
             sensitive = name in SENSITIVE_EXACT or any(
                 name.endswith(suffix) for suffix in SENSITIVE_SUFFIXES
             )

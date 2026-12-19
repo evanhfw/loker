@@ -197,6 +197,7 @@ func main() {
 				Storage:            objectStorage,
 				ParserVersion:      parserVersion,
 				Logger:             logger,
+				Metrics:            metrics,
 				Limits:             core.LoadLimits(),
 				DisableReportRoute: true,
 			})
