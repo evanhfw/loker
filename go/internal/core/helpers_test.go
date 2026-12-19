@@ -68,6 +68,8 @@ type testOptions struct {
 	disableStorage bool
 	ai             AIProxy
 	parserVersion  string
+	tailorAI       TailorAI
+	tailorCap      func(context.Context) (bool, error)
 }
 
 type testUser struct {
@@ -276,6 +278,8 @@ func newTestEnv(t *testing.T, opts ...func(*testOptions)) *testEnv {
 		ParserVersion: o.parserVersion,
 		AppBaseURL:    "https://app.example.test",
 		EmailFrom:     "noreply@mail.example.test",
+		TailorAI:      o.tailorAI,
+		TailorCap:     o.tailorCap,
 		Logger:        logger,
 		Limits:        o.limits,
 		Now:           o.clock.Now,

@@ -52,6 +52,10 @@ type Deps struct {
 	ParserVersion string
 	AppBaseURL    string
 	EmailFrom     string
+	// TailorAI proxies Resume Studio plan/draft/verify/render calls to Python.
+	TailorAI TailorAI
+	// TailorCap is an optional global cap hook for tailoring requests.
+	TailorCap func(context.Context) (bool, error)
 	// DisableReportRoute lets the public jobs API own POST /v1/jobs/{slug}/report
 	// (issue #11 public report + ELT tombstone flow); core tests can keep exercising
 	// the authenticated handler directly.
@@ -75,6 +79,10 @@ type Handler struct {
 	limiter       *Limiter
 	limits        Limits
 	now           func() time.Time
+	tailorAI      TailorAI
+	tailorCap     func(context.Context) (bool, error)
+	tailorLocks   *tailorLocks
+	globalCap     *globalTailorCap
 }
 
 // NewHandler constructs a core handler.
@@ -107,6 +115,10 @@ func NewHandler(deps Deps) *Handler {
 		limiter:       NewLimiter(limits),
 		limits:        limits,
 		now:           now,
+		tailorAI:      deps.TailorAI,
+		tailorCap:     deps.TailorCap,
+		tailorLocks:   newTailorLocks(),
+		globalCap:     newGlobalTailorCap(limits.TailorGlobalDailyCap),
 	}
 }
 
@@ -170,9 +182,18 @@ var routes = []routeSpec{
 	{http.MethodPatch, "/v1/me/applications/{id}", true, (*Handler).handlePatchApplication},
 	{http.MethodDelete, "/v1/me/applications/{id}", true, (*Handler).handleDeleteApplication},
 	{http.MethodGet, "/v1/me/applications/{id}/events", false, (*Handler).handleListApplicationEvents},
-	{http.MethodGet, "/v1/me/tailored-resumes/{id}", false, (*Handler).handleGetTailoredResume},
 	{http.MethodGet, "/v1/me/cover-letters/{id}", false, (*Handler).handleGetCoverLetter},
 	{http.MethodGet, "/v1/me/export", false, (*Handler).handleExport},
+	{http.MethodGet, "/v1/me/tailored-resumes", false, (*Handler).handleListTailoredResumes},
+	{http.MethodPost, "/v1/me/tailored-resumes/plan", true, (*Handler).handlePlanTailoredResume},
+	{http.MethodGet, "/v1/me/tailored-resumes/{id}", false, (*Handler).handleGetTailoredResume},
+	{http.MethodPatch, "/v1/me/tailored-resumes/{id}", true, (*Handler).handlePatchTailoredResume},
+	{http.MethodDelete, "/v1/me/tailored-resumes/{id}", true, (*Handler).handleDiscardTailoredResume},
+	{http.MethodPost, "/v1/me/tailored-resumes/{id}/plan/approve", true, (*Handler).handleApproveTailoredResumePlan},
+	{http.MethodPost, "/v1/me/tailored-resumes/{id}/approve", true, (*Handler).handleApproveTailoredResume},
+	{http.MethodGet, "/v1/me/tailored-resumes/{id}/export", false, (*Handler).handleExportTailoredResume},
+	{http.MethodPost, "/v1/me/tailored-resumes/{id}/share", true, (*Handler).handleShareTailoredResume},
+	{http.MethodDelete, "/v1/me/tailored-resumes/{id}/share", true, (*Handler).handleRevokeTailoredResumeShare},
 	{http.MethodPost, "/v1/jobs/{slug}/report", false, (*Handler).handleReportClosed},
 }
 
@@ -203,10 +224,11 @@ func RegisterRoutes(mux *http.ServeMux, deps Deps) {
 			spec.handler(h, w, r, user)
 		}))
 	}
-	for _, path := range []string{"/v1/me", "/v1/me/", "/v1/jobs/{slug}/report"} {
-		if deps.DisableReportRoute && strings.Contains(path, "/report") {
-			continue
-		}
+	mux.HandleFunc("GET /v1/shared/resumes/{token}", h.handleSharedResume)
+	if !deps.DisableReportRoute {
+		mux.Handle("OPTIONS /v1/jobs/{slug}/report", h.wrap(false, func(http.ResponseWriter, *http.Request, auth.User) {}))
+	}
+	for _, path := range []string{"/v1/me", "/v1/me/"} {
 		mux.Handle("OPTIONS "+path, h.wrap(false, func(http.ResponseWriter, *http.Request, auth.User) {}))
 	}
 }
@@ -285,6 +307,8 @@ func (h *Handler) writeStoreError(w http.ResponseWriter, r *http.Request, err er
 		writeError(w, http.StatusConflict, "proposal already reviewed")
 	case errors.Is(err, ErrReferenceNotFound):
 		writeError(w, http.StatusBadRequest, "referenced resource not found")
+	case errors.Is(err, ErrInvalidState):
+		writeError(w, http.StatusConflict, "invalid state")
 	case writeValidation(w, err):
 	default:
 		h.logError(r, "core data operation failed", err)
@@ -1299,19 +1323,6 @@ func (h *Handler) handleListApplicationEvents(w http.ResponseWriter, r *http.Req
 		return
 	}
 	writeJSON(w, http.StatusOK, page(events, limit, offset, total))
-}
-
-func (h *Handler) handleGetTailoredResume(w http.ResponseWriter, r *http.Request, user auth.User) {
-	id, ok := validatePathID(w, r)
-	if !ok {
-		return
-	}
-	resume, err := h.store.GetTailoredResume(r.Context(), user.ID, id)
-	if err != nil {
-		h.writeStoreError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, resume)
 }
 
 func (h *Handler) handleGetCoverLetter(w http.ResponseWriter, r *http.Request, user auth.User) {

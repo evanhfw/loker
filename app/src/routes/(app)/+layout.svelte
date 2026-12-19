@@ -53,6 +53,12 @@
 					>
 						Tracker
 					</a>
+					<a
+						href="/resume-studio"
+						class="rounded-lg px-3 py-1.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+					>
+						Resume Studio
+					</a>
 				</nav>
 			</div>
 			<div class="flex items-center gap-3">

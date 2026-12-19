@@ -113,4 +113,21 @@ cd go
 TEST_DATABASE_URL='postgres://postgres@127.0.0.1:5432/loker_app?sslmode=disable' go test ./...
 ```
 
-Never point mutating integration tests at shared staging/production. Live staging verification (documented for the deploy follow-up): run `go run ./cmd/migrate` with the staging owner env (applies any pending migrations; #18 adds no schema migration), then check `/healthz`, `/readyz`, `GET /v1/auth/csrf`, and OpenAPI-backed endpoints with a staging session. Confirm R2 CV env and `CV_PARSER_VERSION` are set on `api` and that the staging worker is running before testing upload → parse → approval → onboarding complete. No live staging run was performed from this repo issue.
+Never point mutating integration tests at shared staging/production. Live staging verification (documented for the deploy follow-up): run `go run ./cmd/migrate` with the staging owner env (applies any pending migrations), then check `/healthz`, `/readyz`, `GET /v1/auth/csrf`, and OpenAPI-backed endpoints with a staging session. Confirm R2 CV env and `CV_PARSER_VERSION` are set on `api` and that the staging worker is running before testing upload → parse → approval → onboarding complete. No live staging run was performed from this repo issue.
+
+## Resume Studio (#20)
+
+Migration [`db/migrations/0012_resume_studio.sql`](../db/migrations/0012_resume_studio.sql) (after `0011_bank_profile_chat.sql`) adds `plan`, `plan_approved_at`, hashed share token fields, export/discard timestamps, and `discarded` status to `app.tailored_resume`. Routes (all authenticated mutations use session + CSRF/origin checks; full OpenAPI shapes in [`docs/openapi.json`](../docs/openapi.json)):
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `GET` | `/v1/me/tailored-resumes` | Paginated non-discarded resumes. |
+| `POST` | `/v1/me/tailored-resumes/plan` | Plan with AI from verified facts; enforces rolling daily quota (default 5/day via `TAILOR_DAILY_LIMIT`/`TAILOR_DAILY_WINDOW_SECONDS`), per-user concurrency lock, global cap hook (`core.Deps.TailorCap` / `TAILOR_GLOBAL_DAILY_CAP`), hourly limiter, and `AI_BASE_URL` timeout (`AI_TAILOR_TIMEOUT_SECONDS`). |
+| `GET`, `PATCH`, `DELETE` | `/v1/me/tailored-resumes/{id}` | Get; versioned edit re-runs deterministic Python verifier (editing approved returns to draft); discard before export. |
+| `POST` | `/v1/me/tailored-resumes/{id}/plan/approve` | Validates selected fact IDs, calls Python draft workflow, stores content + fact_check + plan_approved_at. |
+| `POST` | `/v1/me/tailored-resumes/{id}/approve` | Requires verified draft (`fact_check.status` passed or warning with `acknowledge_warnings=true`); red blocks with 422. |
+| `GET` | `/v1/me/tailored-resumes/{id}/export` | Requires approved/exported; renders ATS PDF via Python and marks exported. |
+| `POST`, `DELETE` | `/v1/me/tailored-resumes/{id}/share` | Create token (returned once; SHA-256 hash stored) or revoke; approved/exported only; private by default. |
+| `GET` | `/v1/shared/resumes/{token}` | Public read-only rendered HTML for active share; revocable; no-store/noindex/CSP. |
+
+Go proxies resume AI calls through `internal/aiclient` (`TailorAI` interface in core) to the Python service; no duplicate tables or LLM clients. See [`docs/resume-studio.md`](../docs/resume-studio.md) for flow, guardrails, quota details, and live steps.

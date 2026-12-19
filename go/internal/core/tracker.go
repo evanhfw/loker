@@ -79,17 +79,6 @@ func (s *Store) ListApplicationEvents(ctx context.Context, userID, appID string,
 	return events, total, nil
 }
 
-// GetTailoredResume returns one owned tailored resume.
-func (s *Store) GetTailoredResume(ctx context.Context, userID, id string) (TailoredResume, error) {
-	r, err := scanTailoredResume(s.db.QueryRowContext(ctx,
-		`SELECT `+tailoredResumeColumns+` FROM app.tailored_resume
-		 WHERE id = $1::uuid AND user_id = $2::uuid`, id, userID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return TailoredResume{}, ErrNotFound
-	}
-	return r, err
-}
-
 // GetCoverLetter returns one owned cover letter.
 func (s *Store) GetCoverLetter(ctx context.Context, userID, id string) (CoverLetter, error) {
 	c, err := scanCoverLetter(s.db.QueryRowContext(ctx,

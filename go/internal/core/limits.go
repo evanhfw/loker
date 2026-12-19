@@ -24,12 +24,16 @@ type Limits struct {
 	CVParseLimit         int
 	TailorLimit          int
 	ChatLimit            int
+	TailorDailyLimit     int
+	TailorDailyWindow    time.Duration
+	TailorGlobalDailyCap int
 	ReportLimit          int
 	CVActiveQuota        int
 	BankProfileChatLimit int
 }
 
-// DefaultLimits returns the built-in limits (one-hour window).
+// DefaultLimits returns the built-in limits (one-hour window; tailor quota is
+// 5 tailored resumes per rolling 24h per user).
 func DefaultLimits() Limits {
 	return Limits{
 		Window:               time.Hour,
@@ -37,6 +41,9 @@ func DefaultLimits() Limits {
 		CVParseLimit:         10,
 		TailorLimit:          20,
 		ChatLimit:            60,
+		TailorDailyLimit:     5,
+		TailorDailyWindow:    24 * time.Hour,
+		TailorGlobalDailyCap: 0,
 		ReportLimit:          20,
 		CVActiveQuota:        20,
 		BankProfileChatLimit: 30,
@@ -69,6 +76,21 @@ func LoadLimits() Limits {
 	if raw := strings.TrimSpace(os.Getenv("CHAT_LIMIT")); raw != "" {
 		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
 			limits.ChatLimit = n
+		}
+	}
+	if raw := strings.TrimSpace(os.Getenv("TAILOR_DAILY_LIMIT")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limits.TailorDailyLimit = n
+		}
+	}
+	if raw := strings.TrimSpace(os.Getenv("TAILOR_DAILY_WINDOW_SECONDS")); raw != "" {
+		if seconds, err := strconv.Atoi(raw); err == nil && seconds > 0 {
+			limits.TailorDailyWindow = time.Duration(seconds) * time.Second
+		}
+	}
+	if raw := strings.TrimSpace(os.Getenv("TAILOR_GLOBAL_DAILY_CAP")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
+			limits.TailorGlobalDailyCap = n
 		}
 	}
 	if raw := strings.TrimSpace(os.Getenv("REPORT_LIMIT")); raw != "" {
@@ -105,6 +127,15 @@ func (l Limits) withDefaults() Limits {
 	}
 	if l.ChatLimit <= 0 {
 		l.ChatLimit = defaults.ChatLimit
+	}
+	if l.TailorDailyLimit <= 0 {
+		l.TailorDailyLimit = defaults.TailorDailyLimit
+	}
+	if l.TailorDailyWindow <= 0 {
+		l.TailorDailyWindow = defaults.TailorDailyWindow
+	}
+	if l.TailorGlobalDailyCap < 0 {
+		l.TailorGlobalDailyCap = 0
 	}
 	if l.ReportLimit <= 0 {
 		l.ReportLimit = defaults.ReportLimit

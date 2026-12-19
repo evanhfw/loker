@@ -35,6 +35,9 @@
     },
     {
       "name": "email"
+    },
+    {
+      "name": "resume-studio"
     }
   ],
   "paths": {
@@ -2854,41 +2857,153 @@
         }
       }
     },
+    "/v1/me/tailored-resumes": {
+      "get": {
+        "tags": ["resume-studio"],
+        "operationId": "listTailoredResumes",
+        "summary": "List the user's Resume Studio drafts and approved resumes",
+        "parameters": [
+          {"$ref": "#/components/parameters/Limit"},
+          {"$ref": "#/components/parameters/Offset"}
+        ],
+        "responses": {
+          "200": {"description": "Paginated tailored resumes"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/v1/me/tailored-resumes/plan": {
+      "post": {
+        "tags": ["resume-studio"],
+        "operationId": "planTailoredResume",
+        "summary": "Plan with AI using approved facts and a job/JD; enforces daily quota and concurrency lock",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
+        "responses": {
+          "201": {
+            "description": "Draft plan created",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TailoredResume"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "422": {"$ref": "#/components/responses/BadRequest"},
+          "429": {"$ref": "#/components/responses/TooManyRequests"},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
     "/v1/me/tailored-resumes/{id}": {
       "get": {
-        "tags": [
-          "tracker"
-        ],
+        "tags": ["resume-studio"],
         "operationId": "getTailoredResume",
-        "summary": "Get one owned tailored resume",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/ResourceID"
-          }
-        ],
+        "summary": "Get one tailored resume with plan, content, fact check, and version",
+        "parameters": [{"$ref": "#/components/parameters/ResourceID"}],
         "responses": {
           "200": {
             "description": "Tailored resume",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TailoredResume"
-                }
-              }
-            }
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TailoredResume"}}}
           },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      },
+      "patch": {
+        "tags": ["resume-studio"],
+        "operationId": "patchTailoredResume",
+        "summary": "Edit resume content and re-run the deterministic verifier; editing approved resumes returns to draft",
+        "parameters": [{"$ref": "#/components/parameters/ResourceID"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
+        "responses": {
+          "200": {
+            "description": "Updated resume",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TailoredResume"}}}
           },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      },
+      "delete": {
+        "tags": ["resume-studio"],
+        "operationId": "discardTailoredResume",
+        "summary": "Discard a draft or approved resume before export (soft discard)",
+        "parameters": [{"$ref": "#/components/parameters/ResourceID"}],
+        "responses": {
+          "204": {"description": "Discarded"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/v1/me/tailored-resumes/{id}/plan/approve": {
+      "post": {
+        "tags": ["resume-studio"],
+        "operationId": "approveTailoredResumePlan",
+        "summary": "Approve/edit the plan, draft the resume, and run deterministic fact checking",
+        "parameters": [{"$ref": "#/components/parameters/ResourceID"}],
+        "requestBody": {"required": false, "content": {"application/json": {"schema": {"type": "object"}}}},
+        "responses": {
+          "200": {
+            "description": "Draft with fact_check",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TailoredResume"}}}
           },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "429": {"$ref": "#/components/responses/TooManyRequests"}
+        }
+      }
+    },
+    "/v1/me/tailored-resumes/{id}/approve": {
+      "post": {
+        "tags": ["resume-studio"],
+        "operationId": "approveTailoredResume",
+        "summary": "Approve a verified draft before export (blocked on red findings; warnings need acknowledgement)",
+        "parameters": [{"$ref": "#/components/parameters/ResourceID"}],
+        "responses": {
+          "200": {
+            "description": "Approved resume",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TailoredResume"}}}
           },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "422": {"$ref": "#/components/responses/BadRequest"}
+        }
+      }
+    },
+    "/v1/me/tailored-resumes/{id}/export": {
+      "get": {
+        "tags": ["resume-studio"],
+        "operationId": "exportTailoredResumePDF",
+        "summary": "Download the ATS-friendly PDF; requires explicit approval",
+        "parameters": [{"$ref": "#/components/parameters/ResourceID"}],
+        "responses": {
+          "200": {"description": "PDF bytes", "content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "502": {"description": "AI rendering failed"},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/v1/me/tailored-resumes/{id}/share": {
+      "post": {
+        "tags": ["resume-studio"],
+        "operationId": "shareTailoredResume",
+        "summary": "Create/rotate an unguessable share token for an approved resume (stored hashed; default private)",
+        "parameters": [{"$ref": "#/components/parameters/ResourceID"}],
+        "responses": {
+          "200": {"description": "Share token (returned once) and URL"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      },
+      "delete": {
+        "tags": ["resume-studio"],
+        "operationId": "revokeTailoredResumeShare",
+        "summary": "Revoke the active share link",
+        "parameters": [{"$ref": "#/components/parameters/ResourceID"}],
+        "responses": {
+          "204": {"description": "Revoked"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"}
         }
       }
     },
@@ -2927,6 +3042,25 @@
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
           }
+        }
+      }
+    },
+    "/v1/shared/resumes/{token}": {
+      "get": {
+        "tags": ["resume-studio"],
+        "operationId": "getSharedResume",
+        "summary": "Public read-only rendered HTML for an active unguessable share token",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string"}
+          }
+        ],
+        "responses": {
+          "200": {"description": "Rendered resume HTML", "content": {"text/html": {"schema": {"type": "string"}}}},
+          "404": {"$ref": "#/components/responses/NotFound"}
         }
       }
     }
@@ -5168,16 +5302,44 @@
           "fact_check": {
             "type": "object"
           },
+          "plan": {
+            "type": "object"
+          },
           "status": {
             "type": "string",
             "enum": [
               "draft",
               "approved",
               "exported",
-              "archived"
+              "archived",
+              "discarded"
             ]
           },
           "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "plan_approved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "share_active": {
+            "type": "boolean"
+          },
+          "shared_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "exported_at": {
             "type": [
               "string",
               "null"

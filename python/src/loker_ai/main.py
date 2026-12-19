@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Query, Response
@@ -14,6 +15,11 @@ from .config import llm_spend_cap_usd
 from .guardrails import GuardConfig, LLMGuard
 from .metrics import Metrics
 from .middleware import RequestMetricsMiddleware
+from .resume_api import router as resume_router
+from .resume_api import workflow_error_response
+from .resume_llm import MemoryUsageSink, build_llm_provider
+from .resume_repository import PostgresUsageRepository
+from .resume_workflow import ResumeTailorWorkflow, ResumeWorkflowError
 from .telemetry import TelemetryState, sanitize_server_span, setup_telemetry
 
 logger = logging.getLogger("loker_ai.http")
@@ -78,9 +84,20 @@ def _unexpected_chat_error(exc: Exception) -> JSONResponse:
     )
 
 
+def build_resume_workflow(tracer=None) -> ResumeTailorWorkflow:
+    dsn = (os.getenv("QUEUE_DATABASE_URL") or os.getenv("DATABASE_URL") or "").strip()
+    usage_sink = PostgresUsageRepository(dsn) if dsn else MemoryUsageSink()
+    return ResumeTailorWorkflow(
+        build_llm_provider(),
+        usage_sink=usage_sink,
+        tracer=tracer,
+    )
+
+
 def create_app(
     telemetry_state: TelemetryState | None = None,
     metrics: Metrics | None = None,
+    resume_workflow: ResumeTailorWorkflow | None = None,
     *,
     bank_profile_service: BankProfileChatService | None = None,
 ) -> FastAPI:
@@ -113,6 +130,11 @@ def create_app(
         logger=logger,
     )
     app.state.bank_profile_chat = chat_service
+    app.state.resume_workflow = resume_workflow or build_resume_workflow(state.tracer)
+    app.add_exception_handler(
+        ResumeWorkflowError,
+        lambda _request, exc: workflow_error_response(exc),
+    )
 
     # Added before OTel instrumentation so the tracing middleware wraps requests
     # and active-span trace IDs are available to request logs.
@@ -174,6 +196,7 @@ def create_app(
     def metrics_endpoint() -> Response:
         return Response(content=app_metrics.render(), media_type=app_metrics.content_type)
 
+    app.include_router(resume_router)
     return app
 
 

@@ -211,6 +211,7 @@ func main() {
 				ParserVersion:      parserVersion,
 				AppBaseURL:         appBaseURL,
 				EmailFrom:          authCfg.EmailFrom,
+				TailorAI:           aiclient.NewTailor(os.Getenv("AI_BASE_URL")),
 				Logger:             logger,
 				Metrics:            metrics,
 				Limits:             core.LoadLimits(),
