@@ -112,10 +112,14 @@ detail-page adapter untuk semua sumber aktif. Pipeline data v1 sudah live.
 
 ### P0.3 Kontrak data & sinkronisasi publik
 
-- [ ] `gold.public_job` — metadata + ringkasan 2–3 kalimat + skill tags + `apply_url` +
-      `last_verified_at`; hide `closed`/`stale`; raw JD tidak ditampilkan di UI
-      (`gold.overview` sudah ada untuk dashboard; `gold.public_job` belum)
+- [x] `gold.public_job` — kontrak field aman (metadata + summary + skill tags + `apply_url` +
+      `last_verified_at`) di [`docs/public-job-contract.md`](../docs/public-job-contract.md);
+      hide `closed`/`stale`/`zombie`, dedupe via `job_cluster`, grant `loker_gold_ro` hanya
+      `public_job`; fallback summary metadata-only, kolom extractor (`summary`, `skill_tags`,
+      `level`) siap diisi
 - [ ] `gold.job_private` (atau kolom privat) — raw `description` + embedding untuk internal
+      (view `gold.job_private` untuk raw `description` sudah ada & tidak di-grant ke publik;
+      embedding belum)
 - [ ] Embedding job & profil via **OVMS z6**: `POST http://127.0.0.1:18000/v1/embeddings`
       model `OpenVINO/Qwen3-Embedding-0.6B-int8-ov` (1024-dim, GPU) — batch offline di z6
 - [ ] **Sync batch `z6 → sumo-jkt`** via Tailnet: schema publik + vektor (1024-dim) ke Postgres

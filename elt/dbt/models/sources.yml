@@ -1,6 +1,10 @@
 version: 2
 
 sources:
+  - name: config
+    schema: config
+    tables:
+      - name: source
   - name: silver
     schema: silver
     tables:

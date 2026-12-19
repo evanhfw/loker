@@ -52,7 +52,7 @@ Python + dbt-postgres pipeline in the monorepo. Bronze → silver → gold jobs 
 | --- | --- | --- |
 | `loker_app` | `loker_app_owner` | Loker app production (`app` schema, queue, AI outputs) |
 | `loker_app_staging` | `loker_app_staging_owner` | Loker app staging |
-| `loker` | `loker_etl` / `loker_web` | ELT bronze/silver/gold (`loker_gold_ro` has read-only `gold.*` for public reads) |
+| `loker` | `loker_etl` / `loker_web` | ELT bronze/silver/gold (`loker_gold_ro` has read-only `gold.public_job` only for public reads; see [`public-job-contract.md`](public-job-contract.md)) |
 | `scoreboard` | `scoreboard` | Scoreboard production |
 | `scoreboard_staging` | `scoreboard_staging` | Scoreboard staging |
 

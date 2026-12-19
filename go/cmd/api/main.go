@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/evanhfw/loker/go/internal/aiclient"
 	"github.com/evanhfw/loker/go/internal/database"
 	"github.com/evanhfw/loker/go/internal/server"
@@ -46,6 +48,19 @@ func main() {
 	cfg := telemetry.LoadConfig("loker-api")
 	logger := telemetry.NewLogger(cfg)
 
+	var jobs publicJobStore
+	if dsn := strings.TrimSpace(os.Getenv("GOLD_DATABASE_URL")); dsn != "" {
+		pool, err := pgxpool.New(context.Background(), dsn)
+		if err != nil {
+			logger.Error("GOLD_DATABASE_URL is invalid; job endpoints disabled", "error_type", fmt.Sprintf("%T", err))
+		} else {
+			defer pool.Close()
+			jobs = &pgJobStore{pool: pool}
+		}
+	} else {
+		logger.Info("GOLD_DATABASE_URL not set; job endpoints disabled")
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -73,6 +88,9 @@ func main() {
 		Metrics: metrics,
 		AI:      aiclient.New(os.Getenv("AI_BASE_URL")),
 		DB:      db,
+		RegisterRoutes: func(mux *http.ServeMux) {
+			registerJobRoutes(mux, jobs, logger)
+		},
 	})
 
 	port := os.Getenv("PORT")

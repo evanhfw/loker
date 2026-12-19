@@ -27,6 +27,8 @@ type Deps struct {
 	Metrics *telemetry.Metrics
 	AI      *aiclient.Client
 	DB      *sql.DB
+	// RegisterRoutes optionally adds extra routes to the instrumented mux.
+	RegisterRoutes func(*http.ServeMux)
 }
 
 // NewHandler returns the fully instrumented API handler.
@@ -91,6 +93,9 @@ func NewHandler(deps Deps) http.Handler {
 		})
 	})
 	mux.Handle("GET /metrics", deps.Metrics.Handler())
+	if deps.RegisterRoutes != nil {
+		deps.RegisterRoutes(mux)
+	}
 
 	return observe(deps, mux)
 }

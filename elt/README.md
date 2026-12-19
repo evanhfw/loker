@@ -39,7 +39,8 @@ supplement browser; semua sumber (LinkedIn & JobStreet) sudah masuk dari pipelin
 ## Database (Postgres 16 `pg-shared`, DB `loker`)
 
 Role: `loker_etl` (owner, ditulis pipeline), `loker_web` (SELECT gold + ops, untuk Grafana),
-`loker_gold_ro` / `loker_gold_ro_staging` (SELECT `gold.*` saja untuk public reads; lihat
+`loker_gold_ro` / `loker_gold_ro_staging` (SELECT `gold.public_job` saja untuk public reads;
+lihat [`docs/public-job-contract.md`](../docs/public-job-contract.md) dan
 [`docs/database.md`](../docs/database.md)).
 Env/DSN: `~/.config/loker-pipeline/env` (host-local, mode 600, tidak di-commit; berisi `LOKER_PG_*`,
 `LOKER_WEB_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SSL_CERT_FILE`). Tidak ada
@@ -55,8 +56,13 @@ Schema:
   `reject_reason`, `first_seen`, `last_seen`, `status` (active/zombie/closed), `content_hash`
 - `silver.job_query_hit`: lineage job ↔ query (`hit_count`, first/last seen)
 - `silver.ingest_error`
-- `gold`: hasil dbt — `digest_candidate`, `job_cluster`, `role_family`, `source_funnel`,
-  `source_quality`, `job_freshness`
+- `gold`: hasil dbt — `public_job` (kontrak publik aman; aktif/fresh/dedupe via
+  `job_cluster`), `job_private` (raw JD internal saja), `digest_candidate`, `job_cluster`,
+  `role_family`, `source_funnel`, `source_quality`, `job_freshness`, `overview`
+- Migration `0005_public_job_contract.sql`: kolom aman internal (`summary`, `skill_tags`,
+  `level`, `company_domain`, `company_logo_url`, `company_verified`) + grant
+  `loker_gold_ro` hanya `gold.public_job` (default privileges dicabut; hook dbt
+  `gold.grant_public_job_read()` / `gold.protect_job_private()`)
 - `ops`: `run`, `run_query_stat`, `session`, `session_emit` (penanda emitted), `session_verdict`,
   `verdict_raw`, `legacy_seen`, `alert_log`
 
@@ -134,8 +140,11 @@ butuh `SSL_CERT_FILE=...`).
 Project di `dbt/` (profile `loker`, target schema `gold`, env var `LOKER_PG_*`).
 Dari root `elt/`: `uv run dbt build --project-dir dbt --profiles-dir dbt` (atau dari `dbt/`:
 `uv run dbt build --profiles-dir .`), atau lewat CLI `digest`/`nightly`.
-Model gold: `job_cluster` (table), `digest_candidate`, `role_family`, `source_funnel`,
-`source_quality`, `job_freshness`; tests di `models/schema.yml`. dbt-postgres dipin `<1.11`
+Model gold: `job_cluster` (table), `public_job` (view kontrak publik), `job_private` (view
+raw JD internal), `digest_candidate`, `role_family`, `source_funnel`, `source_quality`,
+`job_freshness`; tests di `models/schema.yml` + `tests/` (required/URL/domain/salary/enum,
+freshness/TTL, dedupe, raw JD boundary). Kontrak field/tipe/policy:
+[`docs/public-job-contract.md`](../docs/public-job-contract.md). dbt-postgres dipin `<1.11`
 (dbt-core 1.12.8; hindari build `dbt-core-experimental-parser` yang gagal SSL).
 
 ## Emit & kompatibilitas
@@ -235,6 +244,8 @@ psql "$LOKER_PG_DSN" -c \
   "SELECT run_id, kind, status, started_at, finished_at FROM ops.run ORDER BY started_at DESC LIMIT 5;"
 psql "$LOKER_PG_DSN" -c \
   "SELECT 'job_cluster' AS model, count(*) FROM gold.job_cluster
+   UNION ALL SELECT 'public_job', count(*) FROM gold.public_job
+   UNION ALL SELECT 'job_private', count(*) FROM gold.job_private
    UNION ALL SELECT 'role_family', count(*) FROM gold.role_family
    UNION ALL SELECT 'source_funnel', count(*) FROM gold.source_funnel
    UNION ALL SELECT 'source_quality', count(*) FROM gold.source_quality
