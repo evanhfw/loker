@@ -13,7 +13,7 @@ Loker is a public job-seeking app for Indonesia, started from the existing Loker
   - SvelteKit app (`app/`, adapter-node build)
   - Go API
   - Python AI API and worker
-  - Shared PostgreSQL `pg-shared` on port `5433` (Docker network `pg-shared-net`), with separate databases and least-privilege roles for `loker` app data and `loker` ELT data
+  - Shared PostgreSQL `pg-shared` on port `5433` (Docker network `pg-shared-net`), with separate databases and least-privilege roles for `loker` app data and `loker` ELT data; schema `loker_vectors` in each app DB stores 1024-dim job/profile embeddings for local matching queries (written by the z6 batch sync, never by request-time z6 calls; pgvector when available, array fallback otherwise — see [`embeddings.md`](embeddings.md))
   - Postgres-backed job queue in the app database
   - Prometheus, Grafana, Loki, Alloy (logs + OTLP traces), Tempo (traces)
 - **z6** (`100.116.137.75`): ELT development + OpenVINO model serving only.

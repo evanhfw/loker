@@ -51,6 +51,7 @@ Rotation owner for all rows below is **Evan (`@evanhfw`)** (repo owner/host admi
 | `LOKER_PG_PASSWORD` | ELT/dbt on z6; Grafana `loker` datasource | ELT DB password | `Z6_ELT_ENV`; Grafana env under `GRAFANA_ENV` | **Yes** | Rotate `loker_etl` password via `\password`; update z6 env and Grafana env; restart ELT/Grafana datasource |
 | `LOKER_PG_DB` | ELT/dbt on z6 | ELT database (`loker` default) | `Z6_ELT_ENV` | No | `loker` ELT DB on pg-shared |
 | `LOKER_PG_DSN` | ELT CLI (`loker_pipeline/db.py`) | Full ELT DB connection DSN | `Z6_ELT_ENV` | **Yes** | Same rotation as `LOKER_PG_PASSWORD`; keep in sync with `LOKER_PG_*` |
+| `LOKER_VECTORS_DSN` | ELT embedding sync (`loker_pipeline/embeddings.py`) on z6 | App DB connection for `loker_vectors` schema (`loker_embed_sync` / `loker_embed_sync_staging`) over Tailscale/SSH only | `Z6_ELT_ENV` | **Yes** | Rotate `loker_embed_sync*` password via `\password` on sumo-jkt; update z6 env; rerun `loker-pipeline embed`; never public internet |
 | `LOKER_WEB_PASSWORD` | Existing ELT/Grafana legacy dashboard role | Password for pre-existing `loker_web` role (see `elt/README.md`) | `Z6_ELT_ENV`; Grafana env under `GRAFANA_ENV` | **Yes** | Rotate `loker_web` via `\password` if still used; audit removal with #2/#6 before dropping |
 | `LOKER_SWEEP_LINKEDIN_BUDGET` | ELT sweeper on z6 | Per-run LinkedIn sweep cap (default `0`) | `Z6_ELT_ENV` | No | Tune via #11 |
 | `LOKER_SWEEP_JOBSTREET_BUDGET` | ELT sweeper on z6 | Per-run JobStreet sweep cap (default `0`) | `Z6_ELT_ENV` | No | Tune via #11 |
@@ -63,7 +64,9 @@ Rotation owner for all rows below is **Evan (`@evanhfw`)** (repo owner/host admi
 
 | Variable | Owning service/process | Purpose | Host location | Secret? | Rotation / notes |
 | --- | --- | --- | --- | --- | --- |
-| `OVMS_ENDPOINT` | Python AI API/worker | z6 OVMS embedding endpoint (Tailscale/private only; e.g. `http://<z6-tailnet-host>:18000`) | `STAGING_ENV` / `PROD_ENV` | No | Do not expose publicly; verify endpoint with #12 |
+| `OVMS_ENDPOINT` | ELT embedding sync on z6 (default `http://127.0.0.1:18000`); Python AI/worker env reserved | z6 OVMS embeddings endpoint; batch job runs on z6 against local OVMS, never called per sumo request | `Z6_ELT_ENV` (ELT); `STAGING_ENV` / `PROD_ENV` (reserved) | No | Keep bound to `127.0.0.1:18000` on z6 and never expose publicly; see [`embeddings.md`](embeddings.md) |
+| `OVMS_MODEL` | ELT embedding sync on z6 | OVMS model id (default `OpenVINO/Qwen3-Embedding-0.6B-int8-ov`) | `Z6_ELT_ENV` | No | Must match served model; changing it re-embeds all rows |
+| `OVMS_MODEL_VERSION` | ELT embedding sync on z6 | Version stored with vectors (default `v1`) | `Z6_ELT_ENV` | No | Bump to force a controlled full re-embed on model changes |
 | `LLM_API_KEY` | Python AI API/worker | LLM provider API key | `STAGING_ENV` / `PROD_ENV` | **Yes** | Rotate at LLM provider; update env; restart `ai` + `worker`; revoke old key. Global daily spend cap/kill-switch env names are not yet implemented — see #25 and [`runbooks/incidents.md`](runbooks/incidents.md) |
 
 ## Object storage (Cloudflare R2, #26)

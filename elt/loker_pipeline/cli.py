@@ -8,7 +8,7 @@ import pathlib
 import subprocess
 import sys
 
-from . import alerts, backfill as backfill_mod, coverage, db, emit as emit_mod, extract, ingest, verdicts
+from . import alerts, backfill as backfill_mod, coverage, db, emit as emit_mod, embeddings, extract, ingest, verdicts
 from .config import ROOT, load_env, sync_config
 
 
@@ -227,6 +227,51 @@ def cmd_manual_jd(args):
         conn.close()
 
 
+def cmd_embed(args):
+    elt_conn = _connect()
+    vectors_dsn = (os.environ.get("LOKER_VECTORS_DSN") or "").strip()
+    if not vectors_dsn:
+        elt_conn.close()
+        raise RuntimeError("LOKER_VECTORS_DSN not set (z6 host env must point at sumo app DB)")
+    vectors_conn = db.connect(vectors_dsn)
+    try:
+        client = embeddings.OVMSClient(
+            endpoint=args.endpoint,
+            model=args.model,
+            model_version=args.model_version,
+            timeout=args.timeout,
+            max_retries=args.retries,
+        )
+        scopes = ("jobs", "profiles") if args.scope == "all" else (args.scope,)
+        with db.advisory_lock(elt_conn, key=embeddings.EMBED_ADVISORY_KEY):
+            result = embeddings.run_embedding_sync(
+                elt_conn,
+                vectors_conn,
+                client,
+                batch_size=args.batch_size,
+                scopes=scopes,
+            )
+        print(json.dumps(result, ensure_ascii=False, default=str))
+    finally:
+        vectors_conn.close()
+        elt_conn.close()
+
+
+def cmd_embed_benchmark(args):
+    load_env()
+    client = embeddings.OVMSClient(
+        endpoint=args.endpoint,
+        model=args.model,
+        model_version=args.model_version,
+        timeout=args.timeout,
+        max_retries=args.retries,
+    )
+    result = embeddings.benchmark_ovms(client, samples=args.samples, batch_size=args.batch_size)
+    print(json.dumps(result, ensure_ascii=False))
+    if not result["healthy"] or result["failures"]:
+        raise SystemExit(1)
+
+
 def cmd_status(args):
     conn = _connect()
     try:
@@ -320,6 +365,25 @@ def build_parser():
 
     sub.add_parser("check-alerts")
     sub.add_parser("alert-test")
+
+    em = sub.add_parser("embed", help="batch embed public jobs + profiles via OVMS and sync to sumo vectors")
+    em.add_argument("--scope", choices=("all", "jobs", "profiles"), default="all")
+    em.add_argument("--batch-size", type=int, default=embeddings.DEFAULT_BATCH_SIZE)
+    em.add_argument("--endpoint")
+    em.add_argument("--model")
+    em.add_argument("--model-version")
+    em.add_argument("--timeout", type=float, default=embeddings.DEFAULT_TIMEOUT_SECONDS)
+    em.add_argument("--retries", type=int, default=embeddings.DEFAULT_MAX_RETRIES)
+
+    eb = sub.add_parser("embed-benchmark", help="benchmark OVMS health + synthetic sample embeddings")
+    eb.add_argument("--samples", type=int, default=5)
+    eb.add_argument("--batch-size", type=int, default=1)
+    eb.add_argument("--endpoint")
+    eb.add_argument("--model")
+    eb.add_argument("--model-version")
+    eb.add_argument("--timeout", type=float, default=embeddings.DEFAULT_TIMEOUT_SECONDS)
+    eb.add_argument("--retries", type=int, default=embeddings.DEFAULT_MAX_RETRIES)
+
     sub.add_parser("status")
 
     return p
@@ -342,6 +406,8 @@ HANDLERS = {
     "manual-jd": cmd_manual_jd,
     "check-alerts": cmd_check_alerts,
     "alert-test": cmd_alert_test,
+    "embed": cmd_embed,
+    "embed-benchmark": cmd_embed_benchmark,
     "status": cmd_status,
 }
 

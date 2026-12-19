@@ -132,13 +132,17 @@ detail-page adapter untuk semua sumber aktif. Pipeline data v1 sudah live.
       `silver.job_extract`; coverage di `gold.extraction_coverage` / `gold.jd_coverage`.
 - [ ] `gold.job_private` (atau kolom privat) — raw `description` + embedding untuk internal
       (view `gold.job_private` untuk raw `description` sudah ada & tidak di-grant ke publik;
-      embedding belum)
-- [ ] Embedding job & profil via **OVMS z6**: `POST http://127.0.0.1:18000/v1/embeddings`
+      embedding ada di `loker_vectors` app DB, bukan di `gold.job_private`)
+- [x] Embedding job & profil via **OVMS z6**: `POST http://127.0.0.1:18000/v1/embeddings`
       model `OpenVINO/Qwen3-Embedding-0.6B-int8-ov` (1024-dim, GPU) — batch offline di z6
-- [ ] **Sync batch `z6 → sumo-jkt`** via Tailnet: schema publik + vektor (1024-dim) ke Postgres
-      `sumo-jkt` dengan `pgvector/pgvector:pg16`; web tidak query z6 lewat tunnel
+      (`loker-pipeline embed`, canonical job/profile text, cache model/version/content_hash)
+- [x] **Sync batch `z6 → sumo-jkt`** via Tailnet: schema `loker_vectors` di app DB sumo dengan
+      role `loker_embed_sync*` + guard pgvector/array fallback; web/API query lokal, tidak query
+      z6 lewat tunnel; lihat [`docs/embeddings.md`](../docs/embeddings.md)
 - [ ] Pindahkan query `ops` di Grafana ke view `gold.*`; `loker_web` cukup akses `gold`
-- [ ] Tentukan jadwal sync (mis. tiap 15–60 menit / setelah nightly+digest) + idempotensi
+- [x] Jadwal sync `loker-embed.timer` tiap 15 menit + retry/fallback/alert + `sync_run` monitoring
+      (`counts`, lag, failures, latency); idempoten via content_hash + upsert; detail
+      [`docs/embeddings.md`](../docs/embeddings.md)
 
 ---
 
@@ -258,7 +262,8 @@ detail-page adapter untuk semua sumber aktif. Pipeline data v1 sudah live.
 - Model LLM untuk CV tailor (vendor + budget) — embedding sudah OVMS.
 - TTL final per source & apakah perlu `expires_at` dari source tertentu (Tech in Asia sudah
   menyediakan di payload; belum disimpan).
-- Jadwal sync z6 → sumo-jkt.
+- ~~Jadwal sync z6 → sumo-jkt~~ → `loker-embed.timer` tiap 15 menit (batch sync z6 local OVMS ->
+  `loker_vectors` app DB sumo via Tailscale/SSH; lihat [`docs/embeddings.md`](../docs/embeddings.md)).
 - Provider auth (Google OAuth vs magic link) & email.
 
 ---
