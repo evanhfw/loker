@@ -158,11 +158,19 @@ func main() {
 	if parserVersion == "" {
 		parserVersion = "rules-v1"
 	}
+	var aiClient *aiclient.Client
+	if base := os.Getenv("AI_BASE_URL"); strings.TrimSpace(base) != "" {
+		aiClient = aiclient.New(base)
+	}
+	var aiProxy core.AIProxy
+	if aiClient != nil {
+		aiProxy = aiClient
+	}
 	handler := server.NewHandler(server.Deps{
 		Config:  cfg,
 		Logger:  logger,
 		Metrics: metrics,
-		AI:      aiclient.New(os.Getenv("AI_BASE_URL")),
+		AI:      aiClient,
 		DB:      db,
 		RegisterRoutes: func(mux *http.ServeMux) {
 			registerJobRoutes(mux, jobs, logger)
@@ -198,6 +206,7 @@ func main() {
 				Auth:               authHandler,
 				Store:              coreStore,
 				Jobs:               jobResolver,
+				AI:                 aiProxy,
 				Storage:            objectStorage,
 				ParserVersion:      parserVersion,
 				AppBaseURL:         appBaseURL,

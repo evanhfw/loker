@@ -6,9 +6,11 @@
 	import PreferencesForm from '#lib/components/PreferencesForm.svelte';
 	import AccountDelete from '#lib/components/AccountDelete.svelte';
 	import StatusToast from '#lib/components/StatusToast.svelte';
+	import BankProfileChatDrawer from '#lib/components/BankProfileChatDrawer.svelte';
 	import { MOTION, motionDelay, motionDuration } from '#lib/motion';
-	import type { CV, ListResponse, MeResponse, Preferences } from '#lib/types';
+	import type { CV, Fact, ListResponse, MeResponse, Preferences } from '#lib/types';
 	import {
+		factKindLabel,
 		formatBytes,
 		MAX_CVS,
 		mapParseError,
@@ -20,6 +22,7 @@
 	let me = $state<MeResponse | null>(untrack(() => data.me));
 	let preferences = $state<Preferences | null>(untrack(() => data.preferences));
 	let cvs = $state<CV[]>(untrack(() => data.cvs ?? []));
+	let facts = $state<Fact[]>(untrack(() => data.facts ?? []));
 	let loadError = $state(untrack(() => data.loadError ?? ''));
 	let vaultError = $state('');
 	let deletingId = $state('');
@@ -27,6 +30,11 @@
 	let exporting = $state(false);
 	let exportError = $state('');
 	let welcome = $state(untrack(() => data.welcome));
+	let chatOpen = $state(false);
+
+	function handleFactApproved(fact: Fact) {
+		facts = [fact, ...facts.filter((item) => item.id !== fact.id)];
+	}
 
 	async function exportData() {
 		if (exporting) return;
@@ -112,17 +120,26 @@
 </svelte:head>
 
 <div class="space-y-6">
-	<header class="space-y-1.5">
-		<p class="text-xs font-semibold uppercase tracking-wide text-indigo-600">Profile</p>
-		<h1 class="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-			CV vault, preferences, and account
-		</h1>
-		{#if me}
-			<p class="text-sm text-slate-600">
-				Signed in as <span class="font-medium text-slate-800">{me.user.email}</span>
-			</p>
-		{/if}
-	</header>
+	<div class="flex flex-wrap items-start justify-between gap-3">
+		<header class="space-y-1.5">
+			<p class="text-xs font-semibold uppercase tracking-wide text-indigo-600">Bank Profile</p>
+			<h1 class="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+				CV vault, approved facts, preferences, and account
+			</h1>
+			{#if me}
+				<p class="text-sm text-slate-600">
+					Signed in as <span class="font-medium text-slate-800">{me.user.email}</span>
+				</p>
+			{/if}
+		</header>
+		<button
+			type="button"
+			onclick={() => (chatOpen = true)}
+			class="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+		>
+			Refine with AI
+		</button>
+	</div>
 
 	{#if welcome}
 		<p
@@ -143,6 +160,69 @@
 			<a href="/profile" class="ml-2 font-semibold underline underline-offset-2">Refresh</a>
 		</div>
 	{/if}
+
+	<section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="facts-heading">
+		<div class="flex flex-wrap items-center justify-between gap-2">
+			<div>
+				<h2 id="facts-heading" class="text-lg font-semibold text-slate-900">Approved facts</h2>
+				<p class="mt-1 text-sm text-slate-600">
+					AI suggestions stay proposals until you approve them here.
+				</p>
+			</div>
+			<span class="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700">
+				{facts.length} fact{facts.length === 1 ? '' : 's'}
+			</span>
+		</div>
+
+		{#if facts.length === 0}
+			<p class="mt-4 text-sm text-slate-500">
+				No facts yet. Upload a CV or use Refine with AI to propose your first fact.
+			</p>
+		{:else}
+			<ul class="mt-4 space-y-2.5">
+				{#each facts as fact (fact.id)}
+					<li class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3">
+						<div class="flex flex-wrap items-center gap-2">
+							<span class="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
+								{factKindLabel(fact.kind)}
+							</span>
+							<span class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+								{fact.verified ? 'Verified' : 'Not verified'} · {fact.source} · v{fact.version}
+							</span>
+						</div>
+						{#if fact.title || fact.organization || fact.location}
+							<p class="mt-1.5 text-sm font-semibold break-words text-slate-900">
+								{[fact.title, fact.organization].filter(Boolean).join(' · ')}
+							</p>
+							{#if fact.location || fact.start_date || fact.end_date || fact.is_current}
+								<p class="mt-0.5 text-xs text-slate-500">
+									{[fact.location, fact.start_date ? `${fact.start_date} – ${fact.is_current ? 'Present' : (fact.end_date ?? '—')}` : '']
+										.filter(Boolean)
+										.join(' · ')}
+								</p>
+							{/if}
+						{/if}
+						{#if fact.bullets.length > 0}
+							<ul class="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
+								{#each fact.bullets as bullet, index (index)}
+									<li class="break-words">{bullet}</li>
+								{/each}
+							</ul>
+						{/if}
+						{#if fact.skills.length > 0}
+							<ul class="mt-2 flex flex-wrap gap-1.5">
+								{#each fact.skills as skill (skill)}
+									<li class="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-xs font-medium text-slate-700">
+										{skill}
+									</li>
+								{/each}
+							</ul>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</section>
 
 	<section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="vault-heading">
 		<div class="flex flex-wrap items-center justify-between gap-2">
@@ -255,4 +335,11 @@
 	</section>
 
 	<AccountDelete />
+
+	<BankProfileChatDrawer
+		open={chatOpen}
+		{cvs}
+		onClose={() => (chatOpen = false)}
+		onFactApproved={handleFactApproved}
+	/>
 </div>

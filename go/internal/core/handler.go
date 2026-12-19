@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -36,11 +37,17 @@ type ObjectStorage interface {
 	Delete(ctx context.Context, kind, key string) error
 }
 
+// AIProxy forwards authenticated chat requests to the Python AI service.
+type AIProxy interface {
+	DoJSON(ctx context.Context, method, path string, body any) (int, json.RawMessage, error)
+}
+
 // Deps are the runtime dependencies of the core data routes.
 type Deps struct {
 	Auth          *auth.Handler
 	Store         *Store
 	Jobs          JobResolver
+	AI            AIProxy
 	Storage       ObjectStorage
 	ParserVersion string
 	AppBaseURL    string
@@ -60,6 +67,7 @@ type Handler struct {
 	auth          *auth.Handler
 	store         *Store
 	jobs          JobResolver
+	ai            AIProxy
 	storage       ObjectStorage
 	parserVersion string
 	logger        *slog.Logger
@@ -91,6 +99,7 @@ func NewHandler(deps Deps) *Handler {
 		auth:          deps.Auth,
 		store:         deps.Store,
 		jobs:          deps.Jobs,
+		ai:            deps.AI,
 		storage:       deps.Storage,
 		parserVersion: parserVersion,
 		logger:        logger,
@@ -136,6 +145,12 @@ var routes = []routeSpec{
 	{http.MethodGet, "/v1/me/fact-proposals", false, (*Handler).handleListProposals},
 	{http.MethodPost, "/v1/me/fact-proposals/{id}/approve", true, (*Handler).handleApproveProposal},
 	{http.MethodPost, "/v1/me/fact-proposals/{id}/reject", true, (*Handler).handleRejectProposal},
+	{http.MethodPost, "/v1/me/bank-profile/chat", true, (*Handler).handleBankProfileChat},
+	{http.MethodGet, "/v1/me/bank-profile/chat", false, (*Handler).handleBankProfileHistory},
+	{http.MethodPost, "/v1/me/bank-profile/chat/cancel", true, (*Handler).handleBankProfileCancel},
+	{http.MethodGet, "/v1/me/bank-profile/proposals", false, (*Handler).handleListBankProfileProposals},
+	{http.MethodPost, "/v1/me/bank-profile/proposals/{id}/approve", true, (*Handler).handleApproveBankProfileProposal},
+	{http.MethodPost, "/v1/me/bank-profile/proposals/{id}/reject", true, (*Handler).handleRejectBankProfileProposal},
 	{http.MethodPost, "/v1/me/onboarding/complete", true, (*Handler).handleCompleteOnboarding},
 	{http.MethodGet, "/v1/me/cvs", false, (*Handler).handleListCVs},
 	{http.MethodPost, "/v1/me/cvs", true, (*Handler).handleCreateCV},
@@ -579,6 +594,153 @@ func (h *Handler) handleRejectProposal(w http.ResponseWriter, r *http.Request, u
 		return
 	}
 	proposal, err := h.store.RejectProposal(r.Context(), user.ID, id)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, proposal)
+}
+
+func writeRawJSON(w http.ResponseWriter, status int, body json.RawMessage) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	if len(body) == 0 {
+		body = json.RawMessage(`{}`)
+	}
+	_, _ = w.Write(body)
+}
+
+func (h *Handler) proxyBankProfileAI(
+	w http.ResponseWriter,
+	r *http.Request,
+	method, path string,
+	body any,
+) {
+	if h.ai == nil {
+		writeError(w, http.StatusServiceUnavailable, "ai service unavailable")
+		return
+	}
+	status, payload, err := h.ai.DoJSON(r.Context(), method, path, body)
+	if err != nil {
+		h.logError(r, "bank profile ai request failed", err)
+		if errors.Is(err, context.DeadlineExceeded) {
+			writeError(w, http.StatusGatewayTimeout, "ai service timed out")
+			return
+		}
+		writeError(w, http.StatusServiceUnavailable, "ai service unavailable")
+		return
+	}
+	writeRawJSON(w, status, payload)
+}
+
+func (h *Handler) handleBankProfileChat(w http.ResponseWriter, r *http.Request, user auth.User) {
+	var in bankProfileChatInput
+	if err := readJSONBody(w, r, &in); err != nil {
+		writeValidation(w, err)
+		return
+	}
+	message, scope, retry, err := validateBankProfileChatInput(in)
+	if err != nil {
+		writeValidation(w, err)
+		return
+	}
+	if !h.limiter.Allow(user.ID, actionBankProfileChat, h.now()) {
+		w.Header().Set("Retry-After", strconv.Itoa(h.limiter.RetryAfter()))
+		writeError(w, http.StatusTooManyRequests, "rate limit exceeded")
+		return
+	}
+	h.proxyBankProfileAI(w, r, http.MethodPost, "/api/v1/ai/bank-profile/chat", map[string]any{
+		"user_id": user.ID,
+		"scope":   scope,
+		"message": message,
+		"retry":   retry,
+	})
+}
+
+func (h *Handler) handleBankProfileHistory(w http.ResponseWriter, r *http.Request, user auth.User) {
+	scope, err := normalizeScope(r.URL.Query().Get("scope"))
+	if err != nil {
+		writeValidation(w, err)
+		return
+	}
+	path := "/api/v1/ai/bank-profile/history?user_id=" +
+		url.QueryEscape(user.ID) + "&scope=" + url.QueryEscape(scope)
+	h.proxyBankProfileAI(w, r, http.MethodGet, path, nil)
+}
+
+func (h *Handler) handleBankProfileCancel(w http.ResponseWriter, r *http.Request, user auth.User) {
+	var in bankProfileScopeInput
+	if err := readJSONBody(w, r, &in); err != nil {
+		writeValidation(w, err)
+		return
+	}
+	scope, err := normalizeScope(in.Scope)
+	if err != nil {
+		writeValidation(w, err)
+		return
+	}
+	h.proxyBankProfileAI(w, r, http.MethodPost, "/api/v1/ai/bank-profile/cancel", map[string]any{
+		"user_id": user.ID,
+		"scope":   scope,
+	})
+}
+
+func (h *Handler) handleListBankProfileProposals(w http.ResponseWriter, r *http.Request, user auth.User) {
+	limit, offset, err := parsePagination(r)
+	if err != nil {
+		writeValidation(w, err)
+		return
+	}
+	status := r.URL.Query().Get("status")
+	if status == "" {
+		status = "pending"
+	}
+	if status != "pending" && status != "approved" && status != "rejected" {
+		writeError(w, http.StatusBadRequest, "status is invalid")
+		return
+	}
+	scope, err := normalizeScopeQuery(r.URL.Query().Get("scope"))
+	if err != nil {
+		writeValidation(w, err)
+		return
+	}
+	proposals, total, err := h.store.ListBankProfileProposals(r.Context(), user.ID, status, scope, limit, offset)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page(proposals, limit, offset, total))
+}
+
+func (h *Handler) handleApproveBankProfileProposal(w http.ResponseWriter, r *http.Request, user auth.User) {
+	id, ok := validatePathID(w, r)
+	if !ok {
+		return
+	}
+	var in bankProfileProposalApproveInput
+	if err := readOptionalJSONBody(w, r, &in); err != nil {
+		writeValidation(w, err)
+		return
+	}
+	if _, err := validateBankProfileApproveVersion(in); err != nil {
+		writeValidation(w, err)
+		return
+	}
+	result, err := h.store.ApproveBankProfileProposal(r.Context(), user.ID, id, in)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *Handler) handleRejectBankProfileProposal(w http.ResponseWriter, r *http.Request, user auth.User) {
+	id, ok := validatePathID(w, r)
+	if !ok {
+		return
+	}
+	proposal, err := h.store.RejectBankProfileProposal(r.Context(), user.ID, id)
 	if err != nil {
 		h.writeStoreError(w, r, err)
 		return

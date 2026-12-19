@@ -904,6 +904,198 @@ func mergeProposalInput(p FactProposal, in proposalApproveInput) (factCreate, er
 	return fact, nil
 }
 
+// ------------------------------------------------------------------ bank profile chat
+
+type bankProfileChatInput struct {
+	Message string `json:"message"`
+	Scope   string `json:"scope"`
+	Retry   bool   `json:"retry"`
+}
+
+type bankProfileScopeInput struct {
+	Scope string `json:"scope"`
+}
+
+func normalizeScope(raw string) (string, error) {
+	value := strings.ToLower(strings.TrimSpace(raw))
+	if value == "" || value == "profile" {
+		return "profile", nil
+	}
+	if !validUUID(value) {
+		return "", validationErr("scope must be 'profile' or a CV id")
+	}
+	return value, nil
+}
+
+func normalizeScopeQuery(raw string) (*string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	scope, err := normalizeScope(raw)
+	if err != nil {
+		return nil, err
+	}
+	return &scope, nil
+}
+
+func normalizeChatMessage(raw string) (string, error) {
+	value := strings.TrimSpace(raw)
+	if !utf8.ValidString(value) {
+		return "", validationErr("message is not valid UTF-8")
+	}
+	if value == "" {
+		return "", validationErr("message is required")
+	}
+	if utf8.RuneCountInString(value) > 4000 {
+		return "", validationErr("message must be 4000 characters or fewer")
+	}
+	for _, r := range value {
+		if r == '\n' || r == '\r' || r == '\t' {
+			continue
+		}
+		if unicode.IsControl(r) {
+			return "", validationErr("message contains control characters")
+		}
+	}
+	return value, nil
+}
+
+func validateBankProfileChatInput(in bankProfileChatInput) (string, string, bool, error) {
+	message, err := normalizeChatMessage(in.Message)
+	if err != nil {
+		return "", "", false, err
+	}
+	scope, err := normalizeScope(in.Scope)
+	if err != nil {
+		return "", "", false, err
+	}
+	return message, scope, in.Retry, nil
+}
+
+type bankProfileProposalApproveInput struct {
+	Version      *int               `json:"version"`
+	Kind         Optional[string]   `json:"kind"`
+	Organization Optional[string]   `json:"organization"`
+	Title        Optional[string]   `json:"title"`
+	Location     Optional[string]   `json:"location"`
+	StartDate    Optional[string]   `json:"start_date"`
+	EndDate      Optional[string]   `json:"end_date"`
+	IsCurrent    Optional[bool]     `json:"is_current"`
+	Bullets      Optional[[]string] `json:"bullets"`
+	Skills       Optional[[]string] `json:"skills"`
+}
+
+func validateBankProfileApproveVersion(in bankProfileProposalApproveInput) (*int, error) {
+	if in.Version == nil {
+		return nil, nil
+	}
+	version, err := validateVersion(in.Version)
+	if err != nil {
+		return nil, err
+	}
+	return &version, nil
+}
+
+type bankProfileFactFields struct {
+	Kind         string   `json:"kind"`
+	Organization *string  `json:"organization"`
+	Title        *string  `json:"title"`
+	Location     *string  `json:"location"`
+	StartDate    *string  `json:"start_date"`
+	EndDate      *string  `json:"end_date"`
+	IsCurrent    bool     `json:"is_current"`
+	Bullets      []string `json:"bullets"`
+	Skills       []string `json:"skills"`
+}
+
+func decodeBankProfileFields(raw json.RawMessage) (factInput, error) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	var fields bankProfileFactFields
+	if err := decoder.Decode(&fields); err != nil {
+		return factInput{}, validationErr("proposal fields are invalid")
+	}
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return factInput{}, validationErr("proposal fields are invalid")
+	}
+	isCurrent := fields.IsCurrent
+	source := "ai"
+	return factInput{
+		Kind:         fields.Kind,
+		Organization: fields.Organization,
+		Title:        fields.Title,
+		Location:     fields.Location,
+		StartDate:    fields.StartDate,
+		EndDate:      fields.EndDate,
+		IsCurrent:    &isCurrent,
+		Bullets:      fields.Bullets,
+		Skills:       fields.Skills,
+		Source:       &source,
+	}, nil
+}
+
+// mergeBankProfileProposalInput decodes the stored proposed fields, applies
+// reviewer edits, and validates the final fact. Approval never trusts raw
+// model text: the Go API runs the same validation/placeholder checks as manual
+// facts before writing app.fact_bank_item.
+func mergeBankProfileProposalInput(
+	rawProposed json.RawMessage,
+	in bankProfileProposalApproveInput,
+	sourceCV *string,
+) (factCreate, error) {
+	base, err := decodeBankProfileFields(rawProposed)
+	if err != nil {
+		return factCreate{}, err
+	}
+	base.SourceCVID = sourceCV
+	if in.Kind.Set {
+		if in.Kind.Value == nil {
+			return factCreate{}, validationErr("kind is invalid")
+		}
+		base.Kind = *in.Kind.Value
+	}
+	applyString := func(dst **string, src Optional[string]) {
+		if src.Set {
+			*dst = src.Value
+		}
+	}
+	applyString(&base.Organization, in.Organization)
+	applyString(&base.Title, in.Title)
+	applyString(&base.Location, in.Location)
+	applyString(&base.StartDate, in.StartDate)
+	applyString(&base.EndDate, in.EndDate)
+	if in.IsCurrent.Set {
+		if in.IsCurrent.Value == nil {
+			return factCreate{}, validationErr("is_current must be a boolean")
+		}
+		value := *in.IsCurrent.Value
+		base.IsCurrent = &value
+	}
+	if in.Bullets.Set {
+		if in.Bullets.Value == nil {
+			return factCreate{}, validationErr("bullets must be an array")
+		}
+		base.Bullets = *in.Bullets.Value
+	}
+	if in.Skills.Set {
+		if in.Skills.Value == nil {
+			return factCreate{}, validationErr("skills must be an array")
+		}
+		base.Skills = *in.Skills.Value
+	}
+	fact, err := validateFactInput(base)
+	if err != nil {
+		return factCreate{}, err
+	}
+	if proposalHasPlaceholder(fact) {
+		return factCreate{}, validationErr("replace placeholder values before approving")
+	}
+	if !proposalHasContent(fact) {
+		return factCreate{}, validationErr("fact has no content to approve")
+	}
+	return fact, nil
+}
+
 // ------------------------------------------------------------------ CVs
 
 type cvInput struct {

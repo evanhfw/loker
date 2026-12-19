@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 _ALLOWED_ENVS = {"development", "staging", "production", "test"}
 
@@ -242,3 +242,68 @@ def llm_user_quotas(env: Mapping[str, str] | None = None) -> dict[str, int]:
         "tailor": _int_env(source, "TAILOR_LIMIT", 20, minimum=1),
         "cv_parse": _int_env(source, "CV_PARSE_LIMIT", 10, minimum=1),
     }
+
+
+@dataclass(frozen=True)
+class LLMConfig:
+    provider: str = "openai_compatible"
+    base_url: str = "https://api.openai.com/v1"
+    api_key: str = (
+        field(default="", repr=False)
+    )
+    model: str = ""
+    timeout_seconds: float = 20.0
+    max_retries: int = 0
+    max_output_tokens: int = 1200
+    max_message_chars: int = 4000
+    max_history_messages: int = 20
+    max_context_facts: int = 100
+    max_proposals_per_turn: int = 5
+    max_interrupts: int = 3
+    history_limit: int = 50
+    input_cost_per_million_usd: float = 0.0
+    output_cost_per_million_usd: float = 0.0
+    spend_cap_usd: float = 0.0
+
+    @property
+    def configured(self) -> bool:
+        return (
+            self.provider == "openai_compatible"
+            and bool(self.api_key)
+            and bool(self.model)
+            and bool(self.base_url)
+        )
+
+    def cost_usd(self, input_tokens: int, output_tokens: int) -> float:
+        return (
+            max(input_tokens, 0) * self.input_cost_per_million_usd
+            + max(output_tokens, 0) * self.output_cost_per_million_usd
+        ) / 1_000_000
+
+
+def load_llm_config(env: Mapping[str, str] | None = None) -> LLMConfig:
+    source = os.environ if env is None else env
+    provider = (source.get("LLM_PROVIDER") or "openai_compatible").strip().lower()
+    timeout = min(_float_env(source, "LLM_TIMEOUT_SECONDS", 20.0, minimum=1.0), 120.0)
+    return LLMConfig(
+        provider=provider or "openai_compatible",
+        base_url=(source.get("LLM_BASE_URL") or "https://api.openai.com/v1").strip().rstrip("/"),
+        api_key=(source.get("LLM_API_KEY") or "").strip(),
+        model=(source.get("LLM_MODEL") or "").strip(),
+        timeout_seconds=timeout,
+        max_retries=_int_env(source, "LLM_MAX_RETRIES", 0, minimum=0),
+        max_output_tokens=_int_env(source, "LLM_MAX_OUTPUT_TOKENS", 1200, minimum=64),
+        max_message_chars=_int_env(source, "BANK_PROFILE_MAX_MESSAGE_CHARS", 4000, minimum=1),
+        max_history_messages=_int_env(source, "BANK_PROFILE_MAX_HISTORY_MESSAGES", 20, minimum=1),
+        max_context_facts=_int_env(source, "BANK_PROFILE_MAX_CONTEXT_FACTS", 100, minimum=1),
+        max_proposals_per_turn=_int_env(source, "BANK_PROFILE_MAX_PROPOSALS", 5, minimum=1),
+        max_interrupts=_int_env(source, "BANK_PROFILE_MAX_INTERRUPTS", 3, minimum=1),
+        history_limit=_int_env(source, "BANK_PROFILE_HISTORY_LIMIT", 50, minimum=1),
+        input_cost_per_million_usd=_float_env(
+            source, "LLM_INPUT_COST_PER_MILLION_USD", 0.0, minimum=0.0
+        ),
+        output_cost_per_million_usd=_float_env(
+            source, "LLM_OUTPUT_COST_PER_MILLION_USD", 0.0, minimum=0.0
+        ),
+        spend_cap_usd=llm_spend_cap_usd(source),
+    )

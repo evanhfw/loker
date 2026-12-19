@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import {
+	activeChatCvs,
+	bankFieldsToEditable,
+	bankProposalBeforeEditable,
+	bankProposalToEditable,
 	diffEditable,
 	editableToPayload,
 	hasPlaceholder,
@@ -18,7 +22,12 @@ import {
 	validateEditableFact,
 	validatePreferencesDraft,
 } from '../src/lib/validation';
-import type { FactProposal, Preferences } from '../src/lib/types';
+import type {
+	BankProfileProposal,
+	CV,
+	FactProposal,
+	Preferences,
+} from '../src/lib/types';
 
 const proposal: FactProposal = {
 	id: '11111111-1111-4111-8111-111111111111',
@@ -111,6 +120,108 @@ describe('fact proposal editing', () => {
 		expect(mapParseError('empty_document')).toContain('scanned');
 		expect(mapParseError('unknown_code')).toContain("couldn't parse");
 		expect(mapParseError(null)).toContain("couldn't parse");
+	});
+});
+
+const bankProposal: BankProfileProposal = {
+	id: '44444444-4444-4444-8444-444444444444',
+	thread_id: '55555555-5555-4555-8555-555555555555',
+	scope: 'profile',
+	operation: 'edit',
+	target_fact_id: '66666666-6666-4666-8666-666666666666',
+	target_fact_version: 2,
+	kind: 'experience',
+	before: {
+		kind: 'experience',
+		organization: 'Example Co',
+		title: 'Data Analyst',
+		location: 'Jakarta',
+		start_date: '2024-01-01',
+		end_date: null,
+		is_current: true,
+		bullets: ['Built SQL dashboards'],
+		skills: ['SQL'],
+	},
+	proposed: {
+		kind: 'experience',
+		organization: 'Example Co',
+		title: 'Senior Data Analyst',
+		location: 'Jakarta',
+		start_date: '2024-01-01',
+		end_date: null,
+		is_current: true,
+		bullets: ['Built SQL dashboards'],
+		skills: ['SQL'],
+	},
+	evidence: [
+		{ source: 'user_message', quote: 'Senior Data Analyst', fact_id: null },
+		{ source: 'approved_fact', quote: 'Data Analyst', fact_id: '66666666-6666-4666-8666-666666666666' },
+	],
+	rationale: 'Requested by user.',
+	status: 'pending',
+	fact_bank_item_id: null,
+	reviewed_at: null,
+	created_at: '2026-12-20T10:00:00Z',
+	updated_at: '2026-12-20T10:00:00Z',
+};
+
+function makeCv(index: number, overrides: Partial<CV> = {}): CV {
+	return {
+		id: `${String(index).padStart(8, '0')}-1111-4111-8111-111111111111`,
+		file_name: `cv-${index}.pdf`,
+		role_tag: null,
+		mime_type: 'application/pdf',
+		size_bytes: 1024,
+		sha256: null,
+		r2_object_key: null,
+		status: 'parsed',
+		parse_error: null,
+		include_in_ai_memory: true,
+		uploaded_at: '2026-12-20T10:00:00Z',
+		parsed_at: null,
+		deleted_at: null,
+		version: 1,
+		created_at: '2026-12-20T10:00:00Z',
+		updated_at: '2026-12-20T10:00:00Z',
+		...overrides,
+	};
+}
+
+describe('Bank Profile AI diff cards', () => {
+	test('converts before/proposed facts into editable diff payloads', () => {
+		const before = bankProposalBeforeEditable(bankProposal);
+		expect(before?.title).toBe('Data Analyst');
+		const proposed = bankProposalToEditable(bankProposal);
+		expect(proposed.title).toBe('Senior Data Analyst');
+		const diffs = diffEditable(before!, proposed);
+		expect(diffs.map((diff) => diff.label)).toEqual(['Title']);
+		expect(diffs[0].before).toBe('Data Analyst');
+		expect(diffs[0].after).toBe('Senior Data Analyst');
+		expect(bankFieldsToEditable(bankProposal.before!).skills).toEqual(['SQL']);
+		const payload = editableToPayload({ ...proposed, title: ' Lead Data Analyst ' });
+		expect(payload.title).toBe('Lead Data Analyst');
+		expect(validateEditableFact(proposed)).toBeNull();
+	});
+
+	test('caps chat scopes to five active CVs and excludes deleted ones', () => {
+		const cvs = [
+			makeCv(1),
+			makeCv(2, { deleted_at: '2026-12-20T11:00:00Z', status: 'deleted' }),
+			makeCv(3),
+			makeCv(4),
+			makeCv(5),
+			makeCv(6),
+			makeCv(7),
+		];
+		const scoped = activeChatCvs(cvs);
+		expect(scoped).toHaveLength(5);
+		expect(scoped.map((cv) => cv.id)).toEqual([
+			makeCv(1).id,
+			makeCv(3).id,
+			makeCv(4).id,
+			makeCv(5).id,
+			makeCv(6).id,
+		]);
 	});
 });
 

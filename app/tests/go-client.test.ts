@@ -117,6 +117,10 @@ describe('GoClient cookies and CSRF', () => {
 			'placeholder',
 		);
 		expect(userFacingError(429, null)).toContain('Too many');
+		expect(userFacingError(429, { error: 'llm_spend_capped', message: 'Daily AI usage limit reached.' })).toBe(
+			'Daily AI usage limit reached.',
+		);
+		expect(userFacingError(504, { error: 'llm_timeout' })).toContain('took too long');
 		expect(userFacingError(500, null)).toContain('temporarily unavailable');
 		expect(userFacingError(503, { error: 'cv storage unavailable' })).toContain('CV storage');
 		expect(userFacingError(403, null)).toContain('could not be verified');

@@ -9,34 +9,37 @@ import (
 )
 
 const (
-	actionCVUpload = "cv_upload"
-	actionCVParse  = "cv_parse"
-	actionTailor   = "tailor"
-	actionChat     = "chat"
-	actionReport   = "report"
+	actionCVUpload        = "cv_upload"
+	actionCVParse         = "cv_parse"
+	actionTailor          = "tailor"
+	actionChat            = "chat"
+	actionReport          = "report"
+	actionBankProfileChat = "bank_profile_chat"
 )
 
 // Limits controls per-user rate limits and CV quota.
 type Limits struct {
-	Window        time.Duration
-	CVUploadLimit int
-	CVParseLimit  int
-	TailorLimit   int
-	ChatLimit     int
-	ReportLimit   int
-	CVActiveQuota int
+	Window               time.Duration
+	CVUploadLimit        int
+	CVParseLimit         int
+	TailorLimit          int
+	ChatLimit            int
+	ReportLimit          int
+	CVActiveQuota        int
+	BankProfileChatLimit int
 }
 
 // DefaultLimits returns the built-in limits (one-hour window).
 func DefaultLimits() Limits {
 	return Limits{
-		Window:        time.Hour,
-		CVUploadLimit: 10,
-		CVParseLimit:  10,
-		TailorLimit:   20,
-		ChatLimit:     60,
-		ReportLimit:   20,
-		CVActiveQuota: 20,
+		Window:               time.Hour,
+		CVUploadLimit:        10,
+		CVParseLimit:         10,
+		TailorLimit:          20,
+		ChatLimit:            60,
+		ReportLimit:          20,
+		CVActiveQuota:        20,
+		BankProfileChatLimit: 30,
 	}
 }
 
@@ -78,6 +81,11 @@ func LoadLimits() Limits {
 			limits.CVActiveQuota = n
 		}
 	}
+	if raw := strings.TrimSpace(os.Getenv("BANK_PROFILE_CHAT_LIMIT")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limits.BankProfileChatLimit = n
+		}
+	}
 	return limits
 }
 
@@ -104,6 +112,9 @@ func (l Limits) withDefaults() Limits {
 	if l.CVActiveQuota <= 0 {
 		l.CVActiveQuota = defaults.CVActiveQuota
 	}
+	if l.BankProfileChatLimit <= 0 {
+		l.BankProfileChatLimit = defaults.BankProfileChatLimit
+	}
 	return l
 }
 
@@ -127,11 +138,12 @@ func NewLimiter(limits Limits) *Limiter {
 	return &Limiter{
 		window: limits.Window,
 		limits: map[string]int{
-			actionCVUpload: limits.CVUploadLimit,
-			actionCVParse:  limits.CVParseLimit,
-			actionTailor:   limits.TailorLimit,
-			actionChat:     limits.ChatLimit,
-			actionReport:   limits.ReportLimit,
+			actionCVUpload:        limits.CVUploadLimit,
+			actionCVParse:         limits.CVParseLimit,
+			actionTailor:          limits.TailorLimit,
+			actionChat:            limits.ChatLimit,
+			actionReport:          limits.ReportLimit,
+			actionBankProfileChat: limits.BankProfileChatLimit,
 		},
 		buckets: make(map[string]*limitBucket),
 	}

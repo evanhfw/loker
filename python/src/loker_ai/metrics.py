@@ -139,6 +139,18 @@ class Metrics:
             registry=self.registry,
         )
         self.llm_spend_cap.labels(service=self.service, env=self.env).set(0)
+        self.guardrails = Counter(
+            "loker_ai_guardrails_total",
+            "Bank Profile AI guardrail events by check and outcome.",
+            ["service", "env", "guardrail", "outcome"],
+            registry=self.registry,
+        )
+        self.chat_turns = Counter(
+            "loker_bank_profile_chat_turns_total",
+            "Bank Profile chat turn outcomes.",
+            ["service", "env", "status"],
+            registry=self.registry,
+        )
         self.email_sends = Counter(
             "loker_email_sends_total",
             "Total transactional email delivery outcomes.",
@@ -236,6 +248,19 @@ class Metrics:
             env=self.env,
             guardrail=guardrail or "unknown",
             outcome=outcome or "blocked",
+        ).inc()
+
+    def record_guardrail(self, guardrail: str, outcome: str) -> None:
+        self.guardrails.labels(
+            service=self.service,
+            env=self.env,
+            guardrail=guardrail or "unknown",
+            outcome=outcome or "blocked",
+        ).inc()
+
+    def record_bank_profile_chat(self, status: str) -> None:
+        self.chat_turns.labels(
+            service=self.service, env=self.env, status=status or "unknown"
         ).inc()
 
     def record_llm_call(
