@@ -80,7 +80,7 @@ jobs:
           else
             web=$(has '^web/')
             app=$(has '^app/')
-            go=$(has '^go/')
+            go=$(has '^(go|db)/|^docs/openapi\.json$')
             python=$(has '^python/')
             elt=$(has '^elt/')
             codeql=$(has '^(web|app|go|python|elt)/')
@@ -171,6 +171,22 @@ jobs:
     defaults:
       run:
         working-directory: go
+    env:
+      TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/loker_app?sslmode=disable
+    services:
+      postgres:
+        image: postgres:16@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_DB: loker_app
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d loker_app"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

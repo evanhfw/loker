@@ -1,0 +1,1477 @@
+package core
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/evanhfw/loker/go/internal/auth"
+)
+
+const (
+	userColumns = `id::text, email, email_verified_at, display_name, avatar_url,
+		locale, status, COALESCE(google_sub, ''), created_at`
+
+	profileColumns = `user_id::text, full_name, headline, phone, location,
+		portfolio_url, linkedin_url, summary, to_jsonb(skills)::text,
+		years_experience, onboarding_completed_at, version, created_at, updated_at`
+
+	preferencesColumns = `user_id::text, to_jsonb(preferred_functions)::text,
+		to_jsonb(role_families)::text, preferred_location,
+		to_jsonb(work_setups)::text, preferred_level, to_jsonb(skills)::text,
+		min_salary, salary_currency, daily_picks_cadence, version,
+		created_at, updated_at`
+
+	factColumns = `id::text, kind, organization, title, location,
+		to_char(start_date, 'YYYY-MM-DD'), to_char(end_date, 'YYYY-MM-DD'),
+		is_current, bullets::text, to_jsonb(skills)::text, source_cv_id::text,
+		source, verified, verified_at, metadata::text, version,
+		created_at, updated_at`
+
+	cvColumns = `id::text, file_name, role_tag, mime_type, size_bytes, sha256,
+		r2_object_key, status, parse_error, include_in_ai_memory, uploaded_at,
+		parsed_at, deleted_at, version, created_at, updated_at`
+
+	savedJobColumns = `job_key, job_snapshot::text, note, version, saved_at, updated_at`
+
+	applicationColumns = `id::text, job_key, job_snapshot::text, stage,
+		tailored_resume_id::text, cover_letter_id::text, note, applied_at,
+		next_follow_up_at, version, created_at, updated_at`
+
+	tailoredResumeColumns = `id::text, job_key, job_snapshot::text, custom_jd,
+		target_title, content::text, fact_check::text, status, approved_at,
+		version, created_at, updated_at`
+
+	closeReportColumns = `id::text, job_key, reason, status, reviewed_at,
+		created_at, updated_at`
+)
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+type queryer interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+// Store persists core user data in Postgres (schema app).
+type Store struct {
+	db *sql.DB
+}
+
+// NewStore wraps db.
+func NewStore(db *sql.DB) *Store {
+	return &Store{db: db}
+}
+
+func strPtr(v sql.NullString) *string {
+	if !v.Valid {
+		return nil
+	}
+	s := v.String
+	return &s
+}
+
+func int64Ptr(v sql.NullInt64) *int64 {
+	if !v.Valid {
+		return nil
+	}
+	n := v.Int64
+	return &n
+}
+
+func intPtr(v sql.NullInt64) *int {
+	if !v.Valid {
+		return nil
+	}
+	n := int(v.Int64)
+	return &n
+}
+
+func timePtr(v sql.NullTime) *time.Time {
+	if !v.Valid {
+		return nil
+	}
+	t := v.Time.UTC()
+	return &t
+}
+
+func nullableString(p *string) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+func nullableInt64(p *int64) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+func nullableTime(p *time.Time) any {
+	if p == nil {
+		return nil
+	}
+	return p.UTC()
+}
+
+func nullableVersion(v *int) any {
+	if v == nil {
+		return nil
+	}
+	return *v
+}
+
+func jsonList(values []string) string {
+	if values == nil {
+		values = []string{}
+	}
+	raw, _ := json.Marshal(values)
+	return string(raw)
+}
+
+func decodeStringList(raw sql.NullString) []string {
+	out := []string{}
+	if raw.Valid && strings.TrimSpace(raw.String) != "" {
+		_ = json.Unmarshal([]byte(raw.String), &out)
+	}
+	if out == nil {
+		out = []string{}
+	}
+	return out
+}
+
+func decodeJSON(raw sql.NullString) json.RawMessage {
+	if !raw.Valid || strings.TrimSpace(raw.String) == "" {
+		return json.RawMessage(`{}`)
+	}
+	return json.RawMessage(raw.String)
+}
+
+func scanUser(sc rowScanner) (auth.User, error) {
+	var (
+		u          auth.User
+		verifiedAt sql.NullTime
+		display    sql.NullString
+		avatar     sql.NullString
+	)
+	err := sc.Scan(
+		&u.ID, &u.Email, &verifiedAt, &display, &avatar,
+		&u.Locale, &u.Status, &u.GoogleSub, &u.CreatedAt,
+	)
+	if err != nil {
+		return auth.User{}, err
+	}
+	u.EmailVerified = verifiedAt.Valid
+	u.DisplayName = display.String
+	u.AvatarURL = avatar.String
+	return u, nil
+}
+
+func scanProfile(sc rowScanner) (Profile, error) {
+	var (
+		p                                                                    Profile
+		fullName, headline, phone, location, portfolioURL, linkedIn, summary sql.NullString
+		skillsJSON                                                           sql.NullString
+		years                                                                sql.NullInt64
+		onboard                                                              sql.NullTime
+	)
+	err := sc.Scan(
+		&p.UserID, &fullName, &headline, &phone, &location,
+		&portfolioURL, &linkedIn, &summary, &skillsJSON,
+		&years, &onboard, &p.Version, &p.CreatedAt, &p.UpdatedAt,
+	)
+	if err != nil {
+		return Profile{}, err
+	}
+	p.FullName = strPtr(fullName)
+	p.Headline = strPtr(headline)
+	p.Phone = strPtr(phone)
+	p.Location = strPtr(location)
+	p.PortfolioURL = strPtr(portfolioURL)
+	p.LinkedInURL = strPtr(linkedIn)
+	p.Summary = strPtr(summary)
+	p.Skills = decodeStringList(skillsJSON)
+	p.YearsExperience = intPtr(years)
+	p.OnboardingCompletedAt = timePtr(onboard)
+	return p, nil
+}
+
+func scanPreferences(sc rowScanner) (Preferences, error) {
+	var (
+		p                                   Preferences
+		functions, families, setups, skills sql.NullString
+		location, level                     sql.NullString
+		minSalary                           sql.NullInt64
+	)
+	err := sc.Scan(
+		&p.UserID, &functions, &families, &location, &setups,
+		&level, &skills, &minSalary, &p.SalaryCurrency,
+		&p.DailyPicksCadence, &p.Version, &p.CreatedAt, &p.UpdatedAt,
+	)
+	if err != nil {
+		return Preferences{}, err
+	}
+	p.PreferredFunctions = decodeStringList(functions)
+	p.RoleFamilies = decodeStringList(families)
+	p.PreferredLocation = strPtr(location)
+	p.WorkSetups = decodeStringList(setups)
+	p.PreferredLevel = strPtr(level)
+	p.Skills = decodeStringList(skills)
+	p.MinSalary = int64Ptr(minSalary)
+	return p, nil
+}
+
+func scanFact(sc rowScanner) (Fact, error) {
+	var (
+		f                                                                  Fact
+		organization, title, location, startDate, endDate, bullets, skills sql.NullString
+		sourceCV, metadata                                                 sql.NullString
+		verifiedAt                                                         sql.NullTime
+	)
+	err := sc.Scan(
+		&f.ID, &f.Kind, &organization, &title, &location,
+		&startDate, &endDate, &f.IsCurrent, &bullets, &skills,
+		&sourceCV, &f.Source, &f.Verified, &verifiedAt, &metadata,
+		&f.Version, &f.CreatedAt, &f.UpdatedAt,
+	)
+	if err != nil {
+		return Fact{}, err
+	}
+	f.Organization = strPtr(organization)
+	f.Title = strPtr(title)
+	f.Location = strPtr(location)
+	f.StartDate = strPtr(startDate)
+	f.EndDate = strPtr(endDate)
+	f.Bullets = decodeStringList(bullets)
+	f.Skills = decodeStringList(skills)
+	f.SourceCVID = strPtr(sourceCV)
+	f.VerifiedAt = timePtr(verifiedAt)
+	f.Metadata = decodeJSON(metadata)
+	return f, nil
+}
+
+func scanCV(sc rowScanner) (CV, error) {
+	var (
+		c                                             CV
+		roleTag, mimeType, sha, objectKey, parseError sql.NullString
+		sizeBytes                                     sql.NullInt64
+		parsedAt, deletedAt                           sql.NullTime
+	)
+	err := sc.Scan(
+		&c.ID, &c.FileName, &roleTag, &mimeType, &sizeBytes, &sha,
+		&objectKey, &c.Status, &parseError, &c.IncludeInAIMemory,
+		&c.UploadedAt, &parsedAt, &deletedAt, &c.Version,
+		&c.CreatedAt, &c.UpdatedAt,
+	)
+	if err != nil {
+		return CV{}, err
+	}
+	c.RoleTag = strPtr(roleTag)
+	c.MimeType = strPtr(mimeType)
+	c.SizeBytes = int64Ptr(sizeBytes)
+	c.SHA256 = strPtr(sha)
+	c.R2ObjectKey = strPtr(objectKey)
+	c.ParseError = strPtr(parseError)
+	c.ParsedAt = timePtr(parsedAt)
+	c.DeletedAt = timePtr(deletedAt)
+	return c, nil
+}
+
+func scanSavedJob(sc rowScanner) (SavedJob, error) {
+	var (
+		j    SavedJob
+		snap sql.NullString
+		note sql.NullString
+	)
+	err := sc.Scan(&j.JobKey, &snap, &note, &j.Version, &j.SavedAt, &j.UpdatedAt)
+	if err != nil {
+		return SavedJob{}, err
+	}
+	j.JobSnapshot = decodeJSON(snap)
+	j.Note = strPtr(note)
+	return j, nil
+}
+
+func scanApplication(sc rowScanner) (Application, error) {
+	var (
+		a                       Application
+		snap                    sql.NullString
+		resumeID, coverID, note sql.NullString
+		appliedAt, followUpAt   sql.NullTime
+	)
+	err := sc.Scan(
+		&a.ID, &a.JobKey, &snap, &a.Stage, &resumeID, &coverID,
+		&note, &appliedAt, &followUpAt, &a.Version,
+		&a.CreatedAt, &a.UpdatedAt,
+	)
+	if err != nil {
+		return Application{}, err
+	}
+	a.JobSnapshot = decodeJSON(snap)
+	a.TailoredResumeID = strPtr(resumeID)
+	a.CoverLetterID = strPtr(coverID)
+	a.Note = strPtr(note)
+	a.AppliedAt = timePtr(appliedAt)
+	a.NextFollowUpAt = timePtr(followUpAt)
+	return a, nil
+}
+
+func scanTailoredResume(sc rowScanner) (TailoredResume, error) {
+	var (
+		r                        TailoredResume
+		jobKey                   sql.NullInt64
+		snap, content, factCheck sql.NullString
+		customJD, targetTitle    sql.NullString
+		approvedAt               sql.NullTime
+	)
+	err := sc.Scan(
+		&r.ID, &jobKey, &snap, &customJD, &targetTitle, &content,
+		&factCheck, &r.Status, &approvedAt, &r.Version,
+		&r.CreatedAt, &r.UpdatedAt,
+	)
+	if err != nil {
+		return TailoredResume{}, err
+	}
+	r.JobKey = int64Ptr(jobKey)
+	r.JobSnapshot = decodeJSON(snap)
+	r.CustomJD = strPtr(customJD)
+	r.TargetTitle = strPtr(targetTitle)
+	r.Content = decodeJSON(content)
+	r.FactCheck = decodeJSON(factCheck)
+	r.ApprovedAt = timePtr(approvedAt)
+	return r, nil
+}
+
+func scanCloseReport(sc rowScanner) (CloseReport, error) {
+	var (
+		r          CloseReport
+		reason     sql.NullString
+		reviewedAt sql.NullTime
+	)
+	err := sc.Scan(&r.ID, &r.JobKey, &reason, &r.Status, &reviewedAt, &r.CreatedAt, &r.UpdatedAt)
+	if err != nil {
+		return CloseReport{}, err
+	}
+	r.Reason = strPtr(reason)
+	r.ReviewedAt = timePtr(reviewedAt)
+	return r, nil
+}
+
+func (s *Store) ensureProfile(ctx context.Context, q queryer, userID string) error {
+	_, err := q.ExecContext(ctx,
+		`INSERT INTO app.user_profile (user_id) VALUES ($1::uuid)
+		 ON CONFLICT (user_id) DO NOTHING`, userID)
+	return err
+}
+
+func (s *Store) ensurePreferences(ctx context.Context, q queryer, userID string) error {
+	_, err := q.ExecContext(ctx,
+		`INSERT INTO app.job_preference (user_id) VALUES ($1::uuid)
+		 ON CONFLICT (user_id) DO NOTHING`, userID)
+	return err
+}
+
+func profileByUser(ctx context.Context, q queryer, userID string) (Profile, error) {
+	p, err := scanProfile(q.QueryRowContext(ctx,
+		`SELECT `+profileColumns+` FROM app.user_profile WHERE user_id = $1::uuid`, userID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Profile{}, ErrNotFound
+	}
+	return p, err
+}
+
+// GetMe returns the current profile, creating the default row on first read.
+func (s *Store) GetMe(ctx context.Context, userID string) (Profile, error) {
+	if err := s.ensureProfile(ctx, s.db, userID); err != nil {
+		return Profile{}, err
+	}
+	return profileByUser(ctx, s.db, userID)
+}
+
+// UpdateMe applies a versioned profile patch and optional account display fields.
+func (s *Store) UpdateMe(ctx context.Context, userID string, u profileUpdate) (auth.User, Profile, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return auth.User{}, Profile{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if err := s.ensureProfile(ctx, tx, userID); err != nil {
+		return auth.User{}, Profile{}, err
+	}
+	var current int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT version FROM app.user_profile WHERE user_id = $1::uuid FOR UPDATE`, userID,
+	).Scan(&current); err != nil {
+		return auth.User{}, Profile{}, err
+	}
+	if u.ExpectedVersion != nil && current != *u.ExpectedVersion {
+		return auth.User{}, Profile{}, ErrVersionConflict
+	}
+
+	args := []any{userID}
+	var sets []string
+	addValue := func(column string, value any) {
+		args = append(args, value)
+		sets = append(sets, fmt.Sprintf("%s = $%d", column, len(args)))
+	}
+	addExpr := func(expr string, value any) {
+		args = append(args, value)
+		sets = append(sets, fmt.Sprintf(expr, len(args)))
+	}
+	nullableStringField := func(column string, field Optional[string]) {
+		if !field.Set {
+			return
+		}
+		if field.Value == nil {
+			addValue(column, nil)
+		} else {
+			addValue(column, *field.Value)
+		}
+	}
+	nullableStringField("full_name", u.FullName)
+	nullableStringField("headline", u.Headline)
+	nullableStringField("phone", u.Phone)
+	nullableStringField("location", u.Location)
+	nullableStringField("portfolio_url", u.PortfolioURL)
+	nullableStringField("linkedin_url", u.LinkedInURL)
+	nullableStringField("summary", u.Summary)
+	if u.Skills.Set {
+		values := []string{}
+		if u.Skills.Value != nil {
+			values = *u.Skills.Value
+		}
+		addExpr("skills = ARRAY(SELECT jsonb_array_elements_text($%d::jsonb))", jsonList(values))
+	}
+	if u.YearsExperience.Set {
+		if u.YearsExperience.Value == nil {
+			addValue("years_experience", nil)
+		} else {
+			addValue("years_experience", *u.YearsExperience.Value)
+		}
+	}
+
+	userArgs := []any{userID}
+	userSets := []string{}
+	addUserValue := func(column string, value any) {
+		userArgs = append(userArgs, value)
+		userSets = append(userSets, fmt.Sprintf("%s = $%d", column, len(userArgs)))
+	}
+	if u.DisplayName.Set {
+		if u.DisplayName.Value == nil {
+			addUserValue("display_name", nil)
+		} else {
+			addUserValue("display_name", *u.DisplayName.Value)
+		}
+	}
+	if u.AvatarURL.Set {
+		if u.AvatarURL.Value == nil {
+			addUserValue("avatar_url", nil)
+		} else {
+			addUserValue("avatar_url", *u.AvatarURL.Value)
+		}
+	}
+	if u.Locale.Set && u.Locale.Value != nil {
+		addUserValue("locale", *u.Locale.Value)
+	}
+	if len(userSets) > 0 {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE app.users SET `+strings.Join(userSets, ", ")+` WHERE id = $1::uuid`, userArgs...); err != nil {
+			return auth.User{}, Profile{}, err
+		}
+	}
+
+	sets = append(sets, "version = version + 1")
+	profile, err := scanProfile(tx.QueryRowContext(ctx,
+		`UPDATE app.user_profile SET `+strings.Join(sets, ", ")+`
+		 WHERE user_id = $1::uuid RETURNING `+profileColumns, args...))
+	if err != nil {
+		return auth.User{}, Profile{}, err
+	}
+	user, err := scanUser(tx.QueryRowContext(ctx,
+		`SELECT `+userColumns+` FROM app.users WHERE id = $1::uuid`, userID))
+	if err != nil {
+		return auth.User{}, Profile{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return auth.User{}, Profile{}, err
+	}
+	return user, profile, nil
+}
+
+// GetPreferences returns the current preferences, creating defaults on first read.
+func (s *Store) GetPreferences(ctx context.Context, userID string) (Preferences, error) {
+	if err := s.ensurePreferences(ctx, s.db, userID); err != nil {
+		return Preferences{}, err
+	}
+	p, err := scanPreferences(s.db.QueryRowContext(ctx,
+		`SELECT `+preferencesColumns+` FROM app.job_preference WHERE user_id = $1::uuid`, userID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Preferences{}, ErrNotFound
+	}
+	return p, err
+}
+
+// UpdatePreferences applies a versioned preferences patch.
+func (s *Store) UpdatePreferences(ctx context.Context, userID string, u preferencesUpdate) (Preferences, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Preferences{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := s.ensurePreferences(ctx, tx, userID); err != nil {
+		return Preferences{}, err
+	}
+	var current int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT version FROM app.job_preference WHERE user_id = $1::uuid FOR UPDATE`, userID,
+	).Scan(&current); err != nil {
+		return Preferences{}, err
+	}
+	if u.ExpectedVersion != nil && current != *u.ExpectedVersion {
+		return Preferences{}, ErrVersionConflict
+	}
+	args := []any{userID}
+	var sets []string
+	addValue := func(column string, value any) {
+		args = append(args, value)
+		sets = append(sets, fmt.Sprintf("%s = $%d", column, len(args)))
+	}
+	addExpr := func(expr string, value any) {
+		args = append(args, value)
+		sets = append(sets, fmt.Sprintf(expr, len(args)))
+	}
+	arrayField := func(column string, field Optional[[]string]) {
+		if !field.Set {
+			return
+		}
+		values := []string{}
+		if field.Value != nil {
+			values = *field.Value
+		}
+		addExpr(column+" = ARRAY(SELECT jsonb_array_elements_text($%d::jsonb))", jsonList(values))
+	}
+	arrayField("preferred_functions", u.PreferredFunctions)
+	arrayField("role_families", u.RoleFamilies)
+	arrayField("work_setups", u.WorkSetups)
+	arrayField("skills", u.Skills)
+	if u.PreferredLocation.Set {
+		if u.PreferredLocation.Value == nil {
+			addValue("preferred_location", nil)
+		} else {
+			addValue("preferred_location", *u.PreferredLocation.Value)
+		}
+	}
+	if u.PreferredLevel.Set {
+		if u.PreferredLevel.Value == nil {
+			addValue("preferred_level", nil)
+		} else {
+			addValue("preferred_level", *u.PreferredLevel.Value)
+		}
+	}
+	if u.MinSalary.Set {
+		if u.MinSalary.Value == nil {
+			addValue("min_salary", nil)
+		} else {
+			addValue("min_salary", *u.MinSalary.Value)
+		}
+	}
+	if u.SalaryCurrency.Set && u.SalaryCurrency.Value != nil {
+		addValue("salary_currency", *u.SalaryCurrency.Value)
+	}
+	if u.DailyPicksCadence.Set && u.DailyPicksCadence.Value != nil {
+		addValue("daily_picks_cadence", *u.DailyPicksCadence.Value)
+	}
+	sets = append(sets, "version = version + 1")
+	prefs, err := scanPreferences(tx.QueryRowContext(ctx,
+		`UPDATE app.job_preference SET `+strings.Join(sets, ", ")+`
+		 WHERE user_id = $1::uuid RETURNING `+preferencesColumns, args...))
+	if err != nil {
+		return Preferences{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Preferences{}, err
+	}
+	return prefs, nil
+}
+
+func (s *Store) cvOwned(ctx context.Context, q queryer, userID, cvID string) error {
+	var one int
+	err := q.QueryRowContext(ctx,
+		`SELECT 1 FROM app.cv_document
+		 WHERE id = $1::uuid AND user_id = $2::uuid AND deleted_at IS NULL`,
+		cvID, userID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrReferenceNotFound
+	}
+	return err
+}
+
+// CreateFact inserts an unverified resume fact.
+func (s *Store) CreateFact(ctx context.Context, userID string, in factCreate) (Fact, error) {
+	if in.SourceCVID != nil {
+		if err := s.cvOwned(ctx, s.db, userID, *in.SourceCVID); err != nil {
+			return Fact{}, err
+		}
+	}
+	f, err := scanFact(s.db.QueryRowContext(ctx, `
+		INSERT INTO app.fact_bank_item (
+			user_id, kind, organization, title, location, start_date, end_date,
+			is_current, bullets, skills, source_cv_id, source, metadata
+		) VALUES (
+			$1::uuid, $2, $3, $4, $5, $6::date, $7::date,
+			$8, $9::jsonb,
+			ARRAY(SELECT jsonb_array_elements_text($10::jsonb)),
+			$11::uuid, $12, $13::jsonb
+		) RETURNING `+factColumns,
+		userID, in.Kind, nullableString(in.Organization), nullableString(in.Title),
+		nullableString(in.Location), nullableString(in.StartDate), nullableString(in.EndDate),
+		in.IsCurrent, jsonList(in.Bullets), jsonList(in.Skills),
+		nullableString(in.SourceCVID), in.Source, string(in.Metadata)))
+	return f, err
+}
+
+// ListFacts lists active (non-deleted) facts for a user.
+func (s *Store) ListFacts(ctx context.Context, userID string, limit, offset int, kind *string, verified *bool) ([]Fact, int, error) {
+	where := []string{"user_id = $1::uuid", "deleted_at IS NULL"}
+	args := []any{userID}
+	if kind != nil {
+		args = append(args, *kind)
+		where = append(where, fmt.Sprintf("kind = $%d", len(args)))
+	}
+	if verified != nil {
+		args = append(args, *verified)
+		where = append(where, fmt.Sprintf("verified = $%d", len(args)))
+	}
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT count(*) FROM app.fact_bank_item WHERE `+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	queryArgs := append(append([]any{}, args...), limit, offset)
+	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
+		SELECT %s FROM app.fact_bank_item
+		WHERE %s
+		ORDER BY updated_at DESC, id DESC
+		LIMIT $%d OFFSET $%d`, factColumns, whereSQL, len(args)+1, len(args)+2), queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	facts := make([]Fact, 0)
+	for rows.Next() {
+		f, err := scanFact(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		facts = append(facts, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return facts, total, nil
+}
+
+// GetFact returns one active fact owned by userID.
+func (s *Store) GetFact(ctx context.Context, userID, id string) (Fact, error) {
+	f, err := scanFact(s.db.QueryRowContext(ctx,
+		`SELECT `+factColumns+` FROM app.fact_bank_item
+		 WHERE id = $1::uuid AND user_id = $2::uuid AND deleted_at IS NULL`, id, userID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Fact{}, ErrNotFound
+	}
+	return f, err
+}
+
+func (s *Store) classifyFactMiss(ctx context.Context, q queryer, userID, id string) error {
+	var version int
+	err := q.QueryRowContext(ctx,
+		`SELECT version FROM app.fact_bank_item
+		 WHERE id = $1::uuid AND user_id = $2::uuid AND deleted_at IS NULL`, id, userID).Scan(&version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	return ErrVersionConflict
+}
+
+// UpdateFact applies a versioned fact patch.
+func (s *Store) UpdateFact(ctx context.Context, userID, id string, u factUpdate) (Fact, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Fact{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if u.SourceCVID.Set && u.SourceCVID.Value != nil {
+		if err := s.cvOwned(ctx, tx, userID, *u.SourceCVID.Value); err != nil {
+			return Fact{}, err
+		}
+	}
+	args := []any{id, userID, u.ExpectedVersion}
+	var sets []string
+	addValue := func(column string, value any) {
+		args = append(args, value)
+		sets = append(sets, fmt.Sprintf("%s = $%d", column, len(args)))
+	}
+	addExpr := func(expr string, value any) {
+		args = append(args, value)
+		sets = append(sets, fmt.Sprintf(expr, len(args)))
+	}
+	nullable := func(column string, field Optional[string]) {
+		if !field.Set {
+			return
+		}
+		if field.Value == nil {
+			addValue(column, nil)
+		} else {
+			addValue(column, *field.Value)
+		}
+	}
+	if u.Kind.Set && u.Kind.Value != nil {
+		addValue("kind", *u.Kind.Value)
+	}
+	nullable("organization", u.Organization)
+	nullable("title", u.Title)
+	nullable("location", u.Location)
+	if u.StartDate.Set {
+		if u.StartDate.Value == nil {
+			addValue("start_date", nil)
+		} else {
+			addExpr("start_date = $%d::date", *u.StartDate.Value)
+		}
+	}
+	if u.EndDate.Set {
+		if u.EndDate.Value == nil {
+			addValue("end_date", nil)
+		} else {
+			addExpr("end_date = $%d::date", *u.EndDate.Value)
+		}
+	}
+	if u.IsCurrent.Set && u.IsCurrent.Value != nil {
+		addValue("is_current", *u.IsCurrent.Value)
+	}
+	if u.Bullets.Set {
+		values := []string{}
+		if u.Bullets.Value != nil {
+			values = *u.Bullets.Value
+		}
+		addExpr("bullets = $%d::jsonb", jsonList(values))
+	}
+	if u.Skills.Set {
+		values := []string{}
+		if u.Skills.Value != nil {
+			values = *u.Skills.Value
+		}
+		addExpr("skills = ARRAY(SELECT jsonb_array_elements_text($%d::jsonb))", jsonList(values))
+	}
+	if u.SourceCVID.Set {
+		if u.SourceCVID.Value == nil {
+			addValue("source_cv_id", nil)
+		} else {
+			args = append(args, *u.SourceCVID.Value)
+			sets = append(sets, fmt.Sprintf("source_cv_id = $%d::uuid", len(args)))
+		}
+	}
+	if u.Metadata.Set && u.Metadata.Value != nil {
+		addExpr("metadata = $%d::jsonb", string(*u.Metadata.Value))
+	}
+	sets = append(sets, "version = version + 1")
+	f, err := scanFact(tx.QueryRowContext(ctx, fmt.Sprintf(`
+		UPDATE app.fact_bank_item SET %s
+		WHERE id = $1::uuid AND user_id = $2::uuid
+		  AND deleted_at IS NULL AND version = $3
+		RETURNING %s`, strings.Join(sets, ", "), factColumns), args...))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Fact{}, s.classifyFactMiss(ctx, tx, userID, id)
+	}
+	if err != nil {
+		return Fact{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Fact{}, err
+	}
+	return f, nil
+}
+
+// ApproveFact marks a fact verified, optionally requiring an expected version.
+func (s *Store) ApproveFact(ctx context.Context, userID, id string, expectedVersion *int) (Fact, error) {
+	var versionArg any
+	if expectedVersion != nil {
+		versionArg = *expectedVersion
+	}
+	f, err := scanFact(s.db.QueryRowContext(ctx, `
+		UPDATE app.fact_bank_item
+		SET verified = true,
+		    verified_at = COALESCE(verified_at, now()),
+		    version = version + 1
+		WHERE id = $1::uuid AND user_id = $2::uuid AND deleted_at IS NULL
+		  AND NOT verified AND ($3::int IS NULL OR version = $3::int)
+		RETURNING `+factColumns, id, userID, versionArg))
+	if err == nil {
+		return f, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return Fact{}, err
+	}
+	current, err := s.GetFact(ctx, userID, id)
+	if err != nil {
+		return Fact{}, err
+	}
+	if expectedVersion != nil && current.Version != *expectedVersion {
+		return Fact{}, ErrVersionConflict
+	}
+	if current.Verified {
+		return current, nil
+	}
+	return Fact{}, ErrVersionConflict
+}
+
+// DeleteFact soft-deletes a fact.
+func (s *Store) DeleteFact(ctx context.Context, userID, id string, expectedVersion *int) error {
+	var versionArg any
+	if expectedVersion != nil {
+		versionArg = *expectedVersion
+	}
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE app.fact_bank_item
+		SET deleted_at = now(), version = version + 1
+		WHERE id = $1::uuid AND user_id = $2::uuid AND deleted_at IS NULL
+		  AND ($3::int IS NULL OR version = $3::int)`, id, userID, versionArg)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	return s.classifyFactMiss(ctx, s.db, userID, id)
+}
+
+// CountActiveCVs returns the user's active CV quota usage.
+func (s *Store) CountActiveCVs(ctx context.Context, userID string) (int, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx, `
+		SELECT count(*) FROM app.cv_document
+		WHERE user_id = $1::uuid AND deleted_at IS NULL AND status <> 'deleted'`, userID).Scan(&count)
+	return count, err
+}
+
+// CreateCV registers CV metadata (R2 object key only, no bytes).
+func (s *Store) CreateCV(ctx context.Context, userID string, in cvCreate) (CV, error) {
+	c, err := scanCV(s.db.QueryRowContext(ctx, `
+		INSERT INTO app.cv_document (
+			user_id, file_name, role_tag, mime_type, size_bytes, sha256,
+			r2_object_key, include_in_ai_memory
+		) VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8)
+		RETURNING `+cvColumns,
+		userID, in.FileName, nullableString(in.RoleTag), in.MimeType, in.SizeBytes,
+		nullableString(in.SHA256), in.R2ObjectKey, in.IncludeInAIMemory))
+	return c, err
+}
+
+// ListCVs lists active CV metadata.
+func (s *Store) ListCVs(ctx context.Context, userID string, limit, offset int) ([]CV, int, error) {
+	var total int
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT count(*) FROM app.cv_document
+		WHERE user_id = $1::uuid AND deleted_at IS NULL AND status <> 'deleted'`, userID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+cvColumns+` FROM app.cv_document
+		WHERE user_id = $1::uuid AND deleted_at IS NULL AND status <> 'deleted'
+		ORDER BY uploaded_at DESC, id DESC
+		LIMIT $2 OFFSET $3`, userID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	cvs := make([]CV, 0)
+	for rows.Next() {
+		c, err := scanCV(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		cvs = append(cvs, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return cvs, total, nil
+}
+
+// GetCV returns one active CV metadata row owned by userID.
+func (s *Store) GetCV(ctx context.Context, userID, id string) (CV, error) {
+	c, err := scanCV(s.db.QueryRowContext(ctx,
+		`SELECT `+cvColumns+` FROM app.cv_document
+		 WHERE id = $1::uuid AND user_id = $2::uuid
+		   AND deleted_at IS NULL AND status <> 'deleted'`, id, userID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return CV{}, ErrNotFound
+	}
+	return c, err
+}
+
+func (s *Store) classifyCVMiss(ctx context.Context, q queryer, userID, id string) error {
+	var version int
+	err := q.QueryRowContext(ctx, `
+		SELECT version FROM app.cv_document
+		WHERE id = $1::uuid AND user_id = $2::uuid
+		  AND deleted_at IS NULL AND status <> 'deleted'`, id, userID).Scan(&version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	return ErrVersionConflict
+}
+
+// UpdateCV applies a versioned metadata patch.
+func (s *Store) UpdateCV(ctx context.Context, userID, id string, u cvUpdate) (CV, error) {
+	args := []any{id, userID, u.ExpectedVersion}
+	var sets []string
+	addValue := func(column string, value any) {
+		args = append(args, value)
+		sets = append(sets, fmt.Sprintf("%s = $%d", column, len(args)))
+	}
+	if u.FileName.Set && u.FileName.Value != nil {
+		addValue("file_name", *u.FileName.Value)
+	}
+	if u.RoleTag.Set {
+		if u.RoleTag.Value == nil {
+			addValue("role_tag", nil)
+		} else {
+			addValue("role_tag", *u.RoleTag.Value)
+		}
+	}
+	if u.IncludeInAIMemory.Set && u.IncludeInAIMemory.Value != nil {
+		addValue("include_in_ai_memory", *u.IncludeInAIMemory.Value)
+	}
+	sets = append(sets, "version = version + 1")
+	c, err := scanCV(s.db.QueryRowContext(ctx, fmt.Sprintf(`
+		UPDATE app.cv_document SET %s
+		WHERE id = $1::uuid AND user_id = $2::uuid
+		  AND deleted_at IS NULL AND status <> 'deleted' AND version = $3
+		RETURNING %s`, strings.Join(sets, ", "), cvColumns), args...))
+	if errors.Is(err, sql.ErrNoRows) {
+		return CV{}, s.classifyCVMiss(ctx, s.db, userID, id)
+	}
+	return c, err
+}
+
+// DeleteCV soft-deletes CV metadata.
+func (s *Store) DeleteCV(ctx context.Context, userID, id string, expectedVersion *int) error {
+	var versionArg any
+	if expectedVersion != nil {
+		versionArg = *expectedVersion
+	}
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE app.cv_document
+		SET status = 'deleted', deleted_at = now(), version = version + 1
+		WHERE id = $1::uuid AND user_id = $2::uuid
+		  AND deleted_at IS NULL AND status <> 'deleted'
+		  AND ($3::int IS NULL OR version = $3::int)`, id, userID, versionArg)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	return s.classifyCVMiss(ctx, s.db, userID, id)
+}
+
+// ListSavedJobs lists a user's saved jobs.
+func (s *Store) ListSavedJobs(ctx context.Context, userID string, limit, offset int) ([]SavedJob, int, error) {
+	var total int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT count(*) FROM app.saved_job WHERE user_id = $1::uuid`, userID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+savedJobColumns+` FROM app.saved_job
+		WHERE user_id = $1::uuid
+		ORDER BY saved_at DESC, job_key DESC
+		LIMIT $2 OFFSET $3`, userID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	jobs := make([]SavedJob, 0)
+	for rows.Next() {
+		j, err := scanSavedJob(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		jobs = append(jobs, j)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return jobs, total, nil
+}
+
+// UpsertSavedJob creates or updates a saved job and reports whether it was new.
+func (s *Store) UpsertSavedJob(ctx context.Context, userID string, in savedJobCreate) (SavedJob, bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return SavedJob{}, false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var existing int
+	err = tx.QueryRowContext(ctx,
+		`SELECT 1 FROM app.saved_job WHERE user_id = $1::uuid AND job_key = $2 FOR UPDATE`,
+		userID, in.JobKey).Scan(&existing)
+	created := false
+	var job SavedJob
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		job, err = scanSavedJob(tx.QueryRowContext(ctx, `
+			INSERT INTO app.saved_job (user_id, job_key, job_snapshot, note)
+			VALUES ($1::uuid, $2, $3::jsonb, $4)
+			RETURNING `+savedJobColumns, userID, in.JobKey, string(in.JobSnapshot), nullableString(in.Note)))
+		created = true
+	case err != nil:
+		return SavedJob{}, false, err
+	default:
+		job, err = scanSavedJob(tx.QueryRowContext(ctx, `
+			UPDATE app.saved_job
+			SET job_snapshot = $3::jsonb, note = $4, version = version + 1
+			WHERE user_id = $1::uuid AND job_key = $2
+			RETURNING `+savedJobColumns, userID, in.JobKey, string(in.JobSnapshot), nullableString(in.Note)))
+	}
+	if err != nil {
+		return SavedJob{}, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return SavedJob{}, false, err
+	}
+	return job, created, nil
+}
+
+func (s *Store) classifySavedJobMiss(ctx context.Context, userID string, jobKey int64) error {
+	var one int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT 1 FROM app.saved_job WHERE user_id = $1::uuid AND job_key = $2`,
+		userID, jobKey).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	return ErrVersionConflict
+}
+
+// UpdateSavedJob applies a versioned saved-job patch.
+func (s *Store) UpdateSavedJob(ctx context.Context, userID string, jobKey int64, u savedJobUpdate) (SavedJob, error) {
+	args := []any{userID, jobKey, nullableVersion(u.ExpectedVersion)}
+	var sets []string
+	addValue := func(column string, value any) {
+		args = append(args, value)
+		sets = append(sets, fmt.Sprintf("%s = $%d", column, len(args)))
+	}
+	addExpr := func(expr string, value any) {
+		args = append(args, value)
+		sets = append(sets, fmt.Sprintf(expr, len(args)))
+	}
+	if u.JobSnapshot.Set && u.JobSnapshot.Value != nil {
+		addExpr("job_snapshot = $%d::jsonb", string(*u.JobSnapshot.Value))
+	}
+	if u.Note.Set {
+		if u.Note.Value == nil {
+			addValue("note", nil)
+		} else {
+			addValue("note", *u.Note.Value)
+		}
+	}
+	sets = append(sets, "version = version + 1")
+	j, err := scanSavedJob(s.db.QueryRowContext(ctx, fmt.Sprintf(`
+		UPDATE app.saved_job SET %s
+		WHERE user_id = $1::uuid AND job_key = $2
+		  AND ($3::int IS NULL OR version = $3::int)
+		RETURNING %s`, strings.Join(sets, ", "), savedJobColumns), args...))
+	if errors.Is(err, sql.ErrNoRows) {
+		return SavedJob{}, s.classifySavedJobMiss(ctx, userID, jobKey)
+	}
+	return j, err
+}
+
+// DeleteSavedJob removes a saved job.
+func (s *Store) DeleteSavedJob(ctx context.Context, userID string, jobKey int64) error {
+	res, err := s.db.ExecContext(ctx,
+		`DELETE FROM app.saved_job WHERE user_id = $1::uuid AND job_key = $2`, userID, jobKey)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) verifyApplicationRefs(ctx context.Context, q queryer, userID string, resumeID, coverID *string) error {
+	if resumeID != nil {
+		var one int
+		err := q.QueryRowContext(ctx,
+			`SELECT 1 FROM app.tailored_resume WHERE id = $1::uuid AND user_id = $2::uuid`,
+			*resumeID, userID).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrReferenceNotFound
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if coverID != nil {
+		var one int
+		err := q.QueryRowContext(ctx,
+			`SELECT 1 FROM app.cover_letter WHERE id = $1::uuid AND user_id = $2::uuid`,
+			*coverID, userID).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrReferenceNotFound
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ListApplications lists a user's tracked applications.
+func (s *Store) ListApplications(ctx context.Context, userID string, limit, offset int, stage *string) ([]Application, int, error) {
+	where := []string{"user_id = $1::uuid"}
+	args := []any{userID}
+	if stage != nil {
+		args = append(args, *stage)
+		where = append(where, fmt.Sprintf("stage = $%d", len(args)))
+	}
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT count(*) FROM app.application WHERE `+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	queryArgs := append(append([]any{}, args...), limit, offset)
+	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
+		SELECT %s FROM app.application
+		WHERE %s
+		ORDER BY updated_at DESC, id DESC
+		LIMIT $%d OFFSET $%d`, applicationColumns, whereSQL, len(args)+1, len(args)+2), queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	apps := make([]Application, 0)
+	for rows.Next() {
+		a, err := scanApplication(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		apps = append(apps, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return apps, total, nil
+}
+
+// GetApplication returns one owned application.
+func (s *Store) GetApplication(ctx context.Context, userID, id string) (Application, error) {
+	a, err := scanApplication(s.db.QueryRowContext(ctx,
+		`SELECT `+applicationColumns+` FROM app.application
+		 WHERE id = $1::uuid AND user_id = $2::uuid`, id, userID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Application{}, ErrNotFound
+	}
+	return a, err
+}
+
+// CreateApplication inserts a tracked application.
+func (s *Store) CreateApplication(ctx context.Context, userID string, in applicationCreate) (Application, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Application{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := s.verifyApplicationRefs(ctx, tx, userID, in.TailoredResumeID, in.CoverLetterID); err != nil {
+		return Application{}, err
+	}
+	appliedAt := in.AppliedAt
+	if appliedAt == nil && in.Stage == "applied" {
+		now := time.Now().UTC()
+		appliedAt = &now
+	}
+	a, err := scanApplication(tx.QueryRowContext(ctx, `
+		INSERT INTO app.application (
+			user_id, job_key, job_snapshot, stage, tailored_resume_id,
+			cover_letter_id, note, applied_at, next_follow_up_at
+		) VALUES ($1::uuid, $2, $3::jsonb, $4, $5::uuid, $6::uuid, $7, $8, $9)
+		RETURNING `+applicationColumns,
+		userID, in.JobKey, string(in.JobSnapshot), in.Stage,
+		nullableString(in.TailoredResumeID), nullableString(in.CoverLetterID),
+		nullableString(in.Note), nullableTime(appliedAt), nullableTime(in.NextFollowUpAt)))
+	if err != nil {
+		if isUniqueViolation(err) {
+			return Application{}, ErrAlreadyExists
+		}
+		if isForeignKeyViolation(err) {
+			return Application{}, ErrReferenceNotFound
+		}
+		return Application{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Application{}, err
+	}
+	return a, nil
+}
+
+func (s *Store) classifyApplicationMiss(ctx context.Context, q queryer, userID, id string) error {
+	var version int
+	err := q.QueryRowContext(ctx,
+		`SELECT version FROM app.application WHERE id = $1::uuid AND user_id = $2::uuid`,
+		id, userID).Scan(&version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	return ErrVersionConflict
+}
+
+// UpdateApplication applies a versioned application patch.
+func (s *Store) UpdateApplication(ctx context.Context, userID, id string, u applicationUpdate) (Application, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Application{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var resumeRef, coverRef *string
+	if u.TailoredResumeID.Set && u.TailoredResumeID.Value != nil {
+		resumeRef = u.TailoredResumeID.Value
+	}
+	if u.CoverLetterID.Set && u.CoverLetterID.Value != nil {
+		coverRef = u.CoverLetterID.Value
+	}
+	if err := s.verifyApplicationRefs(ctx, tx, userID, resumeRef, coverRef); err != nil {
+		return Application{}, err
+	}
+	args := []any{id, userID, nullableVersion(u.ExpectedVersion)}
+	var sets []string
+	addValue := func(column string, value any) {
+		args = append(args, value)
+		sets = append(sets, fmt.Sprintf("%s = $%d", column, len(args)))
+	}
+	addExpr := func(expr string, value any) {
+		args = append(args, value)
+		sets = append(sets, fmt.Sprintf(expr, len(args)))
+	}
+	if u.JobSnapshot.Set && u.JobSnapshot.Value != nil {
+		addExpr("job_snapshot = $%d::jsonb", string(*u.JobSnapshot.Value))
+	}
+	if u.Stage.Set && u.Stage.Value != nil {
+		addValue("stage", *u.Stage.Value)
+		if *u.Stage.Value == "applied" && !u.AppliedAt.Set {
+			sets = append(sets, "applied_at = COALESCE(applied_at, now())")
+		}
+	}
+	if u.TailoredResumeID.Set {
+		if u.TailoredResumeID.Value == nil {
+			addValue("tailored_resume_id", nil)
+		} else {
+			args = append(args, *u.TailoredResumeID.Value)
+			sets = append(sets, fmt.Sprintf("tailored_resume_id = $%d::uuid", len(args)))
+		}
+	}
+	if u.CoverLetterID.Set {
+		if u.CoverLetterID.Value == nil {
+			addValue("cover_letter_id", nil)
+		} else {
+			args = append(args, *u.CoverLetterID.Value)
+			sets = append(sets, fmt.Sprintf("cover_letter_id = $%d::uuid", len(args)))
+		}
+	}
+	if u.Note.Set {
+		if u.Note.Value == nil {
+			addValue("note", nil)
+		} else {
+			addValue("note", *u.Note.Value)
+		}
+	}
+	if u.AppliedAt.Set {
+		addValue("applied_at", nullableTime(u.AppliedAt.Value))
+	}
+	if u.NextFollowUpAt.Set {
+		addValue("next_follow_up_at", nullableTime(u.NextFollowUpAt.Value))
+	}
+	sets = append(sets, "version = version + 1")
+	a, err := scanApplication(tx.QueryRowContext(ctx, fmt.Sprintf(`
+		UPDATE app.application SET %s
+		WHERE id = $1::uuid AND user_id = $2::uuid
+		  AND ($3::int IS NULL OR version = $3::int)
+		RETURNING %s`, strings.Join(sets, ", "), applicationColumns), args...))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Application{}, s.classifyApplicationMiss(ctx, tx, userID, id)
+	}
+	if err != nil {
+		if isForeignKeyViolation(err) {
+			return Application{}, ErrReferenceNotFound
+		}
+		return Application{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Application{}, err
+	}
+	return a, nil
+}
+
+// DeleteApplication removes a tracked application.
+func (s *Store) DeleteApplication(ctx context.Context, userID, id string) error {
+	res, err := s.db.ExecContext(ctx,
+		`DELETE FROM app.application WHERE id = $1::uuid AND user_id = $2::uuid`, id, userID)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// UpsertCloseReport records or refreshes a user's report for a job.
+func (s *Store) UpsertCloseReport(ctx context.Context, userID string, jobKey int64, reason string) (CloseReport, error) {
+	r, err := scanCloseReport(s.db.QueryRowContext(ctx, `
+		INSERT INTO app.close_report (user_id, job_key, reason)
+		VALUES ($1::uuid, $2, $3)
+		ON CONFLICT (user_id, job_key) DO UPDATE
+		SET reason = EXCLUDED.reason, updated_at = now()
+		RETURNING `+closeReportColumns, userID, jobKey, reason))
+	return r, err
+}
+
+// Export returns all user-owned records (CV metadata only, never file bytes).
+func (s *Store) Export(ctx context.Context, userID string) (Profile, Preferences, []Fact, []CV, []SavedJob, []Application, []TailoredResume, []CloseReport, error) {
+	profile, err := s.GetMe(ctx, userID)
+	if err != nil {
+		return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
+	}
+	prefs, err := s.GetPreferences(ctx, userID)
+	if err != nil {
+		return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
+	}
+	facts, _, err := s.ListFacts(ctx, userID, 100000, 0, nil, nil)
+	if err != nil {
+		return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
+	}
+	cvs, _, err := s.ListCVs(ctx, userID, 100000, 0)
+	if err != nil {
+		return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
+	}
+	saved, _, err := s.ListSavedJobs(ctx, userID, 100000, 0)
+	if err != nil {
+		return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
+	}
+	apps, _, err := s.ListApplications(ctx, userID, 100000, 0, nil)
+	if err != nil {
+		return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+tailoredResumeColumns+` FROM app.tailored_resume
+		 WHERE user_id = $1::uuid ORDER BY created_at DESC, id DESC`, userID)
+	if err != nil {
+		return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
+	}
+	tailored := make([]TailoredResume, 0)
+	for rows.Next() {
+		r, err := scanTailoredResume(rows)
+		if err != nil {
+			rows.Close()
+			return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
+		}
+		tailored = append(tailored, r)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
+	}
+	rows.Close()
+
+	reportRows, err := s.db.QueryContext(ctx,
+		`SELECT `+closeReportColumns+` FROM app.close_report
+		 WHERE user_id = $1::uuid ORDER BY created_at DESC, id DESC`, userID)
+	if err != nil {
+		return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
+	}
+	reports := make([]CloseReport, 0)
+	for reportRows.Next() {
+		r, err := scanCloseReport(reportRows)
+		if err != nil {
+			reportRows.Close()
+			return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
+		}
+		reports = append(reports, r)
+	}
+	if err := reportRows.Err(); err != nil {
+		reportRows.Close()
+		return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
+	}
+	reportRows.Close()
+	return profile, prefs, facts, cvs, saved, apps, tailored, reports, nil
+}
+
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
+
+func isForeignKeyViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503"
+}
+
+// parseJobKey is used by handlers/tests to validate numeric job ids.
+func parseJobKey(raw string) (int64, bool) {
+	if raw == "" {
+		return 0, false
+	}
+	for _, r := range raw {
+		if r < '0' || r > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	return n, true
+}

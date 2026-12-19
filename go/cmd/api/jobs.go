@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -190,7 +191,7 @@ func registerJobRoutes(mux *http.ServeMux, store publicJobStore, logger *slog.Lo
 		}
 		jobs, err := store.List(r.Context(), limit)
 		if err != nil {
-			logger.Error("list public jobs failed", "err", err)
+			logger.Error("list public jobs failed", "error_type", fmt.Sprintf("%T", err))
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load jobs"})
 			return
 		}
@@ -208,7 +209,7 @@ func registerJobRoutes(mux *http.ServeMux, store publicJobStore, logger *slog.Lo
 				writeJSON(w, http.StatusNotFound, map[string]string{"error": "job not found"})
 				return
 			}
-			logger.Error("get public job failed", "err", err)
+			logger.Error("get public job failed", "error_type", fmt.Sprintf("%T", err))
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load job"})
 			return
 		}

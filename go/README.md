@@ -10,12 +10,13 @@ go test ./...
 go run ./cmd/migrate
 ```
 
-Environment: `PORT` (default `8080`), `DATABASE_URL` (Postgres queries, `/readyz`, auth storage), `GOLD_DATABASE_URL` (read-only `gold.public_job` access as `loker_gold_ro` / `loker_gold_ro_staging`; if unset, job endpoints return 503 while `/healthz` stays available), `AI_BASE_URL` (Python AI service for `/api/v1/status`), `OTEL_EXPORTER_OTLP_ENDPOINT`, `APP_ENV`, `APP_VERSION`, `OTEL_SDK_DISABLED`. Metrics are exposed on `/metrics`; see [`../docs/observability.md`](../docs/observability.md).
+Environment: `PORT` (default `8080`), `DATABASE_URL` (Postgres queries, `/readyz`, auth/core storage), `GOLD_DATABASE_URL` (read-only `gold.public_job` access as `loker_gold_ro` / `loker_gold_ro_staging`; if unset, job endpoints return 503 while `/healthz` stays available), `AI_BASE_URL` (Python AI service for `/api/v1/status`), `OTEL_EXPORTER_OTLP_ENDPOINT`, `APP_ENV`, `APP_VERSION`, `OTEL_SDK_DISABLED`. Optional core limits: `CORE_RATE_WINDOW_SECONDS` (default `3600`), `CV_UPLOAD_LIMIT` (`10`), `CV_ACTIVE_QUOTA` (`20`), `TAILOR_LIMIT` (`20`), `REPORT_LIMIT` (`20`). Metrics are exposed on `/metrics`; see [`../docs/observability.md`](../docs/observability.md).
 
 Public job endpoints (contract in [`docs/public-job-contract.md`](../docs/public-job-contract.md)):
 
 - `GET /v1/jobs?limit=20` — active safe jobs from `gold.public_job`; `limit` 1..100 (default 20).
 - `GET /v1/jobs/{slug}` — one safe job or 404.
+- `POST /v1/jobs/{slug}/report` — authenticated (`202`) close report with `{"reason":"closed"}`; stores `app.close_report` for the user's job (idempotent per user/job, rate-limited per user). The web SSR proxy forwards the session cookie without a CSRF header, so this one endpoint enforces session auth and Origin allowlisting when an `Origin` header is present rather than requiring `X-CSRF-Token`.
 
 ## Auth and sessions
 
@@ -63,3 +64,40 @@ Live staging setup (not run from repo/CI; no real secrets in repo):
 5. Verify `/healthz` and `GET /v1/auth/csrf`; full frontend login wiring is tracked separately.
 
 Secrets are supplied by the host environment, never committed ([`.env.example`](../.env.example)).
+
+## Core data API (#15)
+
+Migration [`db/migrations/0005_core_data.sql`](../db/migrations/0005_core_data.sql) adds optimistic-concurrency `version` columns, fact provenance (`source` in `manual|cv|ai|import`), approval timestamp, fact soft-delete, list indexes, and keeps soft-deleted verified facts out of `loker_vectors.profile_source`. `app.fact_bank_item` is the `resume_facts` fact bank: Python AI never writes it; this Go API is the only writer and approval path. `app.cv_document` stores metadata and an R2 object key only (`cvs/{user_id}/...`); raw CV bytes are rejected and never stored in Postgres.
+
+OpenAPI 3.1 shapes live in [`docs/openapi.json`](../docs/openapi.json); a Go test parses the spec and asserts every documented operation resolves to its handler and every core route is documented.
+
+Authenticated routes require the `loker_session` cookie; state-changing routes require `loker_csrf` + matching `X-CSRF-Token` and an allowed Origin when present (except the report hook above). Cross-user resource IDs return `404`. Errors are JSON `{"error":"..."}`; lists use `{"items":[...],"limit":N,"offset":N,"total":N,"has_more":bool}` with `limit` 1..100 (default 20) and non-negative `offset`. Fact and CV `PATCH` require `version`; profile, preferences, saved-job, and application `PATCH` accept optional `version` and enforce it when supplied; approve/delete accept optional `?version=`. Stale versions return `409 {"error":"version conflict"}`.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `GET`, `PATCH` | `/v1/me` | User display fields + profile; creates default profile row; `PATCH` requires `version`. |
+| `GET`, `PATCH` | `/v1/me/preferences` | Matching preferences; `PATCH` requires `version`. |
+| `GET`, `POST` | `/v1/me/facts` | Paginated resume facts (filters `kind`, `verified`); creates unverified facts with `source` + optional owned `source_cv_id`. |
+| `GET`, `PATCH`, `DELETE` | `/v1/me/facts/{id}` | Get, versioned edit, or soft-delete a fact. |
+| `POST` | `/v1/me/facts/{id}/approve` | Approves/verifies a fact (optional `?version=`); idempotent once verified. |
+| `GET`, `POST` | `/v1/me/cvs` | CV metadata list/register. `POST` validates filename, PDF/DOCX MIME, 1..2 MiB size, optional SHA-256, and `cvs/{user_id}/` R2 key; enforces per-user upload rate limit and active CV quota (`429` + `Retry-After` for windowed limit). |
+| `GET`, `PATCH`, `DELETE` | `/v1/me/cvs/{id}` | Get, versioned metadata edit (`file_name`, `role_tag`, `include_in_ai_memory`), soft-delete. |
+| `GET`, `POST` | `/v1/me/saved-jobs` | Bookmark list; `POST` upserts by `job_key` (201 created / 200 updated). |
+| `PATCH`, `DELETE` | `/v1/me/saved-jobs/{job_key}` | Versioned note/snapshot edit or delete. |
+| `GET`, `POST` | `/v1/me/applications` | Tracker list (optional `stage` filter); create rejects duplicate user/job (`409`) and verifies owned tailored-resume/cover-letter refs. |
+| `GET`, `PATCH`, `DELETE` | `/v1/me/applications/{id}` | Get, versioned stage/note/date/ref edit (stage `applied` stamps `applied_at`), delete. |
+| `GET` | `/v1/me/export` | Full user data export hook (profile, preferences, facts, CV metadata/R2 keys, saved jobs, applications, tailored resumes, close reports). |
+| `POST` | `/v1/jobs/{slug}/report` | Close report (see above). |
+
+Rate/quota hooks: `core.Limits` / `core.Limiter` enforce CV upload and close-report windows plus the active CV quota; `Limiter.AllowTailor` is the hook ready for tailoring endpoints in the AI workflow issue. Both use in-memory fixed windows (`shortcut: per-process counters; replace with shared storage before running multiple API replicas.`).
+
+### Tests (Postgres integration)
+
+`go test ./...` runs offline unit tests when `TEST_DATABASE_URL` is unset and skips Postgres integration tests. To run the full suite, point `TEST_DATABASE_URL` at an **ephemeral/scratch** Postgres database named `loker_app` or `loker_app_staging` with a role that can create the app roles (the CI service uses `postgres` + `POSTGRES_HOST_AUTH_METHOD=trust`). Tests apply `db/migrations/*.sql` themselves and cover fresh installs, upgrade from `0004` with existing rows, migration idempotence, cross-user isolation, version conflicts, CV quota/rate limits, OpenAPI route parity, and least-privilege role checks (`loker_api`, `loker_ai`, `loker_web_ro`; AI cannot write facts or read sessions).
+
+```bash
+cd go
+TEST_DATABASE_URL='postgres://postgres@127.0.0.1:5432/loker_app?sslmode=disable' go test ./...
+```
+
+Never point mutating integration tests at shared staging/production. Live staging verification (documented for the deploy follow-up): run `go run ./cmd/migrate` with the staging owner env (applies `0005_core_data.sql`), then check `/healthz`, `/readyz`, `GET /v1/auth/csrf`, and OpenAPI-backed endpoints with a staging session; no live staging run was performed from this repo issue.

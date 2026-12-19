@@ -47,6 +47,18 @@ Rotation owner for all rows below is **Evan (`@evanhfw`)** (repo owner/host admi
 | `EMAIL_FROM` | Go API/worker email sender (#24) | Sender address | `STAGING_ENV` / `PROD_ENV` | No | Provider/domain setup per #24 |
 | `EMAIL_PROVIDER_API_KEY` | Go API/worker email sender (#24) | Transactional email API key | `STAGING_ENV` / `PROD_ENV` | **Yes** | Provider TBD in #24; rotate at provider; update env; restart sender; never send real staging mail without #24 staging guard |
 
+## Go API core limits (#15)
+
+Optional tunables for the in-memory core limiter/quota defaults (`go/internal/core/limits.go`); secrets are not involved.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `CORE_RATE_WINDOW_SECONDS` | `3600` | Fixed rate-limit window for CV uploads, close reports, and the tailor hook |
+| `CV_UPLOAD_LIMIT` | `10` | CV metadata registrations per user per window |
+| `CV_ACTIVE_QUOTA` | `20` | Maximum active (non-deleted) CV metadata rows per user |
+| `TAILOR_LIMIT` | `20` | Tailoring actions per user per window (hook ready for the AI workflow issue) |
+| `REPORT_LIMIT` | `20` | Close reports per user per window |
+
 ## Databases
 
 | Variable | Owning service/process | Purpose | Host location | Secret? | Rotation / notes |

@@ -62,8 +62,9 @@ func NewHandler(deps Deps) *Handler {
 	}
 }
 
-// RegisterRoutes adds the auth API routes to mux.
-func RegisterRoutes(mux *http.ServeMux, deps Deps) {
+// RegisterRoutes adds the auth API routes to mux and returns the handler so
+// other API routes can reuse session/CSRF authentication.
+func RegisterRoutes(mux *http.ServeMux, deps Deps) *Handler {
 	h := NewHandler(deps)
 	mux.Handle("GET /v1/auth/csrf", h.wrap(h.handleCSRF))
 	mux.Handle("GET /v1/auth/session", h.wrap(h.handleSession))
@@ -76,6 +77,29 @@ func RegisterRoutes(mux *http.ServeMux, deps Deps) {
 	mux.Handle("POST /v1/auth/session/rotate", h.wrap(h.handleSessionRotate))
 	mux.Handle("POST /v1/auth/account/delete", h.wrap(h.handleAccountDelete))
 	mux.Handle("OPTIONS /v1/auth/", h.wrap(h.handlePreflight))
+	return h
+}
+
+// Ready reports whether auth storage and secrets are configured.
+func (h *Handler) Ready() bool {
+	return h.store != nil && h.cfg.authConfigured()
+}
+
+// Authenticate resolves the session cookie and writes a 401 response when the
+// caller is not authenticated.
+func (h *Handler) Authenticate(w http.ResponseWriter, r *http.Request) (User, bool) {
+	user, _, _, _, ok := h.requireUser(w, r)
+	return user, ok
+}
+
+// CheckCSRF validates the signed CSRF cookie, matching header, and origin.
+func (h *Handler) CheckCSRF(w http.ResponseWriter, r *http.Request) bool {
+	return h.requireCSRF(w, r)
+}
+
+// OriginAllowed reports whether origin is in the configured allowlist.
+func (h *Handler) OriginAllowed(origin string) bool {
+	return h.cfg.originAllowed(origin)
 }
 
 func (h *Handler) wrap(next http.HandlerFunc) http.Handler {

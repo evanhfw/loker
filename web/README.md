@@ -39,7 +39,7 @@ Server requests propagate W3C `traceparent` headers through existing telemetry (
 
 ### Report closed API dependency
 
-The web report action calls `POST {PUBLIC_API_ORIGIN}/v1/jobs/{slug}/report` with JSON `{"reason":"closed"}` (cookies forwarded for optional auth). The current `go/cmd/api/jobs.go` implements only the read-only `GET /v1/jobs` and `GET /v1/jobs/{slug}` endpoints from the documented contract; until the Go report endpoint exists, the UI shows a safe error and the E2E suite uses a mock API. Live verification requires that Go endpoint (auth/rate-limit rules owned by the API).
+The web report action calls `POST {PUBLIC_API_ORIGIN}/v1/jobs/{slug}/report` with JSON `{"reason":"closed"}` (session cookie forwarded by the SSR proxy). The Go API implements the report endpoint (#15): it requires an authenticated session, resolves the slug from `gold.public_job`, upserts `app.close_report` for that user/job, enforces an Origin allowlist when an `Origin` header is present, and rate-limits per user (`202` on success). The route intentionally accepts the session cookie without an `X-CSRF-Token` header for this SSR proxy hook; local E2E still uses a mock API.
 
 ## Tests and checks
 
