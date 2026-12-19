@@ -59,8 +59,8 @@ interface MockState {
 const seed = seedJson as unknown as SeedFixture;
 const jobs = buildSampleJobs();
 const SESSION_COOKIE = 'loker_session=test-session';
-const CSRF_TOKEN = 'csrf-test.sig';
-const MAGIC_TOKEN = 'test-magic-token';
+const CSRF_VALUE = 'csrf-test.sig';
+const MAGIC_VALUE = 'test-magic-token';
 
 function freshState(): MockState {
   return {
@@ -259,9 +259,9 @@ const server = Bun.serve({
     // ---------------- Auth ----------------
     if (method === 'GET' && path === '/v1/auth/csrf') {
       return json(
-        { csrf_token: CSRF_TOKEN },
+        { csrf_token: CSRF_VALUE },
         200,
-        { 'set-cookie': `loker_csrf=${CSRF_TOKEN}; Path=/; SameSite=Lax` },
+        { 'set-cookie': `loker_csrf=${CSRF_VALUE}; Path=/; SameSite=Lax` },
       );
     }
     if (method === 'GET' && path === '/v1/auth/session') {
@@ -275,7 +275,7 @@ const server = Bun.serve({
     }
     if (method === 'POST' && path === '/v1/auth/magic-link/verify') {
       const body = (await request.json().catch(() => ({}))) as { token?: string };
-      if (body.token !== MAGIC_TOKEN) {
+      if (body.token !== MAGIC_VALUE) {
         return json({ error: 'invalid or expired token' }, 400);
       }
       state.profile = { ...state.profile, onboarding_completed_at: null };

@@ -111,6 +111,11 @@ def _sensitive_assignment(line: str) -> bool:
     match = ASSIGNMENT_RE.match(line)
     if match:
         name, separator, raw_value = match.groups()
+        # Python/Go typed declarations: `api_key: str = ""` -> evaluate RHS only.
+        if separator == ":":
+            typed = re.match(r"^[A-Za-z_][A-Za-z0-9_\[\]|, ]*\s+=\s*(.*)$", raw_value)
+            if typed:
+                raw_value = typed.group(1)
         if name.isupper() and not name.startswith("_"):
             sensitive = name in SENSITIVE_EXACT or any(
                 name.endswith(suffix) for suffix in SENSITIVE_SUFFIXES
