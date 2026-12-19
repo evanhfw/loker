@@ -1518,3 +1518,262 @@ func validateReportInput(in reportInput) (string, error) {
 	}
 	return reason, nil
 }
+
+// ------------------------------------------------------------------ cover letters
+
+var coverLetterTones = map[string]bool{
+	"professional": true,
+	"friendly":     true,
+	"concise":      true,
+}
+
+func normalizeNullableMultiline(field string, value *string, max int) (*string, error) {
+	if value == nil {
+		return nil, nil
+	}
+	trimmed, err := normalizeMultilineText(field, *value, max)
+	if err != nil {
+		return nil, err
+	}
+	if trimmed == "" {
+		return nil, nil
+	}
+	return &trimmed, nil
+}
+
+func validateCoverLetterTone(raw *string) (string, error) {
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return "professional", nil
+	}
+	value, err := normalizeText("tone", *raw, 30)
+	if err != nil {
+		return "", err
+	}
+	value = strings.ToLower(value)
+	if !coverLetterTones[value] {
+		return "", validationErr("tone is invalid")
+	}
+	return value, nil
+}
+
+type coverLetterInput struct {
+	JobKey           *int64          `json:"job_key"`
+	JobSnapshot      json.RawMessage `json:"job_snapshot"`
+	CustomJD         *string         `json:"custom_jd"`
+	TailoredResumeID *string         `json:"tailored_resume_id"`
+	Title            *string         `json:"title"`
+	Content          *string         `json:"content"`
+	Tone             *string         `json:"tone"`
+	Notes            *string         `json:"notes"`
+	Instructions     *string         `json:"instructions"`
+}
+
+type coverLetterCreate struct {
+	JobKey           *int64
+	JobSnapshot      json.RawMessage
+	CustomJD         *string
+	TailoredResumeID *string
+	Title            *string
+	Content          string
+	Tone             string
+	Notes            *string
+	Instructions     *string
+	Claims           json.RawMessage
+	FactCheck        json.RawMessage
+	Model            *string
+	GeneratedAt      *time.Time
+}
+
+func validateCoverLetterInput(in coverLetterInput, requireContent bool) (coverLetterCreate, error) {
+	var jobKey *int64
+	if in.JobKey != nil {
+		if *in.JobKey <= 0 {
+			return coverLetterCreate{}, validationErr("job_key must be positive")
+		}
+		value := *in.JobKey
+		jobKey = &value
+	}
+	snapshot, err := normalizeJSONObject("job_snapshot", in.JobSnapshot, 16<<10)
+	if err != nil {
+		return coverLetterCreate{}, err
+	}
+	customJD, err := normalizeNullableMultiline("custom_jd", in.CustomJD, 20000)
+	if err != nil {
+		return coverLetterCreate{}, err
+	}
+	if jobKey == nil && string(snapshot) == "{}" && customJD == nil {
+		return coverLetterCreate{}, validationErr("target job or job description is required")
+	}
+	resumeID, err := normalizeUUIDPtr("tailored_resume_id", in.TailoredResumeID)
+	if err != nil {
+		return coverLetterCreate{}, err
+	}
+	title, err := normalizeNullableText("title", in.Title, 160)
+	if err != nil {
+		return coverLetterCreate{}, err
+	}
+	tone, err := validateCoverLetterTone(in.Tone)
+	if err != nil {
+		return coverLetterCreate{}, err
+	}
+	notes, err := normalizeNullableMultiline("notes", in.Notes, 4000)
+	if err != nil {
+		return coverLetterCreate{}, err
+	}
+	instructions, err := normalizeNullableMultiline("instructions", in.Instructions, 4000)
+	if err != nil {
+		return coverLetterCreate{}, err
+	}
+	content := ""
+	if in.Content != nil {
+		content, err = normalizeMultilineText("content", *in.Content, 12000)
+		if err != nil {
+			return coverLetterCreate{}, err
+		}
+	}
+	if requireContent && content == "" {
+		return coverLetterCreate{}, validationErr("content is required")
+	}
+	return coverLetterCreate{
+		JobKey:           jobKey,
+		JobSnapshot:      snapshot,
+		CustomJD:         customJD,
+		TailoredResumeID: resumeID,
+		Title:            title,
+		Content:          content,
+		Tone:             tone,
+		Notes:            notes,
+		Instructions:     instructions,
+		Claims:           json.RawMessage(`[]`),
+		FactCheck:        json.RawMessage(`{}`),
+	}, nil
+}
+
+type coverLetterPatchInput struct {
+	Version *int             `json:"version"`
+	Title   Optional[string] `json:"title"`
+	Content Optional[string] `json:"content"`
+	Tone    Optional[string] `json:"tone"`
+	Notes   Optional[string] `json:"notes"`
+}
+
+type coverLetterPatch struct {
+	ExpectedVersion *int
+	Title           Optional[string]
+	Content         Optional[string]
+	Tone            Optional[string]
+	Notes           Optional[string]
+}
+
+func (p coverLetterPatch) hasChanges() bool {
+	return p.Title.Set || p.Content.Set || p.Tone.Set || p.Notes.Set
+}
+
+func validateCoverLetterPatch(in coverLetterPatchInput) (coverLetterPatch, error) {
+	version, err := validateOptionalVersion(in.Version)
+	if err != nil {
+		return coverLetterPatch{}, err
+	}
+	out := coverLetterPatch{ExpectedVersion: version}
+	if in.Title.Set {
+		value, err := normalizeNullableText("title", in.Title.Value, 160)
+		if err != nil {
+			return coverLetterPatch{}, err
+		}
+		out.Title = Optional[string]{Set: true, Value: value}
+	}
+	if in.Content.Set {
+		if in.Content.Value == nil {
+			return coverLetterPatch{}, validationErr("content must be a string")
+		}
+		value, err := normalizeMultilineText("content", *in.Content.Value, 12000)
+		if err != nil {
+			return coverLetterPatch{}, err
+		}
+		out.Content = Optional[string]{Set: true, Value: &value}
+	}
+	if in.Tone.Set {
+		if in.Tone.Value == nil {
+			return coverLetterPatch{}, validationErr("tone must be a string")
+		}
+		value, err := validateCoverLetterTone(in.Tone.Value)
+		if err != nil {
+			return coverLetterPatch{}, err
+		}
+		out.Tone = Optional[string]{Set: true, Value: &value}
+	}
+	if in.Notes.Set {
+		value, err := normalizeNullableMultiline("notes", in.Notes.Value, 4000)
+		if err != nil {
+			return coverLetterPatch{}, err
+		}
+		out.Notes = Optional[string]{Set: true, Value: value}
+	}
+	if !out.hasChanges() {
+		return coverLetterPatch{}, validationErr("no fields to update")
+	}
+	return out, nil
+}
+
+type coverLetterRegenerateInput struct {
+	Version      *int    `json:"version"`
+	Instructions string  `json:"instructions"`
+	Tone         *string `json:"tone"`
+	Notes        *string `json:"notes"`
+}
+
+type coverLetterRegenerate struct {
+	ExpectedVersion *int
+	Instructions    string
+	Tone            Optional[string]
+	Notes           Optional[string]
+}
+
+func validateCoverLetterRegenerate(in coverLetterRegenerateInput) (coverLetterRegenerate, error) {
+	version, err := validateOptionalVersion(in.Version)
+	if err != nil {
+		return coverLetterRegenerate{}, err
+	}
+	instructions, err := normalizeMultilineText("instructions", in.Instructions, 4000)
+	if err != nil {
+		return coverLetterRegenerate{}, err
+	}
+	if instructions == "" {
+		return coverLetterRegenerate{}, validationErr("instructions is required")
+	}
+	out := coverLetterRegenerate{ExpectedVersion: version, Instructions: instructions}
+	if in.Tone != nil {
+		tone, err := validateCoverLetterTone(in.Tone)
+		if err != nil {
+			return coverLetterRegenerate{}, err
+		}
+		out.Tone = Optional[string]{Set: true, Value: &tone}
+	}
+	if in.Notes != nil {
+		notes, err := normalizeNullableMultiline("notes", in.Notes, 4000)
+		if err != nil {
+			return coverLetterRegenerate{}, err
+		}
+		out.Notes = Optional[string]{Set: true, Value: notes}
+	}
+	return out, nil
+}
+
+type coverLetterRestoreInput struct {
+	Version *int `json:"version"`
+}
+
+func validateCoverLetterRestore(in coverLetterRestoreInput) (int, error) {
+	if in.Version == nil || *in.Version < 1 {
+		return 0, validationErr("version is required and must be >= 1")
+	}
+	return *in.Version, nil
+}
+
+type coverLetterApproveInput struct {
+	Version *int `json:"version"`
+}
+
+func validateCoverLetterApprove(in coverLetterApproveInput) (*int, error) {
+	return validateOptionalVersion(in.Version)
+}

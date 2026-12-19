@@ -253,11 +253,22 @@ def test_guard_config_from_env(monkeypatch):
         "LLM_SPEND_CAP_USD": "12.5",
         "CHAT_LIMIT": "3",
         "TAILOR_LIMIT": "4",
+        "COVER_LETTER_LIMIT": "6",
         "CV_PARSE_LIMIT": "5",
     }
     assert llm_kill_switch(env) is True
-    assert llm_user_quotas(env) == {"chat": 3, "tailor": 4, "cv_parse": 5}
+    assert llm_user_quotas(env) == {
+        "chat": 3,
+        "tailor": 4,
+        "cover_letter": 6,
+        "cv_parse": 5,
+    }
     cfg = GuardConfig.from_env(env)
     assert cfg.kill_switch is True
     assert cfg.spend_cap_usd == 12.5
-    assert cfg.quotas == {"chat": 3, "tailor": 4, "cv_parse": 5}
+    assert cfg.quotas == {
+        "chat": 3,
+        "tailor": 4,
+        "cover_letter": 6,
+        "cv_parse": 5,
+    }

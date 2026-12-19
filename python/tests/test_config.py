@@ -77,10 +77,23 @@ def test_llm_spend_cap_parsing():
     assert llm_kill_switch({"LLM_KILL_SWITCH": "true"}) is True
     assert llm_kill_switch({"LLM_DISABLED": "1"}) is True
     assert llm_kill_switch({}) is False
-    assert llm_user_quotas({}) == {"chat": 60, "tailor": 20, "cv_parse": 10}
-    assert llm_user_quotas({"CHAT_LIMIT": "4", "TAILOR_LIMIT": "5", "CV_PARSE_LIMIT": "6"}) == {
+    assert llm_user_quotas({}) == {
+        "chat": 60,
+        "tailor": 20,
+        "cover_letter": 20,
+        "cv_parse": 10,
+    }
+    assert llm_user_quotas(
+        {
+            "CHAT_LIMIT": "4",
+            "TAILOR_LIMIT": "5",
+            "COVER_LETTER_LIMIT": "7",
+            "CV_PARSE_LIMIT": "6",
+        }
+    ) == {
         "chat": 4,
         "tailor": 5,
+        "cover_letter": 7,
         "cv_parse": 6,
     }
 

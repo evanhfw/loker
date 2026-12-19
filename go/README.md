@@ -12,7 +12,7 @@ go run ./cmd/migrate
 
 Environment: `PORT` (default `8080`), `DATABASE_URL` (app Postgres queries, `/readyz`, auth storage), `GOLD_DATABASE_URL` (read-only `gold.public_job` access as `loker_gold_ro` / `loker_gold_ro_staging`; if unset, read endpoints return 503 while `/healthz` stays available), `ELT_DATABASE_URL` (ELT `loker` DB narrow grants for close-report writes and closed/stale tombstone reads; falls back to `GOLD_DATABASE_URL`), optional `LOKER_REPORT_HASH_SALT` (shared API+ELT opaqueness salt), `AI_BASE_URL` (Python AI service for `/api/v1/status`), `OTEL_EXPORTER_OTLP_ENDPOINT`, `APP_ENV`, `APP_VERSION`, `OTEL_SDK_DISABLED`. Metrics are exposed on `/metrics`; see [`../docs/observability.md`](../docs/observability.md).
 
-Optional core limits: `CORE_RATE_WINDOW_SECONDS` (default `3600`), `CV_UPLOAD_LIMIT` (`10`), `CV_ACTIVE_QUOTA` (`20`), `TAILOR_LIMIT` (`20`), `REPORT_LIMIT` (`20`). CV upload uses `R2_ENDPOINT` (or `R2_ACCOUNT_ID`), `R2_BUCKET_CVS`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `CV_PARSER_VERSION` (default `rules-v1`); if R2 is unconfigured, `POST /v1/me/cvs/upload` fails closed with `503 cv storage unavailable`. Metrics are exposed on `/metrics`; see [`../docs/observability.md`](../docs/observability.md).
+Optional core limits: `CORE_RATE_WINDOW_SECONDS` (default `3600`), `CV_UPLOAD_LIMIT` (`10`), `CV_ACTIVE_QUOTA` (`20`), `TAILOR_LIMIT` (`20`), `COVER_LETTER_LIMIT` (`20`), `REPORT_LIMIT` (`20`). CV upload uses `R2_ENDPOINT` (or `R2_ACCOUNT_ID`), `R2_BUCKET_CVS`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `CV_PARSER_VERSION` (default `rules-v1`); if R2 is unconfigured, `POST /v1/me/cvs/upload` fails closed with `503 cv storage unavailable`. Metrics are exposed on `/metrics`; see [`../docs/observability.md`](../docs/observability.md).
 
 Public job endpoints (contract in [`docs/public-job-contract.md`](../docs/public-job-contract.md)):
 
@@ -97,7 +97,15 @@ Authenticated routes require the `loker_session` cookie; state-changing routes r
 | `GET`, `PATCH`, `DELETE` | `/v1/me/applications/{id}` | Get, versioned stage/note/follow-up/ref edit (stage `applied` stamps `applied_at`; identical patches are idempotent no-ops with no version bump/event; changes append timeline events and sync the reminder), delete (cascades events, cancels reminders). |
 | `GET` | `/v1/me/applications/{id}/events` | Paginated immutable timeline history for one owned application (newest first). |
 | `GET` | `/v1/me/tailored-resumes/{id}`, `/v1/me/cover-letters/{id}` | Get one owned tailored artifact for tracker links (cross-user returns `404`). |
-| `GET` | `/v1/me/export` | Full user data export (profile, preferences, facts, CV metadata/R2 keys, saved jobs, applications, timeline events, tailored resumes, cover letters, close reports). |
+| `GET`, `POST` | `/v1/me/cover-letters` | Paginated cover letters (optional `job_key`) / manual draft create linked to optional job/resume. |
+| `POST` | `/v1/me/cover-letters/generate` | Grounded generation via Python LangGraph from approved facts + target job/JD; rate-limited by `COVER_LETTER_LIMIT`; `422` with `fact_check` when claims are flagged. |
+| `GET`, `PATCH`, `DELETE` | `/v1/me/cover-letters/{id}` | Reload, versioned edit (content edits re-verify facts), delete. |
+| `POST` | `/v1/me/cover-letters/{id}/regenerate` | Regenerate with instructions/tone as a new draft revision. |
+| `POST` | `/v1/me/cover-letters/{id}/approve` | Re-verify current content and approve (`422` when flagged). |
+| `POST` | `/v1/me/cover-letters/{id}/restore` | Restore an older version snapshot as a new draft revision. |
+| `GET` | `/v1/me/cover-letters/{id}/versions` | Immutable version history (paginated). |
+| `GET` | `/v1/me/cover-letters/{id}/export` | Selectable-text PDF export from Python renderer; marks status `exported`. |
+| `GET` | `/v1/me/export` | Full user data export (profile, preferences, facts, CV metadata/R2 keys, saved jobs, applications, timeline events, tailored resumes, cover letters + versions, close reports). |
 | `POST` | `/v1/jobs/{slug}/report` | Close report (see above). |
 
 Rate/quota hooks: `core.Limits` / `core.Limiter` enforce CV upload and close-report windows plus the active CV quota; `Limiter.AllowTailor` is the hook ready for tailoring endpoints in the AI workflow issue. Both use in-memory fixed windows (`shortcut: per-process counters; replace with shared storage before running multiple API replicas.`). CV uploads stage an object in R2 before transactionally recording metadata + queue job; if the DB write fails, the uploaded object is best-effort deleted. Raw CV bytes are never stored in Postgres, queue results, logs, or traces.

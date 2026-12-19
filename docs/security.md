@@ -10,9 +10,9 @@ Python AI/worker path can write `app.fact_bank_item` or approve proposals.
 | --- | --- | --- |
 | User email, sessions, magic links | Browser ↔ Go API | HttpOnly/Secure/SameSite cookies, keyed token hashes, CSRF + origin allowlist, per-IP rate limits; never logged |
 | CV raw bytes | Browser → Go API multipart → private R2 | 2 MB cap, PDF/DOCX extension + magic-byte checks (`%PDF-` / `word/document.xml`), user-scoped keys, short-lived presigned URLs, delete after parse by default (`CV_DELETE_RAW_AFTER_PARSE=true`) |
-| Profile facts, tailored docs, cover letters | SvelteKit app ↔ Go API ↔ Postgres | Authenticated ownership checks, optimistic versions, Python role cannot write facts or approve proposals; account deletion hard-purges rows |
+| Profile facts, tailored docs, cover letters | SvelteKit app ↔ Go API ↔ Postgres | Authenticated ownership checks, optimistic versions, Python role cannot write facts or approve proposals; cover letters store fact-grounded claims + verifier `fact_check` and block approval when flagged; account deletion hard-purges rows |
 | Public job text / summary | ELT → Go API → web SSR | Whitelist parser drops raw JD fields; Astro/Svelte escape interpolation; strict CSP on web and app; JSON-LD escapes `<`/`>`/`&` |
-| LLM provider spend | Python AI/worker | Global daily cap `LLM_SPEND_CAP_USD`, kill switch `LLM_KILL_SWITCH`, per-user daily quotas `CHAT_LIMIT`/`TAILOR_LIMIT`/`CV_PARSE_LIMIT`, abuse events/metrics |
+| LLM provider spend | Python AI/worker | Global daily cap `LLM_SPEND_CAP_USD`, kill switch `LLM_KILL_SWITCH`, per-user daily quotas `CHAT_LIMIT`/`TAILOR_LIMIT`/`COVER_LETTER_LIMIT`/`CV_PARSE_LIMIT`, abuse events/metrics |
 | Logs, traces, metrics | All services → Alloy/Loki/Tempo/Prometheus | Allowlisted fields + shared redaction helpers; emails/tokens/CV/prompt/body/object keys dropped |
 | Secrets | Host `.env` mode 600 / GitHub secrets | Never committed; gitleaks pre-commit + CI history scan, rotation runbooks |
 
@@ -21,8 +21,9 @@ Python AI/worker path can write `app.fact_bank_item` or approve proposals.
 | Threat | Surface | Control / evidence |
 | --- | --- | --- |
 | XSS from crawler JD, company name, CV, facts, summaries | `web/` Astro, `app/` SvelteKit | Native escaping in Astro/Svelte; `escapeHtml`/`renderSafeMarkdown` helpers; job parser drops unknown/raw fields; `serializeJsonLd` escapes script breakout; CSP + `nosniff`/`frame-ancestors 'none'` headers in `web/src/middleware.ts` and `app/src/hooks.server.ts`; tests `web/tests/security.test.ts`, `app/tests/security.test.ts` |
-| Prompt injection via JD/CV/user message | Python AI prompts, model output | Untrusted text escaped and wrapped in `<job_description>`, `<cv_text>`, `<user_message>` tags; system prompt states the security boundary; `scan_prompt_injection` detects override/exfiltration/tool cues; `verify_model_output` rejects tool calls/oversized output; `verify_fact_references` allows only known fact IDs and rejects fact mutations; CV parser only creates pending proposals. Tests `python/tests/test_guardrails.py` + fixture `python/tests/fixtures/prompt_injection.txt` |
-| Cost abuse / runaway LLM spend | AI API/worker | `LLMGuard` checks kill switch → global daily spend cap → per-user action quota before calls; abuse logging/metric `loker_abuse_events_total{guardrail,outcome}`; Go limiter covers CV upload/parse/tailor/chat/report; tests `python/tests/test_guardrails.py`, `go/internal/core/limits_test.go` |
+| Prompt injection via JD/CV/user message | Python AI prompts, model output | Untrusted text escaped and wrapped in `<job_description>`, `<cv_text>`, `<facts>`, `<user_message>` tags; system prompt states the security boundary; `scan_prompt_injection` detects override/exfiltration/tool cues; `verify_model_output` rejects tool calls/oversized output; `verify_fact_references` allows only known fact IDs and rejects fact mutations; CV parser only creates pending proposals. Tests `python/tests/test_guardrails.py` + fixture `python/tests/fixtures/prompt_injection.txt` |
+| Fabricated claims in cover letters | Python AI cover letter workflow + Go API | Only approved facts are sent; deterministic sentence/claim verifier rejects unknown fact IDs, numbers absent from cited facts, unsupported claims, and unclaimed sentences; generation returns `422` with flagged claims; edits save flags and approval re-verifies; raw JD/content/notes never logged. Tests `python/tests/test_cover_letter.py` + fixture `python/tests/fixtures/cover_letter_eval.json`, `go/internal/core/cover_letter_test.go` |
+| Cost abuse / runaway LLM spend | AI API/worker | `LLMGuard` checks kill switch → global daily spend cap → per-user action quota before calls; abuse logging/metric `loker_abuse_events_total{guardrail,outcome}`; Go limiter covers CV upload/parse/tailor/cover letter/chat/report; tests `python/tests/test_guardrails.py`, `python/tests/test_cover_letter.py`, `go/internal/core/limits_test.go` |
 | Malicious/oversized upload | `POST /v1/me/cvs/upload` | Multipart/body 2 MB cap + 2 MiB file cap; `.pdf`/`.docx` only; magic-byte signature validation; active CV quota; owner-scoped R2 keys; failures clean up stored object; tests `go/internal/core/onboarding_test.go`, `go/internal/storage/storage_test.go`, `python/tests/test_cv_pipeline.py` |
 | Account deletion leaves recoverable data | Go API + Postgres + R2 | Delete user CV/export R2 prefixes first (fail closed if storage deletion fails), then one DB transaction deletes sessions/profile/preferences/facts/proposals/CVs/tailored docs/cover letters/applications/saved jobs/daily picks/queue jobs/llm usage/outbox/email suppression and the user row; encrypted backups expire per backup retention policy; tests `go/internal/core/handler_test.go`, `go/internal/auth/handler_test.go`, `python/tests/test_storage_maintenance.py` |
 | Export leaks other users/data files | `GET /v1/me/export`, `app` proxy | Auth + user filter only; CV metadata only (never bytes); deleted/soft-deleted facts excluded; tests `go/internal/core/handler_test.go` |
@@ -41,6 +42,7 @@ Names only; values live in host env files (mode 600). See
 | `LLM_SPEND_CAP_USD` | `0` (unconfigured) | Global daily spend cap in USD; `0` disables cap enforcement (set in staging/prod) |
 | `CHAT_LIMIT` | `60` | Per-user daily chat quota (Go rate window + Python guard) |
 | `TAILOR_LIMIT` | `20` | Per-user daily/per-window tailoring quota |
+| `COVER_LETTER_LIMIT` | `20` | Per-user daily/per-window cover letter generation/regeneration quota (Go + Python guard) |
 | `CV_PARSE_LIMIT` | `10` | Per-user CV parse quota |
 | `CV_UPLOAD_LIMIT` | `10` | Go per-window CV upload/registration limit |
 | `CV_ACTIVE_QUOTA` | `20` | Max active CV metadata rows per user |
@@ -96,6 +98,7 @@ Do not run live staging/production commands from CI or a repo checkout.
       `LLM_SPEND_CAP_USD`; confirm LLM call is blocked, `llm_usage` stops
       increasing, `loker_abuse_events_total` increments, and `/healthz` stays up;
       clear/restore config afterwards.
+- [ ] Cover letter smoke: generate from approved facts + target job/JD, edit a sentence to plant an invented metric and confirm `422`/flagged claim blocks approval, restore an older version, export PDF and verify selectable text matches content, reload persists, and JD/content/notes do not appear in Loki/Tempo logs.
 - [ ] Deletion smoke: create synthetic account with CV/facts/tailored doc/
       queue/outbox/suppression; export works; delete account returns 202 and
       leaves zero rows in `loker_app_staging` tables and zero R2 objects for

@@ -327,6 +327,8 @@ func TestAccountDeletionPurgesAllUserRows(t *testing.T) {
 
 	statements := []string{
 		`INSERT INTO app.cover_letter (user_id, job_key, content) VALUES ($1::uuid, 7, 'Letter')`,
+		`INSERT INTO app.cover_letter_version (cover_letter_id, user_id, version, content)
+		 SELECT id, $1::uuid, 1, content FROM app.cover_letter WHERE user_id = $1::uuid`,
 		`INSERT INTO app.daily_pick (user_id, job_key, pick_date) VALUES ($1::uuid, 7, '2026-12-19')`,
 		`INSERT INTO app.queue_job (user_id, kind, payload) VALUES ($1::uuid, 'cv_parse', '{"cv_document_id":"x"}'::jsonb)`,
 		`INSERT INTO app.llm_usage (user_id, provider, model, operation, cost_micros) VALUES ($1::uuid, 'test', 'test-model', 'chat', 10)`,
@@ -344,7 +346,7 @@ func TestAccountDeletionPurgesAllUserRows(t *testing.T) {
 	for _, table := range []string{
 		"users", "sessions", "user_profile", "job_preference", "cv_document",
 		"fact_bank_item", "fact_proposal", "tailored_resume", "cover_letter",
-		"saved_job", "application", "daily_pick", "queue_job", "llm_usage",
+		"cover_letter_version", "saved_job", "application", "daily_pick", "queue_job", "llm_usage",
 		"close_report",
 	} {
 		column := "user_id"

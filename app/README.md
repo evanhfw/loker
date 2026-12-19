@@ -18,6 +18,7 @@ bun test
 - `/profile` — CV vault (max 5 CVs in UI, remove with confirm), preferences form (`#preferences`, Daily Picks and opt-in application email reminders), data export download, and account entry points (sign out, delete account request). Full deletion cascade is tracked separately.
 - `/picks` — Daily Picks tab under Jobs: segmented `Daily Picks (n)` | `All Jobs`, unreviewed nav dot, Today's Picks cards with `Why this pick` reasons and `Tailor / Apply`, `Save`, `Not for me` reason chips, empty states, and a `Yesterday's Picks` accordion. Motion and actions respect reduced motion.
 - `/tracker` — Saved jobs and application tracker (stage updates, notes, next follow-up, timeline history, tailored resume/cover letter links), filters, keyboard controls, reduced-motion transitions.
+- `/cover-letters` — grounded cover letter workspace (issue #22): select a saved job or enter target job/JD, generate from approved facts, preview/edit, save, approve, regenerate with instructions, restore versions, inspect fact-check flags, and export selectable-text PDF. Shows empty states when no approved facts/target job exist and a private-by-default privacy notice.
 - `/artifacts/[kind]/[id]` — Read-only owner-only viewer for a linked tailored resume or cover letter.
 - `/settings` — redirects to Profile → Preferences (`/profile#preferences`), matching digest preference links.
 - `/` — unauthenticated landing; signed-in users are redirected to onboarding/profile. Magic-link tokens landing on the app base URL (`?token=`) are forwarded to `/login/verify`.
@@ -37,6 +38,7 @@ Browser code only calls same-origin SvelteKit endpoints under `/api/app/*`:
 - `/api/app/daily-picks/[id]/viewed` — mark one pick read
 - `/api/app/daily-picks/[id]/save` — save the pick's job and mark saved
 - `/api/app/daily-picks/[id]/dismiss` — dismiss with a reason chip (`not_relevant|wrong_role|wrong_location|wrong_level|other`), hiding the job from future batches
+- `/api/app/cover-letters*` — cover letter list/create/generate, get/edit/delete, regenerate, approve, restore, versions, and PDF export
 
 `src/lib/server/go.ts` forwards cookies to `GO_API_URL`, ensures the Go CSRF cookie/header for state-changing calls, and applies `Set-Cookie` responses back to the browser. Session SSR guard runs in `hooks.server.ts` via `GET /v1/auth/session`; `/onboarding` and `/profile` are protected by the `(app)` layout server guard. No request bodies, tokens, CV text, or emails are logged in browser logs or server telemetry.
 
@@ -49,6 +51,7 @@ Browser code only calls same-origin SvelteKit endpoints under `/api/app/*`:
 - `PUBLIC_APP_ORIGIN` — public app origin used as allowed OAuth/magic-link return URI.
 - `PUBLIC_WEB_ORIGIN` — optional public web origin for `Tailor / Apply` and `All Jobs` links (falls back to `/jobs/...`).
 - `BODY_SIZE_LIMIT` — adapter-node request body limit (default image value `4M`).
+- Cover letter generation/verification/PDF calls are proxied through the Go API to the Python AI service; the app holds no LLM credentials and never calls Python directly.
 - Observability env vars are in [`../docs/observability.md`](../docs/observability.md); secrets are host-provided ([`../.env.example`](../.env.example)).
 
 Public content pages (landing, jobs list/detail, SEO) stay in the Astro app at [`../web`](../web). This app owns onboarding, Bank Profil, Resume Studio, Daily Picks, tracker, settings.

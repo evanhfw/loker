@@ -29,6 +29,7 @@ type Client struct {
 	baseURL string
 	http    *http.Client
 	chat    *http.Client
+	docHTTP *http.Client
 }
 
 // New returns nil when baseURL is empty so callers can report "not configured".
@@ -38,15 +39,20 @@ func New(baseURL string) *Client {
 		return nil
 	}
 	base := strings.TrimRight(baseURL, "/")
+	transport := telemetry.NewHTTPTransport(http.DefaultTransport)
 	return &Client{
 		baseURL: base,
 		http: &http.Client{
 			Timeout:   pingTimeout,
-			Transport: telemetry.NewHTTPTransport(http.DefaultTransport),
+			Transport: transport,
 		},
 		chat: &http.Client{
 			Timeout:   chatTimeout,
-			Transport: telemetry.NewHTTPTransport(http.DefaultTransport),
+			Transport: transport,
+		},
+		docHTTP: &http.Client{
+			Timeout:   45 * time.Second,
+			Transport: transport,
 		},
 	}
 }

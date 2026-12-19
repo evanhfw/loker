@@ -34,6 +34,9 @@ func TestLimiterActionsAndWindowReset(t *testing.T) {
 	if !limiter.AllowParse("user-1", now) || !limiter.AllowChat("user-1", now) {
 		t.Fatal("parse/chat limits should allow first action")
 	}
+	if !limiter.AllowCoverLetter("user-1", now) {
+		t.Fatal("first cover letter action should be allowed")
+	}
 	chatLimiter := NewLimiter(Limits{Window: time.Minute, BankProfileChatLimit: 1})
 	if !chatLimiter.Allow("user-1", actionBankProfileChat, now) ||
 		chatLimiter.Allow("user-1", actionBankProfileChat, now) {
@@ -59,6 +62,7 @@ func TestLoadLimitsDefaultsAndOverrides(t *testing.T) {
 	t.Setenv("CV_UPLOAD_LIMIT", "")
 	t.Setenv("CV_PARSE_LIMIT", "")
 	t.Setenv("TAILOR_LIMIT", "")
+	t.Setenv("COVER_LETTER_LIMIT", "")
 	t.Setenv("CHAT_LIMIT", "")
 	t.Setenv("REPORT_LIMIT", "")
 	t.Setenv("CV_ACTIVE_QUOTA", "")
@@ -66,6 +70,7 @@ func TestLoadLimitsDefaultsAndOverrides(t *testing.T) {
 	defaults := LoadLimits()
 	if defaults.Window != time.Hour || defaults.CVUploadLimit != 10 ||
 		defaults.CVParseLimit != 10 || defaults.TailorLimit != 20 ||
+		defaults.CoverLetterLimit != 20 ||
 		defaults.ChatLimit != 60 || defaults.ReportLimit != 20 ||
 		defaults.CVActiveQuota != 20 || defaults.BankProfileChatLimit != 30 {
 		t.Fatalf("unexpected default limits: %+v", defaults)
@@ -74,6 +79,7 @@ func TestLoadLimitsDefaultsAndOverrides(t *testing.T) {
 	t.Setenv("CV_UPLOAD_LIMIT", "3")
 	t.Setenv("CV_PARSE_LIMIT", "7")
 	t.Setenv("TAILOR_LIMIT", "4")
+	t.Setenv("COVER_LETTER_LIMIT", "9")
 	t.Setenv("CHAT_LIMIT", "8")
 	t.Setenv("REPORT_LIMIT", "5")
 	t.Setenv("CV_ACTIVE_QUOTA", "6")
@@ -81,6 +87,7 @@ func TestLoadLimitsDefaultsAndOverrides(t *testing.T) {
 	overridden := LoadLimits()
 	if overridden.Window != 2*time.Minute || overridden.CVUploadLimit != 3 ||
 		overridden.CVParseLimit != 7 || overridden.TailorLimit != 4 ||
+		overridden.CoverLetterLimit != 9 ||
 		overridden.ChatLimit != 8 || overridden.ReportLimit != 5 ||
 		overridden.CVActiveQuota != 6 || overridden.BankProfileChatLimit != 7 {
 		t.Fatalf("unexpected overridden limits: %+v", overridden)

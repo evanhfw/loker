@@ -163,8 +163,10 @@ func main() {
 		aiClient = aiclient.New(base)
 	}
 	var aiProxy core.AIProxy
+	var coverLetterAI core.CoverLetterAI
 	if aiClient != nil {
 		aiProxy = aiClient
+		coverLetterAI = aiClient
 	}
 	handler := server.NewHandler(server.Deps{
 		Config:  cfg,
@@ -207,6 +209,7 @@ func main() {
 				Store:              coreStore,
 				Jobs:               jobResolver,
 				AI:                 aiProxy,
+				CoverLetterAI:      coverLetterAI,
 				Storage:            objectStorage,
 				ParserVersion:      parserVersion,
 				AppBaseURL:         appBaseURL,

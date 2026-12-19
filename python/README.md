@@ -8,11 +8,28 @@ uv run uvicorn loker_ai.main:app --host 127.0.0.1 --port 8080
 uv run python -m loker_ai.worker
 ```
 
-Endpoints: API exposes `GET /healthz`, `GET /api/v1/ai/ping`, Bank Profile chat routes (`POST /api/v1/ai/bank-profile/chat`, `POST /api/v1/ai/bank-profile/cancel`, `GET /api/v1/ai/bank-profile/history`), and `GET /metrics`; the worker exposes `/metrics` and `/healthz` on `WORKER_METRICS_PORT` (default `9100`) with heartbeat/queue metrics. Telemetry: OTLP/HTTP traces (`OTEL_EXPORTER_OTLP_ENDPOINT`), JSON logs correlated by `trace_id`, `AI_BASE_URL`/`GO_API_URL` propagation, and `LLM_SPEND_CAP_USD`. Queue schema and model-serving integration are tracked as GitHub issues; see [`../docs/observability.md`](../docs/observability.md). Secrets come from the host environment only; the worker/API database role uses `QUEUE_DATABASE_URL` against `loker_app` / `loker_app_staging` (see [`docs/database.md`](../docs/database.md)).
+Endpoints: API exposes `GET /healthz`, `GET /api/v1/ai/ping`, Bank Profile chat routes (`POST /api/v1/ai/bank-profile/chat`, `POST /api/v1/ai/bank-profile/cancel`, `GET /api/v1/ai/bank-profile/history`), cover letter routes under `/api/v1/ai/cover-letters/*`, and `GET /metrics`; the worker exposes `/metrics` and `/healthz` on `WORKER_METRICS_PORT` (default `9100`) with heartbeat/queue metrics. Telemetry: OTLP/HTTP traces (`OTEL_EXPORTER_OTLP_ENDPOINT`), JSON logs correlated by `trace_id`, `AI_BASE_URL`/`GO_API_URL` propagation, and `LLM_SPEND_CAP_USD`. Queue schema and model-serving integration are tracked as GitHub issues; see [`../docs/observability.md`](../docs/observability.md). Secrets come from the host environment only; the worker/API database role uses `QUEUE_DATABASE_URL` against `loker_app` / `loker_app_staging` (see [`docs/database.md`](../docs/database.md)).
 
 ## Bank Profile chat (#21)
 
-`loker_ai.bank_profile_service` + `bank_profile_graph` implement the Fact Interviewer/Editor LangGraph workflow used by the Bank Profile "Refine with AI" drawer. It loads approved facts/safe profile context through `loker_ai` grants, treats context as untrusted data, validates strict JSON proposals deterministically (evidence quotes, grounding, placeholders `[X]%` requiring explicit input, no duplicate/hallucinated facts), saves only pending `app.bank_profile_proposal` rows (deterministic IDs for idempotency), and supports LangGraph interrupt/resume, cancel and retry. Go API owns proposal approval/edit/discard and the only writes to `app.fact_bank_item`. LLM provider/model/base URL/key/timeout/cost/spend cap come from host env (`LLM_*`, `BANK_PROFILE_*`; see `../docs/bank-profile-chat.md` and `../docs/env-inventory.md`). Missing key/model fails closed with `503 ai_not_configured`; timeouts return `504 llm_timeout`; all tests use mocked/scripted LLM clients and never call live services.
+`loker_ai.bank_profile_service` + `bank_profile_graph` implement the Fact Interviewer/Editor LangGraph workflow used by the Bank Profile "Refine with AI" drawer. It loads approved facts/safe profile context through `loker_ai` grants, treats context as untrusted data, validates strict JSON proposals deterministically (evidence quotes, grounding, placeholders `[X]%` requiring explicit input, no duplicate/hallucinated facts), saves only pending `app.bank_profile_proposal` rows (deterministic IDs for idempotency), and supports LangGraph interrupt/resume, cancel and retry. Go API owns proposal approval/edit/discard and the only writes to `app.fact_bank_item`. LLM provider/model/base URL/key/timeout/cost/spend cap come from host env (`LLM_*`, `BANK_PROFILE_*`; see [`../docs/bank-profile-chat.md`](../docs/bank-profile-chat.md)). Raw chat messages, prompts, profile/CV fields, evidence quotes and model responses are never logged.
+
+## Cover letter generation (#22)
+
+`loker_ai.cover_letter` exposes a LangGraph workflow for
+`POST /api/v1/ai/cover-letters/generate` (approved facts + target job/JD +
+optional notes/tone/instructions), deterministic `POST /api/v1/ai/cover-letters/verify`,
+and selectable-text PDF rendering via `POST /api/v1/ai/cover-letters/pdf`
+(shared `loker_ai.document_render` template renderer). With `LLM_API_KEY` set it
+calls an OpenAI-compatible chat completions provider (`LLM_BASE_URL`,
+`LLM_MODEL`, optional token cost rates); without a key it uses a deterministic
+fact-only template. Every sentence/claim is verified against approved facts:
+unknown fact IDs, unsupported numbers/claims, and unclaimed sentences are
+flagged and rejected (`422`). JD/facts/notes/previous drafts are wrapped as
+untrusted prompt tags; kill switch, spend cap, and `COVER_LETTER_LIMIT` apply.
+Raw JD/content/notes/prompts are never logged. See
+[`../docs/cover-letter.md`](../docs/cover-letter.md) and fixture
+`tests/fixtures/cover_letter_eval.json`.
 
 ## CV parsing worker (#19)
 
