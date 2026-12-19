@@ -1,0 +1,407 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUN_VERSION: "1.4.2"
+  NODE_VERSION: "24"
+  GO_VERSION: "1.27"
+  PYTHON_VERSION: "3.12"
+  UV_VERSION: "0.12.16"
+
+jobs:
+  changes:
+    name: detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      web: ${{ steps.filter.outputs.web }}
+      app: ${{ steps.filter.outputs.app }}
+      go: ${{ steps.filter.outputs.go }}
+      python: ${{ steps.filter.outputs.python }}
+      elt: ${{ steps.filter.outputs.elt }}
+      codeql: ${{ steps.filter.outputs.codeql }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Detect changed paths
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_AFTER_SHA: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            base="$PR_BASE_SHA"
+            head="$PR_HEAD_SHA"
+            diff_range="$base...$head"
+          else
+            base="$PUSH_BEFORE_SHA"
+            head="$PUSH_AFTER_SHA"
+            if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] \
+              || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+              base="4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+            fi
+            diff_range="$base $head"
+          fi
+          files=$(git diff --name-only $diff_range)
+
+          has() {
+            if grep -Eq "$1" <<<"$files"; then
+              echo true
+            else
+              echo false
+            fi
+          }
+
+          ci_changed=$(has '^\.github/workflows/ci\.yml$')
+          if [ "$ci_changed" = "true" ]; then
+            web=true
+            app=true
+            go=true
+            python=true
+            elt=true
+            codeql=true
+          else
+            web=$(has '^web/')
+            app=$(has '^app/')
+            go=$(has '^go/')
+            python=$(has '^python/')
+            elt=$(has '^elt/')
+            codeql=$(has '^(web|app|go|python|elt)/')
+          fi
+
+          {
+            echo "web=$web"
+            echo "app=$app"
+            echo "go=$go"
+            echo "python=$python"
+            echo "elt=$elt"
+            echo "codeql=$codeql"
+          } >> "$GITHUB_OUTPUT"
+
+  web:
+    name: web (Astro check + build)
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.bun/install/cache
+            ~/.cache/.bun/install/cache
+          key: ${{ runner.os }}-bun-web-${{ hashFiles('web/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-web-
+      - name: Install dependencies
+        working-directory: web
+        run: bun install --frozen-lockfile
+      - name: Astro check
+        working-directory: web
+        run: bunx astro check
+      - name: Build
+        working-directory: web
+        run: bun run build
+
+  app:
+    name: app (SvelteKit check + build)
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.bun/install/cache
+            ~/.cache/.bun/install/cache
+          key: ${{ runner.os }}-bun-app-${{ hashFiles('app/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-app-
+      - name: Install dependencies
+        working-directory: app
+        run: bun install --frozen-lockfile
+      - name: SvelteKit check
+        working-directory: app
+        run: bun run check
+      - name: Build (adapter-node)
+        working-directory: app
+        run: bun run build
+
+  go:
+    name: go (gofmt, vet, test, build)
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: go
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+          cache-dependency-path: go/go.mod
+      - name: Check formatting (gofmt)
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "::error title=gofmt::Go files need gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test ./...
+      - name: Build
+        run: go build ./...
+
+  python:
+    name: python (Ruff + compile + pytest)
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: python/uv.lock
+      - name: Install dependencies
+        working-directory: python
+        run: uv sync --frozen --python ${{ env.PYTHON_VERSION }}
+      - name: Ruff
+        working-directory: python
+        run: uv run --frozen ruff check .
+      - name: Compile and import smoke test
+        working-directory: python
+        run: |
+          uv run --frozen python -m compileall -q src
+          uv run --frozen python -c "from loker_ai.main import app; import loker_ai.worker; assert app.title == 'Loker AI'"
+      - name: Pytest
+        working-directory: python
+        run: |
+          if [ -d tests ] || find . -path ./.venv -prune -o \( -name 'test_*.py' -o -name '*_test.py' \) -print -quit | grep -q .; then
+            uv run --frozen pytest -q
+          else
+            echo "No Python tests found; skipping pytest"
+          fi
+
+  elt:
+    name: elt (Ruff + compile + pytest)
+    needs: changes
+    if: needs.changes.outputs.elt == 'true'
+    runs-on: ubuntu-latest
+    env:
+      LOKER_MOCK: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: elt/uv.lock
+      - name: Install dependencies
+        working-directory: elt
+        run: uv sync --frozen --python ${{ env.PYTHON_VERSION }}
+      - name: Ruff
+        working-directory: elt
+        run: uv run --frozen ruff check .
+      - name: Compile and import smoke test
+        working-directory: elt
+        run: |
+          uv run --frozen python -m compileall -q loker_pipeline
+          uv run --frozen python -c "import loker_pipeline.cli, loker_pipeline.ingest, loker_pipeline.enrich"
+      - name: Pytest (offline/mock)
+        working-directory: elt
+        run: |
+          if [ -d tests ] || find . -path ./.venv -prune -o \( -name 'test_*.py' -o -name '*_test.py' \) -print -quit | grep -q .; then
+            uv run --frozen pytest -q
+          else
+            echo "No ELT tests found; skipping pytest"
+          fi
+
+  elt-dbt:
+    name: elt-dbt (dbt parse + build)
+    needs: changes
+    if: needs.changes.outputs.elt == 'true'
+    runs-on: ubuntu-latest
+    env:
+      LOKER_PG_HOST: 127.0.0.1
+      LOKER_PG_PORT: "5432"
+      LOKER_PG_USER: loker_etl
+      LOKER_PG_PASSWORD: ""
+      LOKER_PG_DB: loker
+    services:
+      postgres:
+        image: postgres:16@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea
+        env:
+          POSTGRES_USER: loker_etl
+          POSTGRES_DB: loker
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U loker_etl -d loker"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: elt/uv.lock
+      - name: Install dependencies
+        working-directory: elt
+        run: uv sync --frozen --python ${{ env.PYTHON_VERSION }}
+      - name: Initialize Postgres schema
+        working-directory: elt
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: loker_etl
+          PGDATABASE: loker
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends postgresql-client
+          fi
+          psql -v ON_ERROR_STOP=1 -c "CREATE ROLE loker_web NOLOGIN;"
+          for migration in sql/migrations/*.sql; do
+            psql -v ON_ERROR_STOP=1 -f "$migration"
+          done
+      - name: dbt parse
+        working-directory: elt
+        run: uv run --frozen dbt parse --project-dir dbt --profiles-dir dbt
+      - name: dbt build
+        working-directory: elt
+        run: uv run --frozen dbt build --project-dir dbt --profiles-dir dbt
+
+  secret-scan:
+    name: secret-scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: "8.30.1"
+          GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+        run: |
+          set -euo pipefail
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL -o "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" gitleaks
+          sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
+          rm -f "$archive" gitleaks
+      - name: Scan repository for secrets
+        run: gitleaks git --redact --verbose --no-banner --exit-code 1 .
+
+  codeql:
+    name: codeql (${{ matrix.language }})
+    needs: changes
+    if: needs.changes.outputs.codeql == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: javascript-typescript
+            build-mode: none
+            source-root: .
+          - language: go
+            build-mode: manual
+            source-root: go
+          - language: python
+            build-mode: none
+            source-root: .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.language == 'go'
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+          cache-dependency-path: go/go.mod
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          source-root: ${{ matrix.source-root }}
+      - name: Build Go
+        if: matrix.language == 'go'
+        working-directory: go
+        run: go build ./...
+      - name: Analyze
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: "/language:${{ matrix.language }}"
