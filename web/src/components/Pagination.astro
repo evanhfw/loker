@@ -1,0 +1,64 @@
+---
+import { buildJobsPath, paginationItems, type JobQuery } from '../lib/jobs';
+
+interface Props {
+  query: JobQuery;
+  page: number;
+  totalPages: number;
+}
+
+const { query, page, totalPages } = Astro.props;
+const items = paginationItems(page, totalPages);
+const prevPath = page > 1 ? buildJobsPath(query, { page: page - 1 }) : null;
+const nextPath = page < totalPages ? buildJobsPath(query, { page: page + 1 }) : null;
+---
+
+<nav aria-label="Pagination" data-pagination class="mt-8 flex flex-wrap items-center justify-center gap-2">
+  {prevPath ? (
+    <a
+      href={prevPath}
+      rel="prev"
+      class="rounded-[10px] border border-[#E2E8F0] bg-white px-3 py-2 text-sm font-medium text-[#475569] transition hover:border-[#C7D2FE] hover:text-[#3730A3]"
+    >
+      ← Previous
+    </a>
+  ) : (
+    <span class="rounded-[10px] border border-[#F1F5F9] px-3 py-2 text-sm text-[#64748B]">
+      ← Previous
+    </span>
+  )}
+
+  {items.map((item) =>
+    item === 'ellipsis' ? (
+      <span class="px-1 text-sm text-[#64748B]" aria-hidden="true">…</span>
+    ) : (
+      <a
+        href={buildJobsPath(query, { page: item })}
+        aria-label={`Page ${item}`}
+        aria-current={item === page ? 'page' : undefined}
+        class:list={[
+          'rounded-[10px] border px-3 py-2 text-sm font-semibold transition',
+          item === page
+            ? 'border-[#C7D2FE] bg-[#EEF2FF] text-[#3730A3]'
+            : 'border-[#E2E8F0] bg-white text-[#475569] hover:border-[#C7D2FE] hover:text-[#3730A3]',
+        ]}
+      >
+        {item}
+      </a>
+    ),
+  )}
+
+  {nextPath ? (
+    <a
+      href={nextPath}
+      rel="next"
+      class="rounded-[10px] border border-[#E2E8F0] bg-white px-3 py-2 text-sm font-medium text-[#475569] transition hover:border-[#C7D2FE] hover:text-[#3730A3]"
+    >
+      Next →
+    </a>
+  ) : (
+    <span class="rounded-[10px] border border-[#F1F5F9] px-3 py-2 text-sm text-[#64748B]">
+      Next →
+    </span>
+  )}
+</nav>
