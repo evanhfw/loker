@@ -404,3 +404,13 @@ sources:
     zombie_after_days: 21
     detail_strategy: algolia_listing_html
     notes: "Algolia job_postings (app 219WX3MPV4); 271 Indonesia; description HTML + expires_at; detail JSON-LD fallback"
+  hn_whoishiring:
+    adapter: hn_whoishiring
+    enabled: true
+    rate_rps: 1.0
+    jitter_ms: 400
+    tier: nightly
+    bonus: 0
+    zombie_after_days: 14
+    detail_strategy: listing_api_html
+    notes: "HN Who's Hiring monthly thread via public Algolia API; top-level comments parsed; remote/global roles; listing already includes description"

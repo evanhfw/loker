@@ -63,6 +63,35 @@ def notify_failure(conn, kind: str, message: str, dedupe_hours: int = 1) -> bool
     return send_telegram(conn, kind, f"[Loker pipeline] {kind}: {message}", dedupe_hours=dedupe_hours)
 
 
+def evaluate_yield_drops(current_rows: list[dict], previous_rows: list[dict], *,
+                         drop: float = 0.5, min_baseline: int = 5) -> list[dict]:
+    """Return source_yield_drop events when parsed yield drops sharply vs baseline."""
+    previous = {r["source"]: int(r.get("parsed") or 0) for r in previous_rows}
+    events: list[dict] = []
+    for row in current_rows:
+        src = row["source"]
+        if src not in previous:
+            continue
+        prev = previous[src]
+        cur = int(row.get("parsed") or 0)
+        if prev < min_baseline:
+            continue
+        drop_ratio = (prev - cur) / prev
+        if drop_ratio >= drop - 1e-9:
+            events.append({
+                "kind": "source_yield_drop",
+                "source": src,
+                "previous_parsed": prev,
+                "parsed": cur,
+                "drop_ratio": round(drop_ratio, 4),
+                "message": (
+                    f"{src} parsed yield dropped {drop_ratio * 100:.0f}% "
+                    f"({prev} -> {cur})"
+                ),
+            })
+    return sorted(events, key=lambda e: (-e["drop_ratio"], e["source"]))
+
+
 def check_alerts(conn, run_id: str | None = None) -> list[str]:
     fired: list[str] = []
     with conn.cursor() as cur:
@@ -126,6 +155,56 @@ def check_alerts(conn, run_id: str | None = None) -> list[str]:
             dedupe_hours=24,
         ):
             fired.append("top5_zero")
+
+    # Source yield: compare trailing 7-day windows around the reference run to smooth
+    # weekday/shard rotation and alert on sudden parsed-yield drops.
+    try:
+        if run:
+            ref = run.get("started_at")
+            kind = run.get("kind")
+            if ref and kind in ("discovery", "nightly"):
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT qs.source, COALESCE(sum(qs.parsed), 0) AS parsed,
+                               COALESCE(sum(qs.kept), 0) AS kept
+                        FROM ops.run_query_stat qs
+                        JOIN ops.run r ON r.run_id = qs.run_id
+                        WHERE r.kind = %s AND r.status = 'ok' AND qs.query_id <> 'sweep'
+                          AND r.started_at > %s - interval '7 days' AND r.started_at <= %s
+                        GROUP BY qs.source
+                        """,
+                        (kind, ref, ref),
+                    )
+                    current_yield = cur.fetchall()
+                    cur.execute(
+                        """
+                        SELECT qs.source, COALESCE(sum(qs.parsed), 0) AS parsed,
+                               COALESCE(sum(qs.kept), 0) AS kept
+                        FROM ops.run_query_stat qs
+                        JOIN ops.run r ON r.run_id = qs.run_id
+                        WHERE r.kind = %s AND r.status = 'ok' AND qs.query_id <> 'sweep'
+                          AND r.started_at > %s - interval '14 days'
+                          AND r.started_at <= %s - interval '7 days'
+                        GROUP BY qs.source
+                        """,
+                        (kind, ref, ref),
+                    )
+                    previous_yield = cur.fetchall()
+                events = evaluate_yield_drops(current_yield, previous_yield)
+                if events:
+                    msg = "; ".join(e["message"] for e in events[:6])
+                    if send_telegram(
+                        conn, "source_yield_drop",
+                        f"[Loker pipeline] source_yield_drop: {msg}",
+                        dedupe_hours=24,
+                    ):
+                        fired.append("source_yield_drop")
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
 
     # JD coverage: alert on low eligible coverage or a per-source drop vs the latest snapshot.
     try:

@@ -23,7 +23,11 @@ from zoneinfo import ZoneInfo
 from .config import load_cfg, sources_map
 from .fetcher import Fetcher, SourceBlocked, sanitize_error
 from .ingest import new_run_id
-from .normalize import job_content_hash
+from .normalize import (
+    job_content_hash,
+    normalize_employment_type,
+    normalize_work_arrangement,
+)
 
 WIB = ZoneInfo("Asia/Jakarta")
 
@@ -890,6 +894,7 @@ SOURCE_KINDS = {
     "bca": "bca",
     "karircom": "karircom",
     "techinasia": "jsonld",
+    "hn_whoishiring": "html",
     # Historical/removed boards may still have active silver rows until swept.
     "jobicy": "jsonld",
     "himalayas": "jsonld",
@@ -929,12 +934,23 @@ ALLOWED_UPDATE = {
 LEGACY_DETAIL_SOURCES = ("jobicy", "himalayas", "remoteok", "weworkremotely", "arbeitnow", "other")
 
 
+def _normalize_update_value(key: str, value):
+    if key == "work_arrangement":
+        return normalize_work_arrangement(value) or value
+    if key == "employment_type":
+        return normalize_employment_type(value) or value
+    if key == "salary_currency":
+        return str(value).strip().upper() or value
+    return value
+
+
 def _merge_updates(row: dict, fields: dict) -> dict:
     """Filter parsed fields and add a new content_hash when the description changes."""
     changes: dict = {}
     for key, value in (fields or {}).items():
         if key not in ALLOWED_UPDATE or value in (None, ""):
             continue
+        value = _normalize_update_value(key, value)
         if key == "description":
             value = str(value)
             if len(value.strip()) < 20:
@@ -977,6 +993,7 @@ def _apply_update(conn, cur, job_key: int, fields: dict, mark_verified: bool = T
         for key, value in (fields or {}).items():
             if key not in ALLOWED_UPDATE or value in (None, ""):
                 continue
+            value = _normalize_update_value(key, value)
             if key == "description" and len(str(value).strip()) < 20:
                 continue
             changes[key] = value

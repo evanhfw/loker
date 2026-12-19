@@ -93,15 +93,6 @@ def _dt_opt(value):
         return None
 
 
-def _int_opt(value):
-    if value in (None, ""):
-        return None
-    try:
-        return int(float(value))
-    except Exception:
-        return None
-
-
 def upsert_job(conn, rec: dict, evcfg: dict, bonus: int = 0, first_seen=None,
                last_seen=None, query_id: str | None = None):
     """Return (job_key, inserted, eligible). Select-then-update/insert supaya aman
@@ -144,11 +135,11 @@ def upsert_job(conn, rec: dict, evcfg: dict, bonus: int = 0, first_seen=None,
         "posted_at": rec.get("posted_at"),
         "expires_at": _dt_opt(rec.get("expires_at")),
         "apply_url": (s_(rec.get("apply_url")) or None),
-        "salary_min": _int_opt(rec.get("salary_min")),
-        "salary_max": _int_opt(rec.get("salary_max")),
-        "salary_currency": (s_(rec.get("salary_currency")) or None),
-        "work_arrangement": (s_(rec.get("work_arrangement")) or None),
-        "employment_type": (s_(rec.get("employment_type")) or None),
+        "salary_min": ev.get("salary_min"),
+        "salary_max": ev.get("salary_max"),
+        "salary_currency": ev.get("salary_currency"),
+        "work_arrangement": ev.get("work_arrangement"),
+        "employment_type": ev.get("employment_type"),
         "role_family": ev["role_family"],
         "location_focus": ev["location_focus"],
         "is_remote": ev["is_remote"],

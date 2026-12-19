@@ -2,7 +2,7 @@
 
 ## Scope
 
-Loker is a public job-seeking app for Indonesia, started from the existing Loker job-data pipeline (39 sources, 331 queries, ~4,975 jobs in `gold.job_cluster`). The product adds a public job board, CV vault and profile facts, AI resume/cover-letter tailoring, and tracking of applications.
+Loker is a public job-seeking app for Indonesia, started from the existing Loker job-data pipeline (40 sources, 358 queries, ~4,975 jobs in `gold.job_cluster`). The product adds a public job board, CV vault and profile facts, AI resume/cover-letter tailoring, and tracking of applications.
 
 ## Repositories and runtime
 
