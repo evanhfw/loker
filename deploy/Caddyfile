@@ -1,31 +1,60 @@
-{
-    admin off
-    auto_https off
+# Loker sites for the host Caddy on sumo-jkt (systemd caddy, DNS-01 via Cloudflare).
+# Access is tailnet-only: requests from outside 100.64.0.0/10 return 404.
+# DNS records: loker.evanhfw.my.id and loker-staging.evanhfw.my.id -> 100.105.109.12 (DNS only).
+# Both domains serve public Astro at /, SvelteKit app at app routes, and Go API at /api, /v1, /auth.
+
+loker.evanhfw.my.id {
+	tls {
+		dns cloudflare {env.CF_DNS_API_TOKEN}
+	}
+	@offsite not remote_ip 100.64.0.0/10
+	respond @offsite 404
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	@api path /api/* /v1/* /auth/*
+	handle @api {
+		reverse_proxy 127.0.0.1:18080
+	}
+
+	@app path /login* /logout* /onboarding* /studio* /bank* /picks* /tracker* /settings* /_app/*
+	handle @app {
+		reverse_proxy 127.0.0.1:18300
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:18421
+	}
 }
 
-127.0.0.1:8088 {
-    @web host {$PUBLIC_WEB_HOST}
-    handle @web {
-        reverse_proxy 127.0.0.1:18421
-    }
+loker-staging.evanhfw.my.id {
+	tls {
+		dns cloudflare {env.CF_DNS_API_TOKEN}
+	}
+	@offsite not remote_ip 100.64.0.0/10
+	respond @offsite 404
 
-    @app host {$PUBLIC_APP_HOST}
-    handle @app {
-        reverse_proxy 127.0.0.1:18300
-    }
+	header X-Robots-Tag "noindex, nofollow"
+	header Cache-Control "private, no-store"
+	header X-Content-Type-Options nosniff
+	header Referrer-Policy strict-origin-when-cross-origin
+	header -Server
 
-    @api host {$PUBLIC_API_HOST}
-    handle @api {
-        reverse_proxy 127.0.0.1:18080
-    }
+	@api path /api/* /v1/* /auth/*
+	handle @api {
+		reverse_proxy 127.0.0.1:28080
+	}
 
-    handle {
-        respond "Not Found" 404
-    }
+	@app path /login* /logout* /onboarding* /studio* /bank* /picks* /tracker* /settings* /_app/*
+	handle @app {
+		reverse_proxy 127.0.0.1:28300
+	}
 
-    header {
-        X-Content-Type-Options nosniff
-        Referrer-Policy strict-origin-when-cross-origin
-        -Server
-    }
+	handle {
+		reverse_proxy 127.0.0.1:28421
+	}
 }
