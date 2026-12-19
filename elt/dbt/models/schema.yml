@@ -29,6 +29,17 @@ models:
     columns:
       - name: source
         data_tests: [not_null, unique]
+      - name: stale_jobs
+        data_tests: [not_null]
+  - name: source_yield
+    description: Daily source yield trend (fetched/parsed/new/kept) from completed ingest runs.
+    columns:
+      - name: run_day
+        data_tests: [not_null]
+      - name: source
+        data_tests: [not_null]
+      - name: parsed
+        data_tests: [not_null]
   - name: public_job
     description: >
       Safe public job contract. Includes only active, fresh rows deduplicated

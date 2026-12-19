@@ -13,6 +13,7 @@ with base as (
 select
   case when grouping(source) = 1 then 'ALL' else source end as source,
   count(*) filter (where status = 'active') as active_jobs,
+  count(*) filter (where status = 'stale') as stale_jobs,
   count(*) filter (where status = 'zombie') as zombie_jobs,
   count(*) filter (where status = 'closed') as closed_jobs,
   count(*) as total_jobs,

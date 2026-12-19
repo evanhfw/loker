@@ -76,6 +76,10 @@ def test_kalibrr_listing_adapter_parses_fixture_and_skips_senior_experience():
     assert "WFH" in row["work_type"]
     assert "fresh-grad OK" in row["work_type"]
     assert row["salary_text"] == "8000000-10000000 IDR"
+    assert row["salary_min"] == 8000000 and row["salary_max"] == 10000000
+    assert row["salary_currency"] == "IDR"
+    assert row["work_arrangement"] == "remote"
+    assert row["employment_type"] == "full_time"
     assert row["url"] == (
         "https://www.kalibrr.com/c/example/jobs/7001/junior-data-analyst"
     )
@@ -157,8 +161,43 @@ def test_techinasia_listing_adapter_needs_env_and_keeps_key_out_of_records(monke
     assert rows[0]["external_id"] == "tia-1"
     assert rows[0]["title"] == "Data Analyst"
     assert rows[0]["salary_text"] == "Rp8.000.000 - Rp10.000.000"
+    assert rows[0]["salary_min"] == 8000000 and rows[0]["salary_max"] == 10000000
+    assert rows[0]["salary_currency"] == "IDR"
+    assert rows[0]["work_arrangement"] == "hybrid"
+    assert rows[0]["employment_type"] == "full_time"
     assert ctx.calls[0]["extra_headers"]["X-Algolia-API-Key"] == "dummy-header-value"
     assert "dummy-header-value" not in repr(rows)
+
+
+def test_hn_whoishiring_adapter_parses_fixture_comments_and_normalizes():
+    search_url = adapters.HN_SEARCH_URL
+    item_url = adapters.HN_ITEM_URL.format(story_id="42424242")
+    ctx = FakeCtx(
+        source="hn_whoishiring",
+        payloads={
+            search_url: _fixture_bytes("hn_whoishiring_search.json"),
+            item_url: _fixture_bytes("hn_whoishiring_item.json"),
+        },
+    )
+    rows = adapters.REGISTRY["hn_whoishiring"](ctx, {})
+    assert len(rows) == 2
+    first = rows[0]
+    assert first["source"] == "hn_whoishiring"
+    assert first["external_id"] == "42424301"
+    assert first["company"] == "Example Analytics"
+    assert first["title"] == "Data Analyst"
+    assert first["location"] == "Remote (global)"
+    assert first["work_arrangement"] == "remote"
+    assert first["salary_text"] == "$90k-$120k"
+    assert first["salary_min"] == 90000
+    assert first["salary_max"] == 120000
+    assert first["salary_currency"] == "USD"
+    assert first["url"] == "https://example.invalid/jobs/analyst"
+    assert "Fully remote" in first["description"]
+    second = rows[1]
+    assert second["location"] == "Jakarta, Indonesia"
+    assert second["url"] == "https://news.ycombinator.com/item?id=42424302"
+    assert second["salary_min"] is None
 
 
 def test_malformed_listing_json_marks_parse_failed_and_raises_adapter_error():

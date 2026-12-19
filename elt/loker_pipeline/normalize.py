@@ -11,10 +11,167 @@ MAJOR_CITIES = [
     "tangerang", "bekasi", "depok", "bogor", "banten", "padang", "palembang", "pekanbaru",
 ]
 SPECIAL_LOC = ("remote", "anywhere", "worldwide")
+WORK_ARRANGEMENTS = ("remote", "hybrid", "onsite")
+EMPLOYMENT_TYPES = (
+    "full_time", "part_time", "contract", "internship", "temporary", "freelance",
+)
+_SALARY_MULTIPLIERS = {
+    "juta": 1_000_000, "jt": 1_000_000, "million": 1_000_000,
+    "miliar": 1_000_000_000, "milyar": 1_000_000_000,
+    "ribu": 1_000, "rb": 1_000, "k": 1_000, "thousand": 1_000,
+}
+_NUM_RE = re.compile(r"\d[\d.,]*")
 
 
 def norm_text(s: str | None) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
+
+
+def normalize_work_arrangement(value) -> str | None:
+    """Canonical work arrangement (remote/hybrid/onsite), or None when unknown."""
+    text = norm_text(s_(value))
+    if not text:
+        return None
+    if "hybrid" in text or "hibrid" in text:
+        return "hybrid"
+    if any(x in text for x in (
+        "remote", "wfh", "work from home", "bekerja dari rumah", "kerja dari rumah",
+    )):
+        return "remote"
+    if any(x in text for x in ("onsite", "on site", "wfo", "work from office", "office")):
+        return "onsite"
+    return None
+
+
+def normalize_employment_type(value) -> str | None:
+    """Canonical employment type, or None when unknown."""
+    text = norm_text(s_(value))
+    if not text:
+        return None
+    if "intern" in text or "magang" in text:
+        return "internship"
+    if ("part" in text and "time" in text) or "paruh waktu" in text:
+        return "part_time"
+    if "contract" in text or "kontrak" in text or "fixed term" in text:
+        return "contract"
+    if "temporary" in text or text == "temp" or "sementara" in text:
+        return "temporary"
+    if "freelance" in text or "lepas" in text or "self employed" in text:
+        return "freelance"
+    if (("full" in text and "time" in text) or "fulltime" in text
+            or "permanent" in text or "permanen" in text
+            or "penuh waktu" in text or "tetap" in text):
+        return "full_time"
+    return None
+
+
+def normalize_work_type(value) -> dict[str, str | None]:
+    """Normalize a source work_type string into arrangement + employment type."""
+    return {
+        "work_arrangement": normalize_work_arrangement(value),
+        "employment_type": normalize_employment_type(value),
+    }
+
+
+def _int_or_none(value):
+    if value in (None, ""):
+        return None
+    try:
+        n = int(float(value))
+    except (TypeError, ValueError):
+        return None
+    return n if n >= 0 else None
+
+
+def _salary_number(token: str) -> float | None:
+    t = token.strip(".,")
+    if not t:
+        return None
+    if "," in t and "." in t:
+        if t.rfind(",") > t.rfind("."):
+            t = t.replace(".", "").replace(",", ".")
+        else:
+            t = t.replace(",", "")
+    elif "," in t:
+        if re.fullmatch(r"\d{1,3}(,\d{3})+", t):
+            t = t.replace(",", "")
+        else:
+            t = t.replace(",", ".")
+    elif "." in t and re.fullmatch(r"\d{1,3}(?:\.\d{3})+", t):
+        t = t.replace(".", "")
+    try:
+        value = float(t)
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
+def _salary_currency(text: str) -> str | None:
+    low = text.lower()
+    if re.search(r"(?:\bs\s*\$)|\bsgd\b", low):
+        return "SGD"
+    if re.search(r"(?:\brp\.?|\bidr\b|\brupiah\b)", low):
+        return "IDR"
+    if re.search(r"(?:\bus\s*\$|\busd\b|\bdollars?\b|\$)", low):
+        return "USD"
+    if re.search(r"(?:\brm\b|\bmyr\b)", low):
+        return "MYR"
+    if re.search(r"(?:€|\beur\b|\beuros?\b)", low):
+        return "EUR"
+    if re.search(r"(?:£|\bgbp\b|\bpounds?\b)", low):
+        return "GBP"
+    return None
+
+
+def parse_salary(text) -> dict:
+    """Parse common ID/EN salary strings into structured min/max/currency.
+
+    Returns source-provided units (no period conversion). Missing/unparseable
+    values stay None; ranges with min > max are ignored.
+    """
+    raw = s_(text)
+    empty = {"salary_min": None, "salary_max": None, "salary_currency": None}
+    if not raw:
+        return empty
+    currency = _salary_currency(raw)
+    global_mult = 1
+    mult_match = re.search(
+        r"\b(juta|jt|million|miliar|milyar|ribu|rb|thousand)\b", raw.lower()
+    )
+    if mult_match:
+        global_mult = _SALARY_MULTIPLIERS[mult_match.group(1)]
+    elif re.search(r"\d\s*k\b", raw.lower()):
+        global_mult = 1_000
+    values: list[int] = []
+    for m in _NUM_RE.finditer(raw):
+        token = m.group(0)
+        after = raw[m.end():m.end() + 20].lower()
+        suffix = re.match(r"\s*([a-z]+)", after)
+        mult = global_mult
+        if suffix and suffix.group(1) in _SALARY_MULTIPLIERS:
+            mult = _SALARY_MULTIPLIERS[suffix.group(1)]
+        num = _salary_number(token)
+        if num is None:
+            continue
+        amount = int(round(num * mult))
+        if amount <= 0:
+            continue
+        if currency is None and global_mult == 1 and amount < 100_000:
+            continue
+        values.append(amount)
+    if not values:
+        return empty
+    sal_min = values[0]
+    sal_max = values[1] if len(values) > 1 else None
+    if sal_max is not None and sal_min > sal_max:
+        return empty
+    if currency is None and global_mult > 1:
+        currency = "IDR"
+    return {
+        "salary_min": sal_min,
+        "salary_max": sal_max,
+        "salary_currency": currency,
+    }
 
 
 def s_(v) -> str:
@@ -174,6 +331,22 @@ def evaluate(rec: dict, evcfg: dict) -> dict:
     wt = work_type.lower()
 
     is_remote = ("remote" in wt) or ("remote" in loc)
+    work_arrangement = normalize_work_arrangement(rec.get("work_arrangement")) \
+        or normalize_work_arrangement(work_type)
+    if work_arrangement is None and is_remote:
+        work_arrangement = "remote"
+    employment_type = normalize_employment_type(rec.get("employment_type")) \
+        or normalize_employment_type(work_type)
+    parsed_salary = parse_salary(salary_text)
+    salary_min = _int_or_none(rec.get("salary_min"))
+    salary_max = _int_or_none(rec.get("salary_max"))
+    salary_currency = s_(rec.get("salary_currency")).upper() or None
+    if salary_min is None:
+        salary_min = parsed_salary["salary_min"]
+    if salary_max is None:
+        salary_max = parsed_salary["salary_max"]
+    if salary_currency is None:
+        salary_currency = parsed_salary["salary_currency"]
     loc_ok = is_remote or loc_in_focus(loc, evcfg)
     boost_hit = [b for b in evcfg["boost"] if b in t]
     fresh_flag = ("fresh-grad" in extra.lower()) or any(b in ("fresh grad", "fresh graduate", "graduate", "trainee", "intern", "magang") for b in boost_hit)
@@ -239,4 +412,9 @@ def evaluate(rec: dict, evcfg: dict) -> dict:
         "content_hash": ch,
         "salary_text": salary_text,
         "extra": extra,
+        "work_arrangement": work_arrangement,
+        "employment_type": employment_type,
+        "salary_min": salary_min,
+        "salary_max": salary_max,
+        "salary_currency": salary_currency,
     }

@@ -8,7 +8,18 @@ import pathlib
 import subprocess
 import sys
 
-from . import alerts, backfill as backfill_mod, coverage, db, emit as emit_mod, embeddings, extract, ingest, verdicts
+from . import (
+    alerts,
+    backfill as backfill_mod,
+    coverage,
+    db,
+    emit as emit_mod,
+    embeddings,
+    extract,
+    housekeeping,
+    ingest,
+    verdicts,
+)
 from .config import ROOT, load_env, sync_config
 
 
@@ -200,6 +211,20 @@ def cmd_alert_test(args):
         conn.close()
 
 
+def cmd_housekeeping(args):
+    conn = _connect()
+    try:
+        res = housekeeping.run(
+            conn,
+            apply=args.apply,
+            run_id=args.run_id,
+            retention_days=args.retention_days,
+        )
+        print(json.dumps(res, ensure_ascii=False, default=str))
+    finally:
+        conn.close()
+
+
 def cmd_coverage(args):
     conn = _connect()
     try:
@@ -366,6 +391,11 @@ def build_parser():
     sub.add_parser("check-alerts")
     sub.add_parser("alert-test")
 
+    hk = sub.add_parser("housekeeping", help="audit/apply reversible cleanup (backup dulu)")
+    hk.add_argument("--apply", action="store_true", help="jalankan backup + cleanup (default audit)")
+    hk.add_argument("--retention-days", type=int, default=housekeeping.DEFAULT_RETENTION_DAYS)
+    hk.add_argument("--run-id")
+
     em = sub.add_parser("embed", help="batch embed public jobs + profiles via OVMS and sync to sumo vectors")
     em.add_argument("--scope", choices=("all", "jobs", "profiles"), default="all")
     em.add_argument("--batch-size", type=int, default=embeddings.DEFAULT_BATCH_SIZE)
@@ -406,6 +436,7 @@ HANDLERS = {
     "manual-jd": cmd_manual_jd,
     "check-alerts": cmd_check_alerts,
     "alert-test": cmd_alert_test,
+    "housekeeping": cmd_housekeeping,
     "embed": cmd_embed,
     "embed-benchmark": cmd_embed_benchmark,
     "status": cmd_status,

@@ -99,6 +99,22 @@ All files are committed under [`observability/`](../observability/):
 - **Grafana dashboard `Loker`**: `observability/grafana/dashboards/loker.json`
   with API latency/errors, queue health, AI calls/tokens/latency, web requests,
   DB connections, worker heartbeat age, and an `env` variable.
+- **Grafana ELT data-quality dashboard**: `observability/grafana/dashboards/loker-pipeline.json`
+  (uid `loker-pipeline`, Postgres datasource `loker`, refresh 5m, default range 30d)
+  with description coverage baseline (`gold.jd_coverage`) and trend
+  (`ops.jd_coverage_snapshot`), status mix (`gold.job_freshness` including
+  `stale_jobs`), duplicate clusters (`gold.job_cluster` size > 1), and source yield
+  trend/summary (`gold.source_yield`, `gold.source_quality`). Copy it to the host
+  dashboard path alongside `loker.json`; provision the `loker` Postgres datasource
+  as the read-only `loker_web` role (no app DB access, no raw JD).
+- **ELT data-quality alerts** (exception-only Telegram via `loker-pipeline check-alerts`
+  and `ops.alert_log`): `jd_coverage_low` (<95% eligible, override
+  `LOKER_JD_COVERAGE_TARGET`), `jd_coverage_drop` (≥5pp drop vs latest snapshot,
+  denominator ≥5), and `source_yield_drop` (per-source parsed yield drops ≥50%
+  vs trailing 7-day baseline, baseline ≥5 parsed; trailing windows smooth weekday
+  rotation). Coverage and yield alerts are deduped via `ops.alert_log`.
+  Baseline snapshot (19 Dec 2026): eligible coverage 291/493, active description
+  coverage 1.172/3.266; dashboard tables show current baseline after each refresh.
 - **Grafana provisioning**: `observability/grafana/provisioning/dashboards/loker.yaml`
   (file provider path `/var/lib/grafana/dashboards/loker`).
 - **Prometheus alerts**: `observability/prometheus/rules/loker-alerts.yml` —

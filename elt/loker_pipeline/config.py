@@ -148,15 +148,19 @@ def build_config_rows(cfg: dict | None = None) -> dict[str, list[dict]]:
                 tier="nightly", shard=shards[i % len(shards)], params={"pages": 1},
             )
     li = nightly.get("linkedin") or {}
-    for kw in li.get("keywords") or []:
+    li_rotate = bool(li.get("rotate"))
+    for i, kw in enumerate(li.get("keywords") or []):
         add_q(
             f"night.linkedin.{slugify(kw)}", "linkedin", keyword=kw, tier="nightly",
+            shard=shards[i % len(shards)] if li_rotate else None,
             params={"pages": int(li.get("pages", 2))},
         )
     js = nightly.get("jobstreet") or {}
-    for path in js.get("paths") or []:
+    js_rotate = bool(js.get("rotate"))
+    for i, path in enumerate(js.get("paths") or []):
         add_q(
             f"night.jobstreet.{slugify(path)}", "jobstreet", keyword=path, tier="nightly",
+            shard=shards[i % len(shards)] if js_rotate else None,
             params={"path": path, "pages": int(js.get("pages", 1))},
         )
     for source, kws in (nightly.get("sources") or {}).items():

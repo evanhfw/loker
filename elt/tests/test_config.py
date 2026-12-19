@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def test_sources_yaml_documents_detail_strategy_and_notes():
     cfg = load_cfg(force=True)
     srcs = sources_map(cfg)
-    assert len(srcs) == 39
+    assert len(srcs) == 40
     for name, spec in srcs.items():
         assert spec.get("notes"), f"{name} missing notes"
         assert spec.get("detail_strategy"), f"{name} missing detail_strategy"
@@ -32,14 +32,14 @@ def test_sources_yaml_documents_detail_strategy_and_notes():
 
 def test_sources_yaml_is_strict_yaml():
     raw = yaml.safe_load((ROOT / "config" / "sources.yaml").read_text())
-    assert "sources" in raw and len(raw["sources"]) == 39
+    assert "sources" in raw and len(raw["sources"]) == 40
 
 
 def test_build_config_rows_expands_sources_taxonomy_and_queries():
     cfg = load_cfg(force=True)
     rows = build_config_rows(cfg)
     sources = {r["source"]: r for r in rows["sources"]}
-    assert len(sources) == 39
+    assert len(sources) == 40
     assert sources["glints"]["ttl_days"] == 7
     assert sources["pwc"]["ttl_days"] == 14
     assert sources["pwc"]["zombie_after_days"] == 30
@@ -64,8 +64,14 @@ def test_build_config_rows_expands_sources_taxonomy_and_queries():
     assert any(q["shard"] in weekdays for q in nightly)
     assert all(q["shard"] == "sun" for q in weekly)
     assert {q["source"] for q in weekly} == {"remotive"}
-    assert any(q["source"] == "linkedin" and q["shard"] is None for q in nightly)
+    assert any(q["source"] == "hn_whoishiring" and q["shard"] is None for q in nightly)
     assert any(q["source"] == "bca" and q["shard"] is None for q in nightly)
+    linkedin = [q for q in nightly if q["source"] == "linkedin"]
+    jobstreet = [q for q in nightly if q["source"] == "jobstreet"]
+    assert len(linkedin) > 5 and len(jobstreet) > 4
+    assert {q["shard"] for q in linkedin} == weekdays
+    assert {q["shard"] for q in jobstreet} == weekdays
+    assert all(q["shard"] in weekdays for q in linkedin + jobstreet)
 
 
 def test_load_env_reads_sanitized_file_and_ignores_comments(monkeypatch, tmp_path):
