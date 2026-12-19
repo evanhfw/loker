@@ -8,7 +8,7 @@ import pathlib
 import subprocess
 import sys
 
-from . import alerts, backfill as backfill_mod, config, db, emit as emit_mod, ingest, verdicts
+from . import alerts, backfill as backfill_mod, db, emit as emit_mod, ingest, verdicts
 from .config import ROOT, load_env, sync_config
 
 

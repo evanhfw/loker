@@ -89,10 +89,6 @@ def _parse_linkedin(h: str) -> dict:
         r'<div class="show-more-less-html__markup[^"]*"[^>]*>(.*?)</div>', h, re.S
     )
     desc = _clean(m.group(1)) if m else ""
-    crit = _clean(" ".join(re.findall(
-        r'description__job-criteria-text[^>]*>(.*?)</span>', h, re.S
-    )))
-    parts = [p.strip() for p in re.split(r"\s{2,}|\n", crit) if p.strip()]
     # Kategori LinkedIn biasanya: seniority, employment type, job function, industries
     return {"description": desc[:15000] or None}
 
@@ -373,7 +369,6 @@ def _workday_detail_url(row: dict, workday_sites: dict):
 
 
 def _build_fetch(kind: str, row: dict, cfg: dict, workday_sites: dict):
-    src = row["source"]
     ext = str(row["external_id"] or "")
     url = row["canonical_url"] or ""
     headers = {"Accept": "application/json, text/plain, */*"}

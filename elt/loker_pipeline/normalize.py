@@ -119,12 +119,12 @@ def external_id_from_url(url: str) -> str:
 
 
 def loc_in_focus(loc: str, evcfg: dict) -> bool:
-    l = re.sub(r"\s+", " ", (loc or "").lower())
-    if any(d in l for d in evcfg["districts"]):
+    loc_norm = re.sub(r"\s+", " ", (loc or "").lower())
+    if any(d in loc_norm for d in evcfg["districts"]):
         return True
-    if any(c in l for c in evcfg["cities"] if c != "indonesia"):
+    if any(c in loc_norm for c in evcfg["cities"] if c != "indonesia"):
         return True
-    rest = l.replace("indonesia", "").strip(" ,-–();")
+    rest = loc_norm.replace("indonesia", "").strip(" ,-–();")
     return rest in ("", "remote", "anywhere", "worldwide")
 
 
