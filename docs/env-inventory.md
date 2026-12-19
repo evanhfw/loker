@@ -33,9 +33,17 @@ Rotation owner for all rows below is **Evan (`@evanhfw`)** (repo owner/host admi
 | --- | --- | --- | --- | --- | --- |
 | `GOOGLE_CLIENT_ID` | Go API (auth, #14) | Google OAuth client ID | `STAGING_ENV` / `PROD_ENV` | Treat as confidential | Google Cloud console; separate staging/prod clients preferred |
 | `GOOGLE_CLIENT_SECRET` | Go API (auth, #14) | Google OAuth client secret | `STAGING_ENV` / `PROD_ENV` | **Yes** | Rotate in Google Cloud console; update env; restart `api` |
-| `MAGIC_LINK_SECRET` | Go API (auth, #14) | Signs magic-link tokens | `STAGING_ENV` / `PROD_ENV` | **Yes** | Rotate to host env; restart `api`; invalidates outstanding links |
-| `SESSION_SECRET` | Go API | Signs/encrypts sessions | `STAGING_ENV` / `PROD_ENV` | **Yes** | Rotate to host env; restart `api`/`app`; logs out sessions |
-| `AUTH_BASE_URL` | Go API + `app` | Public auth/redirect base URL | `STAGING_ENV` / `PROD_ENV` | No | Set per staging/prod route from #3 |
+| `GOOGLE_REDIRECT_URI` | Go API (auth, #14) | OAuth callback URL registered with Google | `STAGING_ENV` / `PROD_ENV` | No | Defaults to `PUBLIC_API_ORIGIN/v1/auth/google/callback`; must match Google console |
+| `GOOGLE_AUTH_URL`, `GOOGLE_TOKEN_URL`, `GOOGLE_JWKS_URL`, `GOOGLE_ISSUER` | Go API (auth, #14) | Optional OIDC endpoint/issuer overrides | `STAGING_ENV` / `PROD_ENV` if overriding | No | Defaults to Google production endpoints; tests use local fakes |
+| `MAGIC_LINK_SECRET` | Go API (auth, #14) | HMAC key hashing magic-link tokens | `STAGING_ENV` / `PROD_ENV` | **Yes** | Generate random 32-byte value; rotate in host env; restart `api`; invalidates outstanding links |
+| `SESSION_SECRET` | Go API | HMAC key hashing sessions, signing CSRF/state cookies | `STAGING_ENV` / `PROD_ENV` | **Yes** | Generate random 32-byte value; rotate in host env; restart `api`/`app`; logs out sessions |
+| `AUTH_BASE_URL` | Go API + `app` | Public app/auth base URL and default return URI | `STAGING_ENV` / `PROD_ENV` | No | Set per staging/prod route from #3 |
+| `AUTH_ALLOWED_REDIRECT_URIS` | Go API (auth, #14) | Comma-separated allowed post-auth frontend return URLs | `STAGING_ENV` / `PROD_ENV` | No | `AUTH_BASE_URL` is always included; unlisted redirects fail closed with 400 |
+| `AUTH_ALLOWED_ORIGINS` | Go API (auth, #14) | Extra comma-separated CORS/CSRF browser origins | `STAGING_ENV` / `PROD_ENV` if needed | No | `PUBLIC_APP_ORIGIN`, `PUBLIC_WEB_ORIGIN`, `AUTH_BASE_URL` added automatically |
+| `AUTH_TRUST_PROXY` | Go API (auth, #14) | Trust first `X-Forwarded-For` for per-IP rate limits | `STAGING_ENV` / `PROD_ENV` | No | `true` only behind trusted Caddy/Cloudflare; default `false` uses socket peer |
+| `SESSION_COOKIE_DOMAIN` | Go API + `app` | Parent cookie domain shared with app SSR | `STAGING_ENV` / `PROD_ENV` | No | e.g. `.loker.example.com`; set per environment |
+| `SESSION_COOKIE_SECURE` | Go API (auth, #14) | Override Secure cookie flag | `STAGING_ENV` / `PROD_ENV` if overriding | No | Defaults `true` in staging/production, `false` in development; leave unset normally |
+| `EMAIL_PROVIDER` | Go API email sender (#24) | Email provider selector | `STAGING_ENV` / `PROD_ENV` | No | Until #24: unset/`test`/`noop` uses no-send test mode; other values fail closed to test mode |
 | `EMAIL_FROM` | Go API/worker email sender (#24) | Sender address | `STAGING_ENV` / `PROD_ENV` | No | Provider/domain setup per #24 |
 | `EMAIL_PROVIDER_API_KEY` | Go API/worker email sender (#24) | Transactional email API key | `STAGING_ENV` / `PROD_ENV` | **Yes** | Provider TBD in #24; rotate at provider; update env; restart sender; never send real staging mail without #24 staging guard |
 
