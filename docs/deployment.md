@@ -46,7 +46,7 @@ ingress:
   - service: http_status:404
 ```
 
-Caddy needs only `PUBLIC_WEB_HOST`, `PUBLIC_APP_HOST`, and `PUBLIC_API_HOST` in its process environment (set those three in the Caddy systemd unit; do not give Caddy the app `.env` with secrets). Copy `deploy/Caddyfile` to the host and run Caddy as a systemd service binding `127.0.0.1:8088`.
+Caddy needs only `PUBLIC_WEB_HOST`, `PUBLIC_APP_HOST`, `PUBLIC_API_HOST`, and its own scoped `CF_DNS_API_TOKEN` in its process/systemd environment (do not give Caddy the app `.env` with other secrets). Copy `deploy/Caddyfile` to the host and run Caddy as a systemd service binding `127.0.0.1:8088`.
 
 **Session cookie domain:** the Go API owns sessions and issues the cookie with `Domain=${SESSION_COOKIE_DOMAIN}` (e.g. `.loker.example.com`), `Path=/`, `HttpOnly`, `Secure`, `SameSite=Lax`. Sharing the parent domain lets `app.loker.<domain>` read the session for SSR/guards and lets browser calls to `api.loker.<domain>` carry it. `AUTH_BASE_URL` is the app origin (`https://app.loker.<domain>`); CORS allowlist is the web/app origins only. SvelteKit `ORIGIN` is set to `PUBLIC_APP_ORIGIN` so adapter-node generates public URLs behind Caddy/Cloudflare.
 

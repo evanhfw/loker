@@ -4,7 +4,7 @@ Quick first-response procedures for Loker on **sumo-jkt** (apps, `pg-shared`, mo
 
 ## First steps and constraints
 
-- Note UTC time, environment (`loker-staging` / `loker-prod`), deployed SHA (from `/opt/loker*` compose images), and visible symptoms. Never paste secrets, DSNs, tokens, CVs, or user PII into issues, chat, screenshots, or logs.
+- Note UTC time, environment (`loker-staging` / `loker-prod`), deployed SHA (from `/opt/loker*` compose images), and visible symptoms. Never paste secrets, DSNs, tokens, CVs, or user PII into issues, chat, screenshots, or logs. Full rotation/history/GitHub steps: [`secrets.md`](secrets.md).
 - **sumo-jkt has 7.5 GiB RAM shared** by monitoring, Scoreboard, and all Loker services; memory pressure can take down multiple services. **`pg-shared` is one shared Postgres host** for Loker app/staging/ELT and Scoreboard, so DB incidents affect all of them. z6 is only ELT + OVMS. Postgres backs the app queue (no Redis/RabbitMQ).
 - Escalate to **Evan (`@evanhfw`)** before restoring over live data, dropping databases, force-pushing history, or changing provider/Cloudflare/Google settings. Never run destructive Docker commands (`down -v`, volume removal) or `TRUNCATE`/mass deletes.
 - Fast status from the host:
@@ -123,7 +123,7 @@ To block spend beyond a stop:
 
 ## Leaked credential checklist
 
-Assume any credential pasted into chat/issues/logs or committed publicly is compromised. Never repeat the value; work by variable name and host path from [`../env-inventory.md`](../env-inventory.md).
+Assume any credential pasted into chat/issues/logs or committed publicly is compromised. Never repeat the value; work by variable name and host path from [`../env-inventory.md`](../env-inventory.md) and follow [`secrets.md`](secrets.md) for WAHA/RTSP/frigate-ha, TIA Algolia, GitHub, R2, OAuth, email, and history-cleanup specifics.
 
 1. **Contain and identify:** note variable name, owning service, host path, and how it leaked (no value). If abuse is active, stop the affected service(s) with Compose on sumo-jkt or the ELT timer/unit on z6.
 2. **Revoke/rotate at the source immediately:**
@@ -143,5 +143,5 @@ Assume any credential pasted into chat/issues/logs or committed publicly is comp
 3. **Update host env files:** only the relevant mode `600` file (`/opt/loker*/.env`, owner migration env, `Z6_ELT_ENV`, Grafana env). Preserve permissions and never commit.
 4. **Restart and verify:** restart owning Compose services (`docker compose -p loker-prod up -d <service>`/`restart`) or reload the z6 timer; verify health via [`deploy.md`](deploy.md), ELT next run, and that the old credential is rejected.
 5. **Check for exposure:** run `gitleaks git --redact --verbose .` if available; inspect logs/traces for accidental use with the old value (do not copy secrets into issues); if a DB credential was exposed, consider terminating unknown sessions after rotation.
-6. **History cleanup:** if a real credential was ever committed to a public repo, follow [#5](https://github.com/evanhfw/loker/issues/5) (coordinate history scrub/force-push and keep `loker-pipeline` private until audited). Rotating first is mandatory regardless of history cleanup.
-7. **Record:** open/append to an incident issue with timeline, affected variable names, rotation confirmation, and follow-ups — zero secret values. Review whether dashboards/alerts (#4) need tuning.
+6. **History cleanup:** if a real credential was ever committed to a public or private repo, follow [#5](https://github.com/evanhfw/loker/issues/5) and [`secrets.md`](secrets.md) (backup, coordinate `git filter-repo`, force-push, verify old commits gone; keep `loker-pipeline` private until audited and keep `homelab-docker` scrubbed after commit `57f5964`). Rotating first is mandatory regardless of history cleanup.
+7. **Record:** open/append to an incident issue with timeline, affected variable names, rotation confirmation, and follow-ups — zero secret values. Review whether dashboards/alerts (#4) need tuning; verify host env files with `python3 scripts/check_host_env.py --host sumo-jkt`/`--host z6` and confirm public repo/GitHub security checks with `scripts/github_security.sh --check evanhfw/loker`.

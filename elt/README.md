@@ -45,9 +45,12 @@ lihat [`docs/public-job-contract.md`](../docs/public-job-contract.md) dan
 [`docs/database.md`](../docs/database.md)).
 Env/DSN: `~/.config/loker-pipeline/env` (host-local, mode 600, tidak di-commit; berisi `LOKER_PG_*`,
 `LOKER_WEB_PASSWORD`, `LOKER_VECTORS_DSN`, `OVMS_MODEL`, `OVMS_MODEL_VERSION`,
-`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SSL_CERT_FILE`). Tidak ada
+`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TIA_ALGOLIA_APP_ID`, `TIA_ALGOLIA_API_KEY`,
+`SSL_CERT_FILE`). Unit systemd user memuat file ini lewat
+`EnvironmentFile=%h/.config/loker-pipeline/env` (mode 600). Tidak ada
 `.env`, `dbt/.user.yml`, `dbt/target`, atau `dbt/logs` yang disimpan di repo; handling secret
-`pg-shared` tidak berubah.
+`pg-shared` tidak berubah. `TIA_ALGOLIA_API_KEY` hanya host-side/server-side; jangan taruh di
+`web/`/`app/` atau commit, dan key search-only browser (jika ada) harus terpisah tanpa hak admin.
 
 Schema:
 - `config`: `source` (termasuk `detail_strategy` + `detail_blocked_reason`), `query`, `taxonomy`,

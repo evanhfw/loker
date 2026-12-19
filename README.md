@@ -57,7 +57,7 @@ cd elt && uv sync && cat README.md
 
 ## Checks and CI
 
-CI runs in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on pull requests and pushes to `main`, with path-aware jobs for `web/`, `app/`, `go/`, `python/`, and `elt/`. It pins Bun 1.4.2, Node 24, Go 1.27, Python 3.12, and uv 0.12.16, caches Bun/uv/Go dependencies, scans for secrets with gitleaks on every run, and runs CodeQL for JS/TS, Go, and Python. Dependabot covers Bun (`web/`, `app/`), uv (`python/`, `elt/`), Go (`go/`), and GitHub Actions.
+CI runs in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on pull requests and pushes to `main`, with path-aware jobs for `web/`, `app/`, `go/`, `python/`, and `elt/`. It pins Bun 1.4.2, Node 24, Go 1.27, Python 3.12, and uv 0.12.16, caches Bun/uv/Go dependencies, scans full history for secrets with gitleaks (`.gitleaks.toml`) on every run, verifies a synthetic fake-secret commit is blocked, and runs CodeQL for JS/TS, Go, and Python. Dependabot covers Bun (`web/`, `app/`), uv (`python/`, `elt/`), Go (`go/`), and GitHub Actions.
 
 Local equivalents:
 
@@ -84,15 +84,18 @@ Local equivalents:
 (cd elt && uv run dbt parse --project-dir dbt --profiles-dir dbt)
 (cd elt && uv run dbt build --project-dir dbt --profiles-dir dbt)
 
-# secret scan
-gitleaks git --redact --verbose .
+# secret scan (pre-commit hook: scripts/pre-commit via .githooks or pre-commit)
+./scripts/install-hooks.sh
+python3 scripts/secret_scan.py --tracked
+python3 -m unittest discover -s scripts/tests -v
+gitleaks git --redact --verbose --no-banner --exit-code 1 --config .gitleaks.toml .
 ```
 
 Required status checks on `main` (configure in GitHub branch protection/rulesets): `web (Astro check + build)`, `app (SvelteKit check + build)`, `go (gofmt, vet, test, build)`, `python (Ruff + compile + pytest)`, `elt (Ruff + compile + pytest)`, `elt-dbt (dbt parse + build)`, `secret-scan (gitleaks)`, `codeql (javascript-typescript)`, `codeql (go)`, and `codeql (python)`.
 
 ## Secrets
 
-**Never commit credentials.** Real values live only in host-local `.env` files (`chmod 600`) and GitHub Actions secrets. [`.env.example`](.env.example) lists variable names with placeholders only. The ELT Tech in Asia Algolia client key is read from environment variables (`TIA_ALGOLIA_APP_ID`, `TIA_ALGOLIA_API_KEY`) rather than hardcoded.
+**Never commit credentials.** Real values live only in host-local `.env` files (`chmod 600`) and GitHub Actions secrets. [`.env.example`](.env.example) lists variable names with placeholders only, and [`docs/env-inventory.md`](docs/env-inventory.md) inventories names per host/repo without values. Rotation, emergency revocation, history cleanup, and GitHub secret scanning/push protection/Dependabot steps are in [`docs/runbooks/secrets.md`](docs/runbooks/secrets.md). The ELT Tech in Asia Algolia client key (`TIA_ALGOLIA_APP_ID`, `TIA_ALGOLIA_API_KEY`) is supplied host-side only and read from environment variables rather than hardcoded; keep it distinct from any browser-facing search-only key.
 
 ## License
 
