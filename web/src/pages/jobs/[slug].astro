@@ -1,0 +1,418 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import JobCard from '../../components/JobCard.astro';
+import ReportClosed from '../../components/ReportClosed.svelte';
+import { fetchPublicJob, fetchPublicJobs, getSiteOrigin } from '../../lib/api';
+import {
+  EMPLOYMENT_LABELS,
+  LEVEL_LABELS,
+  WORK_LABELS,
+  companyInitials,
+  companyPalette,
+  formatDate,
+  isSafeSlug,
+  roleFamilyLabel,
+  similarJobs,
+  sourceLabel,
+  type PublicJob,
+} from '../../lib/jobs';
+import {
+  breadcrumbJsonLd,
+  jobCanonicalUrl,
+  jobPostingJsonLd,
+  metaDescriptionForJob,
+} from '../../lib/seo';
+
+export const prerender = false;
+
+const origin = getSiteOrigin(Astro.url);
+const slug = Astro.params.slug ?? '';
+let job: PublicJob | null = null;
+let loadError = false;
+
+if (isSafeSlug(slug)) {
+  try {
+    job = await fetchPublicJob(slug);
+  } catch {
+    loadError = true;
+  }
+}
+
+let similar: PublicJob[] = [];
+if (!loadError) {
+  try {
+    const jobs = await fetchPublicJobs({ limit: 100 });
+    similar = similarJobs(job, jobs, 3);
+  } catch {
+    similar = [];
+  }
+}
+
+const reported = Astro.url.searchParams.get('reported') === '1';
+const reportError = Astro.url.searchParams.get('report_error') === '1';
+
+const canonicalUrl = job ? jobCanonicalUrl(origin, job.slug) : null;
+const jsonLd: Record<string, unknown>[] = [];
+if (job) {
+  const posting = jobPostingJsonLd(job, canonicalUrl ?? '');
+  if (posting) jsonLd.push(posting);
+  jsonLd.push(breadcrumbJsonLd(origin, canonicalUrl ?? '', job.title));
+}
+
+if (loadError) {
+  Astro.response.status = 503;
+  Astro.response.headers.set('cache-control', 'no-store');
+} else if (!job) {
+  Astro.response.status = 404;
+  Astro.response.headers.set('cache-control', 'no-store');
+} else {
+  Astro.response.headers.set(
+    'cache-control',
+    'public, max-age=0, s-maxage=60, stale-while-revalidate=300',
+  );
+}
+
+const palette = job ? companyPalette(job.company) : '';
+const initials = job ? companyInitials(job.company) : '';
+const retryHref = `/jobs/${encodeURIComponent(slug)}`;
+---
+
+{loadError ? (
+  <Layout
+    title="Job temporarily unavailable | Loker"
+    description="We couldn't load this verified job listing right now."
+    canonical={null}
+    robots="noindex,nofollow"
+  >
+    <div class="mx-auto max-w-3xl px-4 py-16 sm:px-6">
+      <section role="alert" class="loker-card p-8 text-center">
+        <h1 class="text-2xl font-bold text-[#0F172A]">This job is temporarily unavailable</h1>
+        <p class="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-[#475569]">
+          We couldn't reach the verified jobs service. Please try again in a moment.
+        </p>
+        <div class="mt-5 flex flex-wrap items-center justify-center gap-3">
+          <a
+            href={retryHref}
+            class="rounded-[10px] bg-[#4F46E5] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#4338CA]"
+          >
+            Try again
+          </a>
+          <a
+            href="/jobs"
+            class="rounded-[10px] border border-[#E2E8F0] bg-white px-4 py-2 text-sm font-semibold text-[#475569] transition hover:border-[#C7D2FE] hover:text-[#3730A3]"
+          >
+            Back to all jobs
+          </a>
+        </div>
+      </section>
+    </div>
+  </Layout>
+) : job ? (
+  <Layout
+    title={`${job.title} at ${job.company} | Loker`}
+    description={metaDescriptionForJob(job)}
+    canonical={canonicalUrl}
+    robots="index,follow"
+    ogType="article"
+    jsonLd={jsonLd}
+  >
+    <div class="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+      <nav aria-label="Breadcrumb" class="text-xs text-[#64748B]">
+        <ol class="flex flex-wrap items-center gap-1.5">
+          <li><a href="/" class="hover:text-[#0F172A]">Home</a></li>
+          <li aria-hidden="true">/</li>
+          <li><a href="/jobs" class="hover:text-[#0F172A]">Jobs</a></li>
+          <li aria-hidden="true">/</li>
+          <li aria-current="page" class="truncate font-medium text-[#334155]">{job.title}</li>
+        </ol>
+      </nav>
+
+      <div class="mt-4 grid items-start gap-6 lg:grid-cols-12">
+        <div class="min-w-0 space-y-6 lg:col-span-8">
+          <article class="loker-card space-y-6 p-5 sm:p-6">
+            <header class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <div class="flex min-w-0 items-start gap-3.5">
+                <div
+                  aria-hidden="true"
+                  class:list={[
+                    'flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border text-sm font-bold tracking-tight select-none',
+                    palette,
+                  ]}
+                >
+                  {initials}
+                </div>
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2 text-sm text-[#475569]">
+                    <span class="font-semibold">{job.company}</span>
+                    {job.company_verified && job.company_domain && (
+                      <>
+                        <span aria-hidden="true" class="text-[#CBD5E1]">·</span>
+                        <span class="text-xs">{job.company_domain}</span>
+                      </>
+                    )}
+                    {job.role_family && (
+                      <span class="rounded-md bg-[#F1F5F9] px-2 py-0.5 text-xs font-medium text-[#475569]">
+                        {roleFamilyLabel(job.role_family)}
+                      </span>
+                    )}
+                  </div>
+                  <h1 class="mt-1 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
+                    {job.title}
+                  </h1>
+                  <div class="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-[#475569]">
+                    <span class="rounded-md bg-[#F1F5F9] px-2 py-0.5 font-medium">{job.location}</span>
+                    <span class="rounded-md bg-[#F1F5F9] px-2 py-0.5 font-medium">
+                      {WORK_LABELS[job.work_arrangement]}
+                    </span>
+                    <span class="rounded-md bg-[#F1F5F9] px-2 py-0.5 font-medium">
+                      {EMPLOYMENT_LABELS[job.employment_type]}
+                    </span>
+                    {job.level && (
+                      <span class="rounded-md bg-[#F1F5F9] px-2 py-0.5 font-medium">
+                        {LEVEL_LABELS[job.level]}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <p class="shrink-0 text-xs text-[#64748B]">
+                <span class="inline-flex items-center gap-1 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 font-medium text-[#475569]">
+                  <time datetime={job.last_verified_at}>Verified {formatDate(job.last_verified_at)}</time>
+                </span>
+              </p>
+            </header>
+
+            <section class="rounded-[12px] border border-l-[3px] border-[#C7D2FE]/80 border-l-[#4F46E5] bg-[#EEF2FF]/65 p-4">
+              <h2 class="text-sm font-bold text-[#0F172A]">Role summary</h2>
+              <p class="mt-2 text-sm leading-relaxed text-[#0F172A]/90">{job.summary}</p>
+            </section>
+
+            <section aria-labelledby="skills-heading">
+              <h2 id="skills-heading" class="text-sm font-bold text-[#0F172A]">Skills</h2>
+              {job.skill_tags.length > 0 ? (
+                <ul class="mt-2.5 flex flex-wrap gap-1.5">
+                  {job.skill_tags.map((tag) => (
+                    <li class="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 text-xs font-medium text-[#334155]">
+                      {tag}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p class="mt-2 text-sm text-[#64748B]">No skill tags listed yet.</p>
+              )}
+            </section>
+
+            <section aria-labelledby="details-heading" class="border-t border-[#F1F5F9] pt-5">
+              <h2 id="details-heading" class="text-sm font-bold text-[#0F172A]">Job details</h2>
+              <dl class="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+                <div>
+                  <dt class="text-xs font-medium uppercase tracking-wide text-[#64748B]">Salary</dt>
+                  <dd class="mt-0.5 font-semibold text-[#0F172A]">{job.salary_display}</dd>
+                </div>
+                <div>
+                  <dt class="text-xs font-medium uppercase tracking-wide text-[#64748B]">Work arrangement</dt>
+                  <dd class="mt-0.5 text-[#334155]">
+                    {WORK_LABELS[job.work_arrangement]} · {job.location}
+                  </dd>
+                </div>
+                <div>
+                  <dt class="text-xs font-medium uppercase tracking-wide text-[#64748B]">Employment type</dt>
+                  <dd class="mt-0.5 text-[#334155]">{EMPLOYMENT_LABELS[job.employment_type]}</dd>
+                </div>
+                <div>
+                  <dt class="text-xs font-medium uppercase tracking-wide text-[#64748B]">Level</dt>
+                  <dd class="mt-0.5 text-[#334155]">
+                    {job.level ? LEVEL_LABELS[job.level] : 'Not specified'}
+                  </dd>
+                </div>
+                <div>
+                  <dt class="text-xs font-medium uppercase tracking-wide text-[#64748B]">Role family</dt>
+                  <dd class="mt-0.5 text-[#334155]">
+                    {job.role_family ? roleFamilyLabel(job.role_family) : 'Not specified'}
+                  </dd>
+                </div>
+                <div>
+                  <dt class="text-xs font-medium uppercase tracking-wide text-[#64748B]">Source</dt>
+                  <dd class="mt-0.5 text-[#334155]">{sourceLabel(job.source)}</dd>
+                </div>
+                <div>
+                  <dt class="text-xs font-medium uppercase tracking-wide text-[#64748B]">Posted</dt>
+                  <dd class="mt-0.5 text-[#334155]">
+                    <time datetime={job.posted_at}>{formatDate(job.posted_at)}</time>
+                  </dd>
+                </div>
+                <div>
+                  <dt class="text-xs font-medium uppercase tracking-wide text-[#64748B]">Last verified</dt>
+                  <dd class="mt-0.5 text-[#334155]">
+                    <time datetime={job.last_verified_at}>{formatDate(job.last_verified_at)}</time>
+                  </dd>
+                </div>
+              </dl>
+              <p class="mt-5 border-t border-[#F1F5F9] pt-4 text-xs leading-relaxed text-[#64748B]">
+                Loker publishes only verified active listings with safe summaries and structured
+                metadata. Raw source job descriptions stay private. Apply on the source portal to
+                read the full posting.
+              </p>
+            </section>
+          </article>
+
+          {similar.length > 0 && (
+            <section aria-labelledby="similar-heading">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 id="similar-heading" class="text-lg font-bold tracking-tight text-[#0F172A]">
+                  Similar verified roles
+                </h2>
+                <span class="text-xs text-[#64748B]">Active alternatives</span>
+              </div>
+              <ul class="mt-3 grid gap-4 md:grid-cols-2">
+                {similar.map((item) => (
+                  <li>
+                    <JobCard job={item} compact />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+
+        <aside class="space-y-4 lg:sticky lg:top-20 lg:col-span-4">
+          <div class="loker-card space-y-4 p-5">
+            <div class="flex items-start gap-3">
+              <div
+                aria-hidden="true"
+                class:list={[
+                  'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border text-xs font-bold tracking-tight select-none',
+                  palette,
+                ]}
+              >
+                {initials}
+              </div>
+              <div class="min-w-0">
+                <p class="text-xs font-semibold text-[#475569]">{job.company}</p>
+                <h2 class="text-sm font-bold leading-snug text-[#0F172A]">{job.title}</h2>
+              </div>
+            </div>
+
+            <dl class="space-y-2 border-y border-[#F1F5F9] py-3.5 text-xs">
+              <div class="flex items-center justify-between gap-2">
+                <dt class="text-[#64748B]">Salary</dt>
+                <dd class="text-right font-semibold text-[#0F172A]">{job.salary_display}</dd>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <dt class="text-[#64748B]">Level</dt>
+                <dd class="font-medium text-[#0F172A]">
+                  {job.level ? LEVEL_LABELS[job.level] : 'Not specified'}
+                </dd>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <dt class="text-[#64748B]">Work setup</dt>
+                <dd class="text-right font-medium text-[#0F172A]">
+                  {WORK_LABELS[job.work_arrangement]} · {job.location}
+                </dd>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <dt class="text-[#64748B]">Source</dt>
+                <dd class="font-medium text-[#0F172A]">{sourceLabel(job.source)}</dd>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <dt class="text-[#64748B]">Verification</dt>
+                <dd class="text-right font-medium text-[#065F46]">
+                  <time datetime={job.last_verified_at}>{formatDate(job.last_verified_at)}</time>
+                </dd>
+              </div>
+            </dl>
+
+            <div class="space-y-2">
+              <a
+                href={job.apply_url}
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+                class="inline-flex w-full items-center justify-center gap-1.5 rounded-[10px] bg-[#4F46E5] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#4338CA]"
+                aria-label={`Apply for ${job.title} at ${job.company} on ${sourceLabel(job.source)} (opens in a new tab)`}
+              >
+                Apply on {sourceLabel(job.source)} ↗
+              </a>
+              <p class="text-center text-[11px] text-[#64748B]">
+                Opens the source listing in a new tab.
+              </p>
+            </div>
+
+            <a
+              href="/jobs"
+              class="inline-flex w-full items-center justify-center rounded-[10px] border border-[#E2E8F0] bg-white px-4 py-2 text-xs font-semibold text-[#475569] transition hover:border-[#C7D2FE] hover:text-[#3730A3]"
+            >
+              ← Back to all jobs
+            </a>
+
+            <ReportClosed slug={job.slug} reported={reported} reportError={reportError} client:visible />
+          </div>
+        </aside>
+      </div>
+    </div>
+  </Layout>
+) : (
+  <Layout
+    title="Job closed or no longer available | Loker"
+    description="This job listing is closed, expired, or removed. Explore active verified similar roles instead."
+    canonical={null}
+    robots="noindex,follow"
+  >
+    <div class="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+      <section
+        class="rounded-[16px] border border-[#FDE68A] bg-[#FFFBEB] p-5 text-[#92400E] sm:p-6"
+        aria-labelledby="closed-heading"
+      >
+        <div class="flex items-start gap-3">
+          <span
+            aria-hidden="true"
+            class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#FEF3C7] text-sm font-bold text-[#B45309]"
+          >
+            !
+          </span>
+          <div>
+            <h1 id="closed-heading" class="text-lg font-bold sm:text-xl">
+              This job is closed or no longer available
+            </h1>
+            <p class="mt-1.5 max-w-2xl text-sm leading-relaxed text-[#92400E]/90">
+              This listing may have been closed on the source, expired, or removed from our
+              verified active jobs. Closed and stale postings stay hidden from Loker search.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <div class="mt-5 flex flex-wrap items-center gap-3">
+        <a
+          href="/jobs"
+          class="inline-flex rounded-[10px] bg-[#4F46E5] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#4338CA]"
+        >
+          Browse active verified jobs
+        </a>
+        <a
+          href="/jobs?work=remote"
+          class="inline-flex rounded-[10px] border border-[#E2E8F0] bg-white px-4 py-2 text-sm font-semibold text-[#475569] transition hover:border-[#C7D2FE] hover:text-[#3730A3]"
+        >
+          Remote roles
+        </a>
+      </div>
+
+      {similar.length > 0 && (
+        <section class="mt-10" aria-labelledby="similar-closed-heading">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="similar-closed-heading" class="text-xl font-bold tracking-tight text-[#0F172A]">
+              Active similar roles you can apply to now
+            </h2>
+            <span class="text-xs text-[#64748B]">Verified alternatives</span>
+          </div>
+          <ul class="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {similar.map((item) => (
+              <li>
+                <JobCard job={item} compact />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  </Layout>
+)}

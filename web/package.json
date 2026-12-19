@@ -10,7 +10,9 @@
     "build": "astro build",
     "preview": "astro preview",
     "astro": "astro",
-    "test": "bun test"
+    "test": "bun test",
+    "test:e2e": "playwright test",
+    "test:e2e:install": "playwright install chromium"
   },
   "dependencies": {
     "@astrojs/node": "11.2.1",
@@ -29,7 +31,9 @@
   "packageManager": "bun@1.4.2",
   "devDependencies": {
     "@astrojs/check": "0.9.12",
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "4.3.3",
+    "@types/bun": "^1.5.0",
     "@types/node": "^26.6.12",
     "tailwindcss": "4.3.3",
     "typescript": "^6.0.3"

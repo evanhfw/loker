@@ -1,11 +1,35 @@
 ---
 import '../styles/global.css';
+import { getAppOrigin, getSiteOrigin } from '../lib/api';
+import { SITE_NAME, serializeJsonLd } from '../lib/seo';
 
 interface Props {
   title?: string;
+  description?: string;
+  canonical?: string | null;
+  robots?: string;
+  ogType?: 'website' | 'article';
+  prevUrl?: string | null;
+  nextUrl?: string | null;
+  jsonLd?: Record<string, unknown> | Array<Record<string, unknown>> | null;
 }
 
-const { title = 'Loker' } = Astro.props;
+const {
+  title = 'Loker — Verified jobs across Indonesia',
+  description = 'Loker — verified active jobs across Indonesia with safe summaries, structured details, and direct links to source applications.',
+  canonical,
+  robots = 'index,follow',
+  ogType = 'website',
+  prevUrl = null,
+  nextUrl = null,
+  jsonLd = null,
+} = Astro.props;
+
+const siteOrigin = getSiteOrigin(Astro.url);
+const fallbackCanonical = `${siteOrigin}${Astro.url.pathname}`;
+const canonicalUrl = canonical === null ? null : (canonical ?? fallbackCanonical);
+const appOrigin = getAppOrigin();
+const jsonLdItems = jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : [];
 ---
 
 <!doctype html>
@@ -13,11 +37,81 @@ const { title = 'Loker' } = Astro.props;
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="generator" content={Astro.generator} />
-    <meta name="description" content="Loker — job discovery and AI application prep for Indonesia." />
+    <meta name="theme-color" content="#4f46e5" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="robots" content={robots} />
+    {canonicalUrl && <link rel="canonical" href={canonicalUrl} />}
+    {prevUrl && <link rel="prev" href={prevUrl} />}
+    {nextUrl && <link rel="next" href={nextUrl} />}
+    <meta property="og:site_name" content={SITE_NAME} />
+    <meta property="og:type" content={ogType} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    {canonicalUrl && <meta property="og:url" content={canonicalUrl} />}
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    {jsonLdItems.map((item) => (
+      <script type="application/ld+json" set:html={serializeJsonLd(item)} />
+    ))}
   </head>
-  <body>
-    <slot />
+  <body class="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
+    <a
+      href="#main-content"
+      class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-[#4F46E5] focus:shadow-md"
+    >
+      Skip to main content
+    </a>
+    <header class="sticky top-0 z-30 border-b border-[#E2E8F0] bg-white/90 backdrop-blur-md">
+      <div class="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+        <a href="/" class="flex items-center gap-2" aria-label="Loker home">
+          <span
+            class="flex h-7 w-7 items-center justify-center rounded-[9px] bg-[#4F46E5] text-xs font-bold text-white"
+            aria-hidden="true"
+          >
+            L
+          </span>
+          <span class="font-heading text-sm font-bold tracking-tight text-[#0F172A]">Loker</span>
+          <span
+            class="hidden rounded-full border border-[#C7D2FE] bg-[#EEF2FF] px-2 py-0.5 text-[10px] font-semibold text-[#3730A3] sm:inline-block"
+          >
+            Indonesia
+          </span>
+        </a>
+        <nav aria-label="Primary" class="flex items-center gap-1 text-sm">
+          <a
+            href="/jobs"
+            class="rounded-[10px] px-3 py-1.5 font-medium text-[#475569] transition hover:bg-[#F1F5F9] hover:text-[#0F172A]"
+          >
+            Jobs
+          </a>
+          {appOrigin && (
+            <a
+              href={appOrigin}
+              class="rounded-[10px] border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs font-semibold text-[#475569] transition hover:border-[#C7D2FE] hover:text-[#3730A3]"
+            >
+              Workspace
+            </a>
+          )}
+        </nav>
+      </div>
+    </header>
+    <main id="main-content" tabindex="-1">
+      <slot />
+    </main>
+    <footer class="mt-16 border-t border-[#E2E8F0] bg-white">
+      <div
+        class="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-8 text-xs text-[#64748B] sm:flex-row sm:items-center sm:justify-between sm:px-6"
+      >
+        <p>© {new Date().getFullYear()} Loker. Verified active listings only — raw job descriptions stay private.</p>
+        <nav aria-label="Footer" class="flex flex-wrap items-center gap-4">
+          <a href="/jobs" class="hover:text-[#0F172A]">Browse jobs</a>
+          <a href="/sitemap.xml" class="hover:text-[#0F172A]">Sitemap</a>
+          <a href="/robots.txt" class="hover:text-[#0F172A]">Robots</a>
+        </nav>
+      </div>
+    </footer>
   </body>
 </html>
