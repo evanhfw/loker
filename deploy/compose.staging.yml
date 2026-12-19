@@ -1,0 +1,134 @@
+# Staging stack for /opt/loker-staging on sumo-jkt.
+# Host-local .env (mode 600) supplies the ${...} values; never commit it.
+# No worker here: staging must not consume production queue jobs.
+name: loker-staging
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-healthcheck: &healthcheck-base
+  interval: 15s
+  timeout: 5s
+  retries: 5
+  start_period: 15s
+
+services:
+  web:
+    image: ghcr.io/evanhfw/loker-web:${IMAGE_TAG:?set IMAGE_TAG to the 40-char commit SHA}
+    container_name: loker-staging-web
+    restart: unless-stopped
+    mem_limit: 128m
+    logging: *default-logging
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "4321"
+      APP_ENV: staging
+      PUBLIC_WEB_ORIGIN: "${PUBLIC_WEB_ORIGIN:?set PUBLIC_WEB_ORIGIN in .env}"
+      PUBLIC_APP_ORIGIN: "${PUBLIC_APP_ORIGIN:?set PUBLIC_APP_ORIGIN in .env}"
+      PUBLIC_API_ORIGIN: "${PUBLIC_API_ORIGIN:?set PUBLIC_API_ORIGIN in .env}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
+      OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-loker}-web"
+    ports:
+      - "127.0.0.1:28421:4321"
+    healthcheck:
+      <<: *healthcheck-base
+      test: ["CMD", "/nodejs/bin/node", "-e", "fetch('http://127.0.0.1:4321/healthz', { signal: AbortSignal.timeout(4000) }).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+    networks: [pg-shared-net]
+
+  app:
+    image: ghcr.io/evanhfw/loker-app:${IMAGE_TAG:?set IMAGE_TAG to the 40-char commit SHA}
+    container_name: loker-staging-app
+    restart: unless-stopped
+    mem_limit: 128m
+    logging: *default-logging
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3000"
+      ORIGIN: "${PUBLIC_APP_ORIGIN:?set PUBLIC_APP_ORIGIN in .env}"
+      APP_ENV: staging
+      PUBLIC_WEB_ORIGIN: "${PUBLIC_WEB_ORIGIN:?set PUBLIC_WEB_ORIGIN in .env}"
+      PUBLIC_APP_ORIGIN: "${PUBLIC_APP_ORIGIN:?set PUBLIC_APP_ORIGIN in .env}"
+      PUBLIC_API_ORIGIN: "${PUBLIC_API_ORIGIN:?set PUBLIC_API_ORIGIN in .env}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
+      OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-loker}-app"
+    ports:
+      - "127.0.0.1:28300:3000"
+    healthcheck:
+      <<: *healthcheck-base
+      test: ["CMD", "/nodejs/bin/node", "-e", "fetch('http://127.0.0.1:3000/healthz', { signal: AbortSignal.timeout(4000) }).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+    networks: [pg-shared-net]
+
+  api:
+    image: ghcr.io/evanhfw/loker-api:${IMAGE_TAG:?set IMAGE_TAG to the 40-char commit SHA}
+    container_name: loker-staging-api
+    restart: unless-stopped
+    mem_limit: 64m
+    logging: *default-logging
+    environment:
+      APP_ENV: staging
+      PORT: "8080"
+      DATABASE_URL: "${DATABASE_URL:?set DATABASE_URL in .env}"
+      QUEUE_DATABASE_URL: "${QUEUE_DATABASE_URL:?set QUEUE_DATABASE_URL in .env}"
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
+      GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
+      MAGIC_LINK_SECRET: "${MAGIC_LINK_SECRET:?set MAGIC_LINK_SECRET in .env}"
+      SESSION_SECRET: "${SESSION_SECRET:?set SESSION_SECRET in .env}"
+      SESSION_COOKIE_DOMAIN: "${SESSION_COOKIE_DOMAIN:?set SESSION_COOKIE_DOMAIN in .env}"
+      AUTH_BASE_URL: "${AUTH_BASE_URL:?set AUTH_BASE_URL in .env}"
+      PUBLIC_WEB_ORIGIN: "${PUBLIC_WEB_ORIGIN:?set PUBLIC_WEB_ORIGIN in .env}"
+      PUBLIC_APP_ORIGIN: "${PUBLIC_APP_ORIGIN:?set PUBLIC_APP_ORIGIN in .env}"
+      EMAIL_FROM: "${EMAIL_FROM:-}"
+      EMAIL_PROVIDER_API_KEY: "${EMAIL_PROVIDER_API_KEY:-}"
+      AI_BASE_URL: http://loker-staging-ai:8080
+      R2_ACCOUNT_ID: "${R2_ACCOUNT_ID:-}"
+      R2_ENDPOINT: "${R2_ENDPOINT:-}"
+      R2_ACCESS_KEY_ID: "${R2_ACCESS_KEY_ID:-}"
+      R2_SECRET_ACCESS_KEY: "${R2_SECRET_ACCESS_KEY:-}"
+      R2_BUCKET_CVS: "${R2_BUCKET_CVS:-loker-cvs}"
+      R2_BUCKET_EXPORTS: "${R2_BUCKET_EXPORTS:-loker-exports}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
+      OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-loker}-api"
+    ports:
+      - "127.0.0.1:28080:8080"
+    healthcheck:
+      <<: *healthcheck-base
+      test: ["CMD", "/app/loker-api", "-healthcheck"]
+    networks: [pg-shared-net]
+
+  ai:
+    image: ghcr.io/evanhfw/loker-ai:${IMAGE_TAG:?set IMAGE_TAG to the 40-char commit SHA}
+    container_name: loker-staging-ai
+    restart: unless-stopped
+    mem_limit: 384m
+    logging: *default-logging
+    environment:
+      APP_ENV: staging
+      PORT: "8080"
+      DATABASE_URL: "${DATABASE_URL:?set DATABASE_URL in .env}"
+      QUEUE_DATABASE_URL: "${QUEUE_DATABASE_URL:?set QUEUE_DATABASE_URL in .env}"
+      OVMS_ENDPOINT: "${OVMS_ENDPOINT:-}"
+      LLM_API_KEY: "${LLM_API_KEY:-}"
+      R2_ACCOUNT_ID: "${R2_ACCOUNT_ID:-}"
+      R2_ENDPOINT: "${R2_ENDPOINT:-}"
+      R2_ACCESS_KEY_ID: "${R2_ACCESS_KEY_ID:-}"
+      R2_SECRET_ACCESS_KEY: "${R2_SECRET_ACCESS_KEY:-}"
+      R2_BUCKET_CVS: "${R2_BUCKET_CVS:-loker-cvs}"
+      R2_BUCKET_EXPORTS: "${R2_BUCKET_EXPORTS:-loker-exports}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
+      OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-loker}-ai"
+    ports:
+      - "127.0.0.1:28081:8080"
+    healthcheck:
+      <<: *healthcheck-base
+      test: ["CMD", "/usr/bin/python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=4)"]
+    networks: [pg-shared-net]
+
+networks:
+  pg-shared-net:
+    external: true
+    name: pg-shared-net

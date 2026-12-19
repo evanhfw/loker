@@ -1,0 +1,31 @@
+{
+    admin off
+    auto_https off
+}
+
+127.0.0.1:8088 {
+    @web host {$PUBLIC_WEB_HOST}
+    handle @web {
+        reverse_proxy 127.0.0.1:18421
+    }
+
+    @app host {$PUBLIC_APP_HOST}
+    handle @app {
+        reverse_proxy 127.0.0.1:18300
+    }
+
+    @api host {$PUBLIC_API_HOST}
+    handle @api {
+        reverse_proxy 127.0.0.1:18080
+    }
+
+    handle {
+        respond "Not Found" 404
+    }
+
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy strict-origin-when-cross-origin
+        -Server
+    }
+}

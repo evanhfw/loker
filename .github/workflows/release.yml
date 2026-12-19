@@ -1,0 +1,204 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      production_sha:
+        description: Full 40-char commit SHA already published to GHCR to promote or roll back production
+        required: true
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: api
+            image: ghcr.io/evanhfw/loker-api
+            dockerfile: go/Dockerfile
+            context: go
+          - service: ai
+            image: ghcr.io/evanhfw/loker-ai
+            dockerfile: python/Dockerfile
+            context: python
+          - service: web
+            image: ghcr.io/evanhfw/loker-web
+            dockerfile: web/Dockerfile
+            context: web
+          - service: app
+            image: ghcr.io/evanhfw/loker-app
+            dockerfile: app/Dockerfile
+            context: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        env:
+          IMAGE: ${{ matrix.image }}:${{ github.sha }}
+          DOCKERFILE: ${{ matrix.dockerfile }}
+          CONTEXT: ${{ matrix.context }}
+        run: docker build --file "$DOCKERFILE" --tag "$IMAGE" "$CONTEXT"
+
+      - name: Smoke test image
+        env:
+          SERVICE: ${{ matrix.service }}
+          IMAGE: ${{ matrix.image }}:${{ github.sha }}
+        run: ./deploy/smoke-test.sh "$SERVICE" "$IMAGE"
+
+      - name: Scan image with Trivy
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ matrix.image }}:${{ github.sha }}
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH
+          vuln-type: os,library
+
+      - name: Log in to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          IMAGE: ${{ matrix.image }}:${{ github.sha }}
+        run: docker push "$IMAGE"
+
+  deploy-staging:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Join Tailscale
+        uses: tailscale/github-action@v2
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ -n "$SSH_KEY" ]] || { echo "DEPLOY_SSH_KEY secret is not set" >&2; exit 1; }
+          [[ -n "$KNOWN_HOSTS" ]] || { echo "DEPLOY_KNOWN_HOSTS secret is not set" >&2; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/loker_deploy
+          chmod 600 ~/.ssh/loker_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Deploy staging
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          deploy_host="${DEPLOY_HOST:-100.105.109.12}"
+          deploy_user="${DEPLOY_USER:-ubuntu}"
+          ssh_opts=(-i ~/.ssh/loker_deploy -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20)
+          remote="${deploy_user}@${deploy_host}"
+          target=/opt/loker-staging
+          scp -q "${ssh_opts[@]}" deploy/compose.staging.yml "${remote}:${target}/compose.yml.tmp"
+          scp -q "${ssh_opts[@]}" deploy/remote-deploy.sh "${remote}:${target}/deploy.sh.tmp"
+          ssh "${ssh_opts[@]}" "$remote" \
+            "set -euo pipefail; cd '$target'; mv compose.yml.tmp compose.yml; mv deploy.sh.tmp deploy.sh; chmod 755 deploy.sh; ./deploy.sh staging '$IMAGE_TAG'"
+
+  deploy-production:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate production SHA
+        env:
+          SHA: ${{ inputs.production_sha }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "production_sha must be a full lowercase 40-character commit SHA" >&2
+            exit 1
+          fi
+
+      - name: Log in to GHCR to verify images
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify all images exist for SHA
+        env:
+          SHA: ${{ inputs.production_sha }}
+        run: |
+          set -euo pipefail
+          for name in loker-web loker-app loker-api loker-ai; do
+            docker manifest inspect "ghcr.io/evanhfw/${name}:${SHA}" >/dev/null
+          done
+
+      - name: Join Tailscale
+        uses: tailscale/github-action@v2
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ -n "$SSH_KEY" ]] || { echo "DEPLOY_SSH_KEY secret is not set" >&2; exit 1; }
+          [[ -n "$KNOWN_HOSTS" ]] || { echo "DEPLOY_KNOWN_HOSTS secret is not set" >&2; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/loker_deploy
+          chmod 600 ~/.ssh/loker_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Deploy production
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          IMAGE_TAG: ${{ inputs.production_sha }}
+        run: |
+          set -euo pipefail
+          deploy_host="${DEPLOY_HOST:-100.105.109.12}"
+          deploy_user="${DEPLOY_USER:-ubuntu}"
+          ssh_opts=(-i ~/.ssh/loker_deploy -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20)
+          remote="${deploy_user}@${deploy_host}"
+          target=/opt/loker
+          scp -q "${ssh_opts[@]}" deploy/compose.production.yml "${remote}:${target}/compose.yml.tmp"
+          scp -q "${ssh_opts[@]}" deploy/remote-deploy.sh "${remote}:${target}/deploy.sh.tmp"
+          ssh "${ssh_opts[@]}" "$remote" \
+            "set -euo pipefail; cd '$target'; mv compose.yml.tmp compose.yml; mv deploy.sh.tmp deploy.sh; chmod 755 deploy.sh; ./deploy.sh production '$IMAGE_TAG'"
