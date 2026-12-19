@@ -29,13 +29,14 @@ dbt/package-lock.yml
 *.sqlite
 *.db
 
-# Node / Next.js
+# Node / Astro / Svelte
 node_modules/
 .next/
+.astro/
+.svelte-kit/
 out/
 dist/
 coverage/
-next-env.d.ts
 *.tsbuildinfo
 npm-debug.log*
 

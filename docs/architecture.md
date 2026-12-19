@@ -6,10 +6,10 @@ Loker is a public job-seeking app for Indonesia, started from the existing Loker
 
 ## Repositories and runtime
 
-- **Source**: this public monorepo (`evanhfw/loker`), folders `next/`, `go/`, `python/`, `elt/`; JS/TS package manager and runtime scripts use **Bun**.
+- **Source**: this public monorepo (`evanhfw/loker`), folders `web/`, `go/`, `python/`, `elt/`; JS/TS package manager and runtime scripts use **Bun**.
 - **CI/CD**: GitHub Actions builds OCI images to public GHCR; merge to `main` deploys staging automatically; production deploys by promoting a commit SHA after staging verification.
 - **Runtime host**: **sumo-jkt** (`100.105.109.12`) runs application workloads:
-  - Next.js web
+  - Astro web (SSR adapter when wired)
   - Go API
   - Python AI API and worker
   - Shared PostgreSQL `pg-shared` on port `5433` (Docker network `pg-shared-net`), with separate databases and least-privilege roles for `loker` app data and `loker` ELT data
@@ -20,8 +20,8 @@ Loker is a public job-seeking app for Indonesia, started from the existing Loker
 
 ## Services
 
-### Next.js (`next/`)
-Public UI. App Router + TypeScript + Tailwind v4, managed and run with Bun. Server-rendered public job pages for SEO; authenticated console for Resume Studio, Bank Profil, Daily Picks, CV tailoring, application tracking.
+### Web — Astro + Svelte (`web/`)
+Public UI. Astro 7 (Astro pages, SSR/static per route) + Svelte 5 islands + Tailwind CSS v4, managed and run with Bun. Content-heavy public pages (landing, jobs list/detail, companies) stay server-rendered with minimal JS for SEO; interactive app areas (Resume Studio, Bank Profil, Daily Picks, tailoring, tracker) are hydrated Svelte islands. Landing-page animation is isolated to a dedicated Svelte/GSAP layer (respect `prefers-reduced-motion` and performance budgets). Static build currently verifies the skeleton; the server adapter is wired during deployment work.
 
 ### Go API (`go/`)
 System of record for app auth/session and CRUD. Owns Google OAuth callback, magic-link verification, rate limits, user/profile/preferences, job read API, CV metadata, application tracker, and writes approved facts to `resume_facts`. Exposes `/healthz`.
