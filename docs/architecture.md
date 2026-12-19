@@ -39,7 +39,7 @@ System of record for app auth/session and CRUD. Owns Google OAuth callback, magi
 ### Python AI service + worker (`python/`)
 One Python codebase, two processes:
 - **API**: FastAPI endpoints called by Go for chat/plan/refine requests; validates inputs, returns proposals; never writes profile facts directly.
-- **Worker**: consumes Postgres queue jobs for CV parsing, embeddings, AI tailoring, cover-letter generation, daily picks generation, email digest building. CV parsing extracts PDF/DOCX text by R2 object key, writes pending `app.fact_proposal` candidates for Go API approval, retries/dead-letters on failure, and deletes raw CVs per retention policy; see [`cv-parsing.md`](cv-parsing.md).
+- **Worker**: consumes Postgres queue jobs for CV parsing, embeddings, AI tailoring, cover-letter generation, daily picks generation, email digest building, and drains `app.email_outbox` for transactional delivery (Resend or local capture/test mailbox) with retries/backoff, idempotency, suppression and bounce/complaint webhooks; see [`email.md`](email.md). CV parsing extracts PDF/DOCX text by R2 object key, writes pending `app.fact_proposal` candidates for Go API approval, retries/dead-letters on failure, and deletes raw CVs per retention policy; see [`cv-parsing.md`](cv-parsing.md).
 
 LangGraph orchestrates multi-step graph/interrupt workflows (Plan with AI, Bank Profile chat, resume tailoring); human approval happens through Go API + UI diff cards. No autonomous writes to a user’s profile.
 
@@ -64,7 +64,7 @@ All app workloads use `pg-shared:5432` inside the `pg-shared-net` Docker network
 - Public repo must never contain real credentials, tokens, private keys, DB dumps or user data. Pre-commit screens staged changes and CI scans full history with gitleaks; rotation/revocation/history steps are in [`runbooks/secrets.md`](runbooks/secrets.md) (GitHub secret scanning/push protection/Dependabot enabled separately via `scripts/github_security.sh`).
 - Least-privilege Postgres roles per service where practical; no superuser app login.
 - AI proposals require explicit user approval; no auto-write to facts; prompt-injection/PII guardrails in AI service.
-- Auth: Google OAuth + email magic link; session cookies HttpOnly/Secure/SameSite.
+- Auth: Google OAuth + email magic link; session cookies HttpOnly/Secure/SameSite. Transactional email provider decision, outbox, unsubscribe tokens, staging capture mode and domain setup: [`email.md`](email.md).
 - R2 objects private; short-lived signed URLs; upload size/type validation.
 - All user-facing endpoints rate-limited; PII redaction in logs/traces.
 

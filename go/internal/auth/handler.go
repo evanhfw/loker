@@ -395,12 +395,24 @@ func (h *Handler) handleMagicLinkRequest(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		link := appendQuery(redirectURI, url.Values{"token": {token}})
+		rendered, renderErr := email.RenderMagicLink(email.MagicLinkData{
+			Link:      link,
+			ExpiresIn: h.cfg.MagicLinkTTL,
+		})
+		if renderErr != nil {
+			h.logError(r, "render magic link email failed", renderErr)
+			writeAuthJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not process request"})
+			return
+		}
 		msg := email.Message{
-			From:    h.cfg.EmailFrom,
-			To:      emailAddr,
-			Subject: "Your Loker sign-in link",
-			Text: fmt.Sprintf("Sign in to Loker: %s\n\nThis link expires in %d minutes and can only be used once.\n",
-				link, int(h.cfg.MagicLinkTTL.Minutes())),
+			From:           h.cfg.EmailFrom,
+			To:             emailAddr,
+			Subject:        rendered.Subject,
+			Text:           rendered.Text,
+			HTML:           rendered.HTML,
+			Template:       email.TemplateMagicLink,
+			UserID:         user.ID,
+			IdempotencyKey: "magic_link:" + tokenHash,
 		}
 		if err := h.email.Send(r.Context(), msg); err != nil {
 			h.logError(r, "send magic link email failed", err)
@@ -716,6 +728,30 @@ func (h *Handler) handleAccountDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.clearCookies(w)
+	link := strings.TrimRight(h.cfg.BaseURL, "/")
+	if link != "" {
+		link += "/settings#email"
+	}
+	notice, noticeErr := email.RenderAccountSecurityNotice(email.AccountNoticeData{
+		Title: "Account deletion requested",
+		Body:  "Your Loker account is scheduled for deletion and all active sessions have been signed out. If you did not request this, contact support immediately.",
+		Link:  link,
+		CTA:   "Open Loker settings",
+	})
+	if noticeErr != nil {
+		h.logError(r, "render account deletion email failed", noticeErr)
+	} else if sendErr := h.email.Send(r.Context(), email.Message{
+		From:           h.cfg.EmailFrom,
+		To:             user.Email,
+		Subject:        notice.Subject,
+		Text:           notice.Text,
+		HTML:           notice.HTML,
+		Template:       email.TemplateAccountSecurity,
+		UserID:         user.ID,
+		IdempotencyKey: "account_security:deletion:" + user.ID,
+	}); sendErr != nil {
+		h.logError(r, "send account deletion email failed", sendErr)
+	}
 	h.logger.InfoContext(r.Context(), "account deletion requested")
 	writeAuthJSON(w, http.StatusAccepted, map[string]string{"status": "pending_deletion"})
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/evanhfw/loker/go/internal/auth"
 	"github.com/evanhfw/loker/go/internal/core"
+	"github.com/evanhfw/loker/go/internal/email"
 	"github.com/evanhfw/loker/go/internal/server"
 	"github.com/evanhfw/loker/go/internal/telemetry"
 )
@@ -58,6 +59,8 @@ func TestOpenAPIMatchesHandlers(t *testing.T) {
 				Logger:             logger,
 				DisableReportRoute: true,
 			})
+			(&email.UnsubscribeHandler{}).RegisterRoutes(m)
+			(&email.ResendWebhookHandler{}).RegisterRoutes(m)
 		},
 	})
 	if mux == nil {
@@ -103,6 +106,8 @@ func TestOpenAPIMatchesHandlers(t *testing.T) {
 		"POST /v1/auth/logout", "POST /v1/auth/logout-all",
 		"POST /v1/auth/session/rotate", "POST /v1/auth/account/delete",
 		"GET /v1/jobs", "GET /v1/jobs/{slug}", "POST /v1/jobs/{slug}/report",
+		"GET /v1/email/unsubscribe", "POST /v1/email/unsubscribe",
+		"POST /v1/email/providers/resend/webhook",
 	}
 	for _, key := range existing {
 		if !documented[key] {

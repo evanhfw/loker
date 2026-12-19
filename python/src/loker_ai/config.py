@@ -104,6 +104,76 @@ def worker_max_jobs_per_tick(env: Mapping[str, str] | None = None) -> int:
 
 
 @dataclass(frozen=True)
+class EmailConfig:
+    provider: str
+    requested_provider: str
+    from_address: str
+    api_key: str
+    api_base_url: str
+    app_env: str
+    live_send: bool
+    test_recipient: str
+    capture_dir: str
+    rate_limit_per_minute: int
+    max_per_tick: int
+    retry_base_seconds: float
+    retry_max_seconds: float
+    unsubscribe_secret: str
+    unsubscribe_ttl_days: int
+    public_api_origin: str
+    public_web_origin: str
+    app_base_url: str
+
+    @property
+    def live_ready(self) -> bool:
+        return (
+            self.provider == "resend"
+            and self.live_send
+            and bool(self.api_key)
+            and bool(self.from_address)
+            and bool(self.api_base_url)
+        )
+
+
+def _normalize_email(value: str | None) -> str:
+    return (value or "").strip().lower()
+
+
+def load_email_config(env: Mapping[str, str] | None = None) -> EmailConfig:
+    source = os.environ if env is None else env
+    requested = (source.get("EMAIL_PROVIDER") or "test").strip().lower() or "test"
+    provider = requested if requested in {"test", "noop", "resend"} else "test"
+    api_base = (source.get("EMAIL_API_BASE_URL") or "https://api.resend.com").strip().rstrip("/")
+    if not api_base:
+        api_base = "https://api.resend.com"
+    app_base = _first_env(source, "AUTH_BASE_URL", "PUBLIC_APP_ORIGIN")
+    return EmailConfig(
+        provider=provider,
+        requested_provider=requested,
+        from_address=(source.get("EMAIL_FROM") or "").strip(),
+        api_key=(source.get("EMAIL_PROVIDER_API_KEY") or "").strip(),
+        api_base_url=api_base,
+        app_env=normalize_env(_first_env(source, "APP_ENV", "DEPLOY_ENV", default="development")),
+        live_send=env_bool(source, "EMAIL_LIVE_SEND", False),
+        test_recipient=_normalize_email(source.get("EMAIL_TEST_RECIPIENT")),
+        capture_dir=(source.get("EMAIL_CAPTURE_DIR") or "/tmp/loker-email-capture").strip(),
+        rate_limit_per_minute=_int_env(source, "EMAIL_RATE_LIMIT_PER_MINUTE", 60, minimum=1),
+        max_per_tick=_int_env(source, "EMAIL_MAX_PER_TICK", 10, minimum=1),
+        retry_base_seconds=_float_env(
+            source, "EMAIL_RETRY_BASE_SECONDS", 30.0, minimum=0.0
+        ),
+        retry_max_seconds=_float_env(
+            source, "EMAIL_RETRY_MAX_SECONDS", 3600.0, minimum=0.0
+        ),
+        unsubscribe_secret=(source.get("EMAIL_UNSUBSCRIBE_SECRET") or "").strip(),
+        unsubscribe_ttl_days=_int_env(source, "EMAIL_UNSUBSCRIBE_TTL_DAYS", 90, minimum=1),
+        public_api_origin=_first_env(source, "PUBLIC_API_ORIGIN").rstrip("/"),
+        public_web_origin=_first_env(source, "PUBLIC_WEB_ORIGIN").rstrip("/"),
+        app_base_url=app_base.rstrip("/"),
+    )
+
+
+@dataclass(frozen=True)
 class TelemetryConfig:
     service: str
     env: str

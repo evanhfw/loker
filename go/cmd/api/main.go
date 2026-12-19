@@ -107,9 +107,15 @@ func main() {
 	if !authCfg.SessionSecretConfigured() {
 		logger.Info("auth secrets not set; auth endpoints disabled")
 	}
-	sender, providerName, err := email.LoadFromEnv()
-	if err != nil {
-		logger.Warn("email provider not implemented; test mode enabled", "provider", providerName)
+	var sender email.Sender
+	if db != nil {
+		sender = email.NewOutboxSender(db, authCfg.EmailFrom)
+	} else {
+		var providerName string
+		sender, providerName, err = email.LoadFromEnv()
+		if err != nil {
+			logger.Warn("email provider not implemented; test mode enabled", "provider", providerName)
+		}
 	}
 	var oauthProvider auth.OAuthProvider
 	if authCfg.GoogleConfigured() {
@@ -161,6 +167,22 @@ func main() {
 				Email:    sender,
 				Logger:   logger,
 			})
+			if db != nil {
+				unsubscribeSecret := strings.TrimSpace(os.Getenv("EMAIL_UNSUBSCRIBE_SECRET"))
+				webhookSecret := strings.TrimSpace(os.Getenv("EMAIL_WEBHOOK_SECRET"))
+				unsubscribe := &email.UnsubscribeHandler{
+					SigningSecret: unsubscribeSecret,
+					Store:         email.NewUnsubscribeStore(db),
+					Logger:        logger,
+				}
+				unsubscribe.RegisterRoutes(mux)
+				webhook := &email.ResendWebhookHandler{
+					WebhookSecret: webhookSecret,
+					Store:         email.NewPostgresSuppressionStore(db),
+					Logger:        logger,
+				}
+				webhook.RegisterRoutes(mux)
+			}
 			core.RegisterRoutes(mux, core.Deps{
 				Auth:               authHandler,
 				Store:              coreStore,

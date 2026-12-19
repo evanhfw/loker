@@ -32,6 +32,9 @@
     },
     {
       "name": "tracker"
+    },
+    {
+      "name": "email"
     }
   ],
   "paths": {
@@ -1820,6 +1823,113 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/v1/email/unsubscribe": {
+      "get": {
+        "tags": [
+          "email"
+        ],
+        "operationId": "showUnsubscribeConfirmation",
+        "summary": "Confirm a signed Daily Picks unsubscribe token (no login)",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTML confirmation form",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired token"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "email"
+        ],
+        "operationId": "unsubscribeDailyPicks",
+        "summary": "Apply a signed Daily Picks unsubscribe token (no login; also supports RFC 8058 one-click POST)",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTML unsubscribed confirmation",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired token"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/v1/email/providers/resend/webhook": {
+      "post": {
+        "tags": [
+          "email"
+        ],
+        "operationId": "resendEmailWebhook",
+        "summary": "Verify a Resend/Svix webhook and record bounce/complaint suppression",
+        "responses": {
+          "200": {
+            "description": "Event accepted or ignored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "received": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "Invalid webhook signature"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"

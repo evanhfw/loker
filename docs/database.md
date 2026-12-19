@@ -15,7 +15,7 @@ Bootstrap source: [`db/bootstrap.sql`](../db/bootstrap.sql) (cluster-level, supe
 | --- | --- | ---: | --- |
 | `loker_app_owner` / `loker_app_staging_owner` | prod / staging | 2 | Owns its database; runs migrations as a one-off step |
 | `loker_api` / `loker_api_staging` | prod / staging | 20 / 10 | Go API: `SELECT, INSERT, UPDATE, DELETE` on `app.*` tables and sequences |
-| `loker_ai` / `loker_ai_staging` | prod / staging | 15 / 8 | Python AI API/worker: `SELECT` on app inputs except `app.sessions`; queue/AI output writes (`queue_job`, `fact_proposal` pending inserts, `tailored_resume`, `cover_letter`, `daily_pick`, `llm_usage`, `email_outbox`, CV parse fields). No writes to users/profile/fact bank/sessions/application and cannot approve proposals |
+| `loker_ai` / `loker_ai_staging` | prod / staging | 15 / 8 | Python AI API/worker: `SELECT` on app inputs except `app.sessions`; queue/AI output writes (`queue_job`, `fact_proposal` pending inserts, `tailored_resume`, `cover_letter`, `daily_pick`, `llm_usage`, `email_outbox`, CV parse fields) and `SELECT` on `email_suppression`; no writes to users/profile/fact bank/sessions/application/suppression and cannot approve proposals |
 | `loker_web_ro` / `loker_web_ro_staging` | prod / staging | 5 / 3 | Read-only web/analytics: `SELECT` on app tables except `app.sessions`, plus `SELECT` on `loker_vectors.*`; no writes |
 | `loker_gold_ro` / `loker_gold_ro_staging` | prod / staging | 10 / 5 | `SELECT` on ELT `gold.public_job` only in database `loker` (`gold.job_private`, other gold tables and all other schemas denied; no writes) |
 | `loker_embed_sync` / `loker_embed_sync_staging` | prod / staging | 2 / 2 | z6 embedding batch sync only: `USAGE` on `loker_vectors`, read/write on `job_embedding`/`profile_embedding`/`sync_run`, `SELECT` on owner view `loker_vectors.profile_source`; no `app.*` base-table, ELT or admin access |
@@ -93,6 +93,8 @@ Run the bootstrap before ELT `0004_gold_public_read.sql`, because that migration
 App migration `0003_embeddings.sql` runs after `0002_grants.sql` and creates schema `loker_vectors` with guarded pgvector/array fallback and grants for `loker_embed_sync*` + local read roles; see [`embeddings.md`](embeddings.md).
 
 Migration `0006_cv_parsing.sql` runs after `0003_embeddings.sql`. It renames `app.queue_job.run_after` to `available_at` (same claim contract: `payload` JSON, `status`, `attempts`, `available_at`, `locked_at`/`lease_expires_at`), adds `cv_document.raw_deleted_at`/`parse_version`, and creates `app.fact_proposal` with `pending`/`approved`/`rejected` status. `loker_ai*` may insert/read pending proposals and update parse fields but cannot write `app.fact_bank_item` or approve proposals; `loker_api*` owns approval/rejection and verified fact writes. See [`cv-parsing.md`](cv-parsing.md).
+
+Migration `0008_email_provider.sql` runs after `0006_cv_parsing.sql`. It adds outbox idempotency/lease/attempt columns (`idempotency_key` unique when present, `max_attempts`, `locked_by`/`locked_at`/`lease_expires_at`) and creates `app.email_suppression` (`bounce`/`complaint`/`unsubscribe`/`manual`) for bounce/complaint handling and digest unsubscribes. `loker_api*` enqueues and owns unsubscribe/suppression writes; `loker_ai*` inserts/claims/updates outbox delivery columns and only reads suppression. See [`email.md`](email.md).
 
 ## Backups and restore smoke test
 

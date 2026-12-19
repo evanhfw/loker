@@ -45,11 +45,11 @@ Security details:
 - Rate limits are fixed-window in-memory per process (magic-link request: 5/15m per email, 20/15m per IP; verify: 30/15m per IP). `shortcut: per-process counters; move to shared storage before running multiple API replicas.` Per-IP keys use the socket peer unless `AUTH_TRUST_PROXY=true`, in which case the first `X-Forwarded-For` value is used behind the trusted proxy.
 - Logs emit only method/route/status/error-type; emails, tokens, state, nonces, codes, and verifiers are never logged.
 
-Magic link email delivery goes through `internal/email.Sender`. Until issue #24 wires a real provider, `EMAIL_PROVIDER` unset/`test`/`noop` uses a test sender that makes no external calls; unknown providers fail closed to test mode with a warning. Staging therefore sends no real email unless explicitly configured after #24 lands.
+Magic link email delivery goes through `internal/email.Sender`. With `DATABASE_URL` configured, `OutboxSender` renders the magic-link or account/security template (HTML escaped) and inserts an idempotent row into `app.email_outbox`; the Python worker delivers rows through the configured provider or local capture/test mailbox ([`../docs/email.md`](../docs/email.md)). `GET/POST /v1/email/unsubscribe` verifies signed no-login digest tokens and updates preferences/suppression; `POST /v1/email/providers/resend/webhook` verifies Resend/Svix signatures and records bounce/complaint suppression. Recipients, tokens, bodies, and provider secrets are never logged.
 
 ### Auth env (see [`../.env.example`](../.env.example) and [`../docs/env-inventory.md`](../docs/env-inventory.md))
 
-`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` (defaults to `PUBLIC_API_ORIGIN/v1/auth/google/callback`), optional `GOOGLE_AUTH_URL`/`GOOGLE_TOKEN_URL`/`GOOGLE_JWKS_URL`/`GOOGLE_ISSUER`, `MAGIC_LINK_SECRET`, `SESSION_SECRET`, `AUTH_BASE_URL`, `AUTH_ALLOWED_REDIRECT_URIS`, `AUTH_ALLOWED_ORIGINS`, `AUTH_TRUST_PROXY`, `SESSION_COOKIE_DOMAIN`, `SESSION_COOKIE_SECURE`, `EMAIL_PROVIDER`, `EMAIL_FROM`, `EMAIL_PROVIDER_API_KEY` (unused until #24). If auth secrets or `DATABASE_URL` are missing, auth routes return `503` and `/healthz` stays up.
+`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` (defaults to `PUBLIC_API_ORIGIN/v1/auth/google/callback`), optional `GOOGLE_AUTH_URL`/`GOOGLE_TOKEN_URL`/`GOOGLE_JWKS_URL`/`GOOGLE_ISSUER`, `MAGIC_LINK_SECRET`, `SESSION_SECRET`, `AUTH_BASE_URL`, `AUTH_ALLOWED_REDIRECT_URIS`, `AUTH_ALLOWED_ORIGINS`, `AUTH_TRUST_PROXY`, `SESSION_COOKIE_DOMAIN`, `SESSION_COOKIE_SECURE`, `EMAIL_FROM` (envelope sender), `EMAIL_UNSUBSCRIBE_SECRET` (digest unsubscribe link signing/verify), `EMAIL_WEBHOOK_SECRET` (Resend/Svix webhook verification), `PUBLIC_API_ORIGIN` (unsubscribe route base). Worker provider/capture settings live in `EMAIL_PROVIDER`, `EMAIL_LIVE_SEND`, `EMAIL_PROVIDER_API_KEY`, `EMAIL_TEST_RECIPIENT`, `EMAIL_CAPTURE_DIR` ([`../docs/email.md`](../docs/email.md)). If auth secrets or `DATABASE_URL` are missing, auth routes return `503` and `/healthz` stays up.
 
 ### Local/live walkthrough
 
@@ -60,7 +60,7 @@ Live staging setup (not run from repo/CI; no real secrets in repo):
 1. Run migration `0004_auth.sql` with the owner env (`go run ./cmd/migrate`).
 2. In Google Cloud console create an OAuth Web client with redirect URI `${PUBLIC_API_ORIGIN}/v1/auth/google/callback` (or `GOOGLE_REDIRECT_URI`); set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and allowed frontend return URIs in `AUTH_ALLOWED_REDIRECT_URIS` in the host-only mode `600` env file.
 3. Generate random `SESSION_SECRET` and `MAGIC_LINK_SECRET`; set `SESSION_COOKIE_DOMAIN`, `AUTH_BASE_URL`, `PUBLIC_APP_ORIGIN`, `PUBLIC_API_ORIGIN`. Set `AUTH_TRUST_PROXY=true` only behind Caddy/Cloudflare.
-4. Keep `EMAIL_PROVIDER=test` in staging until #24 supplies a real provider and explicit real-send configuration; real magic-link delivery requires that follow-up.
+4. Keep `EMAIL_LIVE_SEND=false` in staging until the email domain-auth checklist in [`../docs/email.md`](../docs/email.md) passes; email rows are enqueued in `app.email_outbox`, and live staging sends require `EMAIL_TEST_RECIPIENT` allowlisting.
 5. Verify `/healthz` and `GET /v1/auth/csrf`; full frontend login wiring is tracked separately.
 
 Secrets are supplied by the host environment, never committed ([`.env.example`](../.env.example)).

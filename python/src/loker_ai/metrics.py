@@ -127,6 +127,19 @@ class Metrics:
             registry=self.registry,
         )
         self.llm_spend_cap.labels(service=self.service, env=self.env).set(0)
+        self.email_sends = Counter(
+            "loker_email_sends_total",
+            "Total transactional email delivery outcomes.",
+            ["service", "env", "provider", "template", "status"],
+            registry=self.registry,
+        )
+        self.email_send_duration = Histogram(
+            "loker_email_send_duration_seconds",
+            "Transactional email provider send duration in seconds.",
+            ["service", "env", "provider", "template"],
+            buckets=JOB_BUCKETS,
+            registry=self.registry,
+        )
 
     def observe_http(self, method: str, route: str, status: int, duration_seconds: float) -> None:
         labels = {"service": self.service, "env": self.env, "method": method, "route": route or "unmatched"}
@@ -146,6 +159,23 @@ class Metrics:
         labels = {"service": self.service, "env": self.env, "job_kind": job_kind or "unknown"}
         self.worker_jobs.labels(**labels, status=status).inc()
         self.worker_job_duration.labels(**labels).observe(duration_seconds)
+
+    def record_email_send(
+        self,
+        provider: str,
+        template: str,
+        status: str,
+        duration_seconds: float | None = None,
+    ) -> None:
+        labels = {
+            "service": self.service,
+            "env": self.env,
+            "provider": provider or "unknown",
+            "template": template or "unknown",
+        }
+        self.email_sends.labels(**labels, status=status or "unknown").inc()
+        if duration_seconds is not None:
+            self.email_send_duration.labels(**labels).observe(max(duration_seconds, 0.0))
 
     def record_cv_parse(self, status: str, duration_seconds: float) -> None:
         labels = {"service": self.service, "env": self.env}

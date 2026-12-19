@@ -139,7 +139,8 @@ Assume any credential pasted into chat/issues/logs or committed publicly is comp
      # Repeat the psql \password step for each affected role:
      # loker_ai, loker_web_ro, owner roles, and staging equivalents.
      ```
-   - Session/magic-link secrets: generate a new random value, update host env with an editor (mode `600`), restart the owning service; this invalidates existing sessions/links as expected.
+  - Session/magic-link secrets: generate a new random value, update host env with an editor (mode `600`), restart the owning service; this invalidates existing sessions/links as expected.
+  - Email provider key / unsubscribe / webhook secrets: see [`../email.md`](../email.md). Set `EMAIL_LIVE_SEND=false` (or `EMAIL_PROVIDER=test`/`noop`) as the send kill switch, inspect `app.email_outbox`/`app.email_suppression` with host-local credentials, and never paste recipients, payloads, or tokens into issues/chat. Resend API key rotation: revoke in Resend dashboard, update host env (mode `600`), restart `worker`; webhook secret update also requires restarting `api`.
 3. **Update host env files:** only the relevant mode `600` file (`/opt/loker*/.env`, owner migration env, `Z6_ELT_ENV`, Grafana env). Preserve permissions and never commit.
 4. **Restart and verify:** restart owning Compose services (`docker compose -p loker-prod up -d <service>`/`restart`) or reload the z6 timer; verify health via [`deploy.md`](deploy.md), ELT next run, and that the old credential is rejected.
 5. **Check for exposure:** run `gitleaks git --redact --verbose .` if available; inspect logs/traces for accidental use with the old value (do not copy secrets into issues); if a DB credential was exposed, consider terminating unknown sessions after rotation.
