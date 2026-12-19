@@ -1,0 +1,12 @@
+name: loker
+version: "0.1.0"
+config-version: 2
+profile: loker
+
+model-paths: ["models"]
+target-path: "target"
+clean-targets: ["target", "logs"]
+
+models:
+  loker:
+    +materialized: view

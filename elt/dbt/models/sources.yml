@@ -1,0 +1,21 @@
+version: 2
+
+sources:
+  - name: silver
+    schema: silver
+    tables:
+      - name: job
+      - name: job_query_hit
+      - name: ingest_error
+  - name: ops
+    schema: ops
+    tables:
+      - name: session_emit
+      - name: session_verdict
+      - name: run_query_stat
+      - name: run
+      - name: session
+  - name: bronze
+    schema: bronze
+    tables:
+      - name: fetch

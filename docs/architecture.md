@@ -1,0 +1,63 @@
+# Loker architecture
+
+## Scope
+
+Loker is a public job-seeking app for Indonesia, started from the existing Loker job-data pipeline (39 sources, 331 queries, ~4,975 jobs in `gold.job_cluster`). The product adds a public job board, CV vault and profile facts, AI resume/cover-letter tailoring, and tracking of applications.
+
+## Repositories and runtime
+
+- **Source**: this public monorepo (`evanhfw/loker`), folders `next/`, `go/`, `python/`, `elt/`; JS/TS package manager and runtime scripts use **Bun**.
+- **CI/CD**: GitHub Actions builds OCI images to public GHCR; merge to `main` deploys staging automatically; production deploys by promoting a commit SHA after staging verification.
+- **Runtime host**: **sumo-jkt** (`100.105.109.12`) runs application workloads:
+  - Next.js web
+  - Go API
+  - Python AI API and worker
+  - Shared PostgreSQL `pg-shared` on port `5433` (Docker network `pg-shared-net`), with separate databases and least-privilege roles for `loker` app data and `loker` ELT data
+  - Postgres-backed job queue in the app database
+  - Prometheus, Grafana, Loki, Alloy (logs + OTLP traces), Tempo (traces)
+- **z6** (`100.116.137.75`): ELT development + OpenVINO model serving only.
+- **Cloudflare R2**: CV uploads, generated PDFs/exports; presigned URLs; no credentials in repo.
+
+## Services
+
+### Next.js (`next/`)
+Public UI. App Router + TypeScript + Tailwind v4, managed and run with Bun. Server-rendered public job pages for SEO; authenticated console for Resume Studio, Bank Profil, Daily Picks, CV tailoring, application tracking.
+
+### Go API (`go/`)
+System of record for app auth/session and CRUD. Owns Google OAuth callback, magic-link verification, rate limits, user/profile/preferences, job read API, CV metadata, application tracker, and writes approved facts to `resume_facts`. Exposes `/healthz`.
+
+### Python AI service + worker (`python/`)
+One Python codebase, two processes:
+- **API**: FastAPI endpoints called by Go for chat/plan/refine requests; validates inputs, returns proposals; never writes profile facts directly.
+- **Worker**: consumes Postgres queue jobs for CV parsing, embeddings, AI tailoring, cover-letter generation, daily picks generation, email digest building.
+
+LangGraph orchestrates multi-step graph/interrupt workflows (Plan with AI, Bank Profile chat, resume tailoring); human approval happens through Go API + UI diff cards. No autonomous writes to a user’s profile.
+
+### ELT (`elt/`)
+Existing Python + dbt-postgres pipeline moved into the monorepo. Bronze → silver → gold jobs and dbt marts stay in the shared Postgres. Systemd timers and environment files remain host-local. Live cutover to monorepo paths is tracked as an issue.
+
+## Shared Postgres (sumo-jkt `pg-shared`)
+
+| Database | Owner role | Purpose |
+| --- | --- | --- |
+| `loker` | `loker_etl` / `loker_web` | ELT bronze/silver/gold + app database (migration plan to split app DB tracked) |
+| `scoreboard` | `scoreboard` | Scoreboard production |
+| `scoreboard_staging` | `scoreboard_staging` | Scoreboard staging |
+
+All app workloads use `pg-shared:5432` inside the `pg-shared-net` Docker network. Backups run daily on sumo-jkt (`pg-shared-backup.timer`).
+
+## Security model
+
+- Secrets only in host `.env` files (`600`) / GitHub secrets; `.env.example` has placeholders only.
+- Public repo must never contain real credentials, tokens, private keys, DB dumps or user data.
+- Least-privilege Postgres roles per service where practical; no superuser app login.
+- AI proposals require explicit user approval; no auto-write to facts; prompt-injection/PII guardrails in AI service.
+- Auth: Google OAuth + email magic link; session cookies HttpOnly/Secure/SameSite.
+- R2 objects private; short-lived signed URLs; upload size/type validation.
+- All user-facing endpoints rate-limited; PII redaction in logs/traces.
+
+## Observability
+
+All apps export OpenTelemetry traces (OTLP) to Alloy at `100.105.109.12:4317` (gRPC) or `:4318` (HTTP). Alloy forwards traces to Tempo (`127.0.0.1:3320` UI/API, loopback ports `4327`/`4328` for OTLP). Grafana has Tempo datasource `tempo`, Prometheus datasource `prometheus`, Loki `loki`, and Loker Postgres datasource `loker`.
+
+Tempo endpoint verified with a smoke span on 2026-12-19. Application instrumentation is tracked in issues.

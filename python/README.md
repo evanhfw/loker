@@ -1,0 +1,11 @@
+# Loker Python AI service
+
+FastAPI service plus background worker, both deployed on sumo-jkt. The design uses a single Python codebase with two processes (API + worker) and LangGraph for chat/plan/refine workflows.
+
+```bash
+uv sync
+uv run uvicorn loker_ai.main:app --host 127.0.0.1 --port 8080
+uv run python -m loker_ai.worker
+```
+
+The skeleton exposes `GET /healthz`. Queue schema, Graph workflows and model-serving integration are tracked as GitHub issues. Secrets come from the host environment only.

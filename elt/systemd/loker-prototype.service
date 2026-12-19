@@ -1,0 +1,13 @@
+[Unit]
+Description=Loker UI prototype (Vite preview on 127.0.0.1:4173, exposed via tailscale serve :9130)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/evan/developer/personal/loker-pipeline/web
+ExecStart=/home/evan/.local/share/mise/shims/node /home/evan/developer/personal/loker-pipeline/web/node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4173
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,343 @@
+sources:
+  glints:
+    adapter: glints
+    enabled: true
+    rate_rps: 1.5
+    jitter_ms: 400
+    tier: keyword
+    bonus: 0
+    zombie_after_days: 14
+  kalibrr:
+    adapter: kalibrr
+    enabled: true
+    rate_rps: 1.5
+    jitter_ms: 400
+    tier: keyword
+    bonus: 0
+    zombie_after_days: 14
+  dealls:
+    adapter: dealls
+    enabled: true
+    rate_rps: 1.2
+    jitter_ms: 400
+    tier: keyword
+    bonus: 1
+    zombie_after_days: 14
+  talentics:
+    adapter: talentics
+    enabled: true
+    rate_rps: 1.2
+    jitter_ms: 400
+    tier: keyword
+    bonus: 2
+    zombie_after_days: 14
+  pwc:
+    adapter: pwc
+    enabled: true
+    rate_rps: 1.2
+    jitter_ms: 400
+    tier: keyword
+    bonus: 3
+    zombie_after_days: 30
+  ey:
+    adapter: consulting_j2w
+    enabled: true
+    rate_rps: 1.2
+    jitter_ms: 400
+    tier: keyword
+    bonus: 3
+    zombie_after_days: 30
+  kpmg:
+    adapter: consulting_j2w
+    enabled: true
+    rate_rps: 1.2
+    jitter_ms: 400
+    tier: keyword
+    bonus: 3
+    zombie_after_days: 30
+  deloitte:
+    adapter: consulting_j2w
+    enabled: true
+    rate_rps: 1.2
+    jitter_ms: 400
+    tier: keyword
+    bonus: 3
+    zombie_after_days: 30
+  remotive:
+    adapter: remotive
+    enabled: true
+    rate_rps: 1.0
+    jitter_ms: 400
+    tier: weekly
+    bonus: 0
+    zombie_after_days: 14
+  linkedin:
+    adapter: linkedin_guest
+    enabled: true
+    rate_rps: 0.03
+    jitter_ms: 4000
+    tier: nightly
+    bonus: 0
+    zombie_after_days: 14
+    notes: "guest API seeMoreJobPostings; <=5 keyword x 2 halaman per malam; ~33s antar request + 429 circuit breaker"
+  jobstreet:
+    adapter: jobstreet_cdp
+    enabled: true
+    rate_rps: 0.5
+    jitter_ms: 1000
+    tier: nightly
+    bonus: 0
+    zombie_after_days: 14
+    notes: "Cloudflare 403 untuk HTTP; ambil via Chromium CDP 127.0.0.1:9222"
+  lokerid:
+    adapter: lokerid
+    enabled: true
+    rate_rps: 1.2
+    jitter_ms: 400
+    tier: keyword
+    bonus: 0
+    zombie_after_days: 14
+    notes: "JSON embedded jobs + JSON-LD; search 21 item/query (tanpa pagination)"
+  disnakerja:
+    adapter: disnakerja
+    enabled: true
+    rate_rps: 1.0
+    jitter_ms: 400
+    tier: keyword
+    bonus: 0
+    zombie_after_days: 30
+    notes: "WP REST /wp-json/wp/v2/posts; judul=perusahaan, role di body"
+  karirhub:
+    adapter: karirhub
+    enabled: true
+    rate_rps: 1.0
+    jitter_ms: 400
+    tier: nightly
+    bonus: 0
+    zombie_after_days: 21
+    notes: "Kemnaker karirhub server-rendered; 18 job/halaman; lokasi listing tidak tersedia"
+  kitalulus:
+    adapter: kitalulus
+    enabled: true
+    rate_rps: 1.0
+    jitter_ms: 400
+    tier: nightly
+    bonus: 0
+    zombie_after_days: 14
+    notes: "Next.js; 30 kartu/halaman; mayoritas sales/blue-collar"
+  accenture:
+    adapter: workday_cxs
+    enabled: true
+    rate_rps: 1.2
+    jitter_ms: 400
+    tier: nightly
+    bonus: 2
+    zombie_after_days: 21
+    notes: "Workday CWS accenture.wd103 / AccentureCareers; 131 postings"
+  pwc_campus:
+    adapter: workday_cxs
+    enabled: true
+    rate_rps: 1.2
+    jitter_ms: 400
+    tier: nightly
+    bonus: 3
+    zombie_after_days: 21
+    notes: "Workday CWS pwc.wd3 / Global_Campus_Careers; 44 postings"
+  tiket:
+    adapter: workday_cxs
+    enabled: true
+    rate_rps: 1.2
+    jitter_ms: 400
+    tier: nightly
+    bonus: 1
+    zombie_after_days: 21
+    notes: "Workday tiketdotcom.wd3 / Tiket_Careers; 17 postings"
+  ntt:
+    adapter: workday_cxs
+    enabled: true
+    rate_rps: 1.2
+    jitter_ms: 400
+    tier: nightly
+    bonus: 1
+    zombie_after_days: 21
+    notes: "Workday nttlimited.wd3 / NTT_Careers; 60 postings"
+  mufg:
+    adapter: workday_cxs
+    enabled: true
+    rate_rps: 1.2
+    jitter_ms: 400
+    tier: nightly
+    bonus: 2
+    zombie_after_days: 21
+    notes: "Workday mufgub.wd3 / MUFG-Careers; 14 postings"
+  dbs:
+    adapter: workday_cxs
+    enabled: true
+    rate_rps: 1.2
+    jitter_ms: 400
+    tier: nightly
+    bonus: 2
+    zombie_after_days: 21
+    notes: "Workday dbs.wd3 / DBS_Careers; 125 postings"
+  uob:
+    adapter: workday_cxs
+    enabled: true
+    rate_rps: 1.2
+    jitter_ms: 400
+    tier: nightly
+    bonus: 2
+    zombie_after_days: 21
+    notes: "Workday uobgroup.wd3 / UOBExternal; 1082 postings (cap 10 page)"
+  mastercard:
+    adapter: workday_cxs
+    enabled: true
+    rate_rps: 1.2
+    jitter_ms: 400
+    tier: nightly
+    bonus: 2
+    zombie_after_days: 21
+    notes: "Workday mastercard.wd1 / CorporateCareers; 9 postings"
+  glencore:
+    adapter: workday_cxs
+    enabled: true
+    rate_rps: 1.2
+    jitter_ms: 400
+    tier: nightly
+    bonus: 0
+    zombie_after_days: 21
+    notes: "Workday glencorecorp.wd3 / External; 1 posting"
+  astrazeneca:
+    adapter: workday_cxs
+    enabled: true
+    rate_rps: 1.2
+    jitter_ms: 400
+    tier: nightly
+    bonus: 0
+    zombie_after_days: 21
+    notes: "Workday astrazeneca.wd3 / Careers; 10 postings"
+  erm:
+    adapter: workday_cxs
+    enabled: true
+    rate_rps: 1.2
+    jitter_ms: 400
+    tier: nightly
+    bonus: 1
+    zombie_after_days: 21
+    notes: "Workday erm.wd3 / ERM_Careers; 3 postings"
+  jd:
+    adapter: workday_cxs
+    enabled: true
+    rate_rps: 1.2
+    jitter_ms: 400
+    tier: nightly
+    bonus: 0
+    zombie_after_days: 21
+    notes: "Workday jd.wd103 / careers_at_jd; 215 postings (cap 10 page)"
+  bdx:
+    adapter: workday_cxs
+    enabled: true
+    rate_rps: 1.2
+    jitter_ms: 400
+    tier: nightly
+    bonus: 0
+    zombie_after_days: 21
+    notes: "Workday bdx.wd1 / EXTERNAL_CAREER_SITE_INDONESIA; 1 posting"
+  grab:
+    adapter: smartrecruiters
+    enabled: true
+    rate_rps: 1.0
+    jitter_ms: 400
+    tier: nightly
+    bonus: 1
+    zombie_after_days: 14
+    notes: "SmartRecruiters company grab; total 413 global, filter country=id"
+  amartha:
+    adapter: workable
+    enabled: true
+    rate_rps: 1.0
+    jitter_ms: 400
+    tier: nightly
+    bonus: 0
+    zombie_after_days: 21
+    notes: "Workable amartha; 549 jobs (banyak field/agent), description disertakan"
+  ajaib:
+    adapter: workable
+    enabled: true
+    rate_rps: 1.0
+    jitter_ms: 400
+    tier: nightly
+    bonus: 1
+    zombie_after_days: 21
+    notes: "Workable ajaib; 107 jobs; description disertakan"
+  dana:
+    adapter: dana
+    enabled: true
+    rate_rps: 1.0
+    jitter_ms: 400
+    tier: nightly
+    bonus: 2
+    zombie_after_days: 21
+    notes: "API api.career.dana.id/api/career/jobs (kategori+job+description); 15 kategori"
+  traveloka:
+    adapter: traveloka
+    enabled: true
+    rate_rps: 1.0
+    jitter_ms: 400
+    tier: nightly
+    bonus: 1
+    zombie_after_days: 21
+    notes: "API careers.traveloka.com/api/career/jobs/search?limit=100; total 100; description belum ada"
+  goto:
+    adapter: lever
+    enabled: true
+    rate_rps: 1.0
+    jitter_ms: 400
+    tier: nightly
+    bonus: 1
+    zombie_after_days: 21
+    notes: "Lever GoToGroup; 29 postings (Jakarta/Singapore/Surabaya); descriptionPlain"
+  blibli:
+    adapter: blibli
+    enabled: true
+    rate_rps: 1.0
+    jitter_ms: 400
+    tier: nightly
+    bonus: 1
+    zombie_after_days: 21
+    notes: "careers.blibli.com/ext/api/fetch-jobs; 412 jobs (filter active); tanpa description"
+  maganghub:
+    adapter: maganghub
+    enabled: true
+    rate_rps: 1.0
+    jitter_ms: 400
+    tier: nightly
+    bonus: 1
+    zombie_after_days: 14
+    notes: "Maganghub Kemnaker; 18/halaman; server-rendered; lokasi default Indonesia"
+  bca:
+    adapter: bca
+    enabled: true
+    rate_rps: 1.0
+    jitter_ms: 400
+    tier: nightly
+    bonus: 2
+    zombie_after_days: 21
+    notes: "API karir.bca.co.id/candidate/api/job-information; 10 public jobs; program fresh graduate"
+  karircom:
+    adapter: karircom
+    enabled: true
+    rate_rps: 1.0
+    jitter_ms: 400
+    tier: nightly
+    bonus: 1
+    zombie_after_days: 14
+    notes: "gateway2-beta.karir.com POST /v2/search/opportunities; 144 jobs; tanpa description"
+  techinasia:
+    adapter: techinasia
+    enabled: true
+    rate_rps: 1.0
+    jitter_ms: 400
+    tier: nightly
+    bonus: 1
+    zombie_after_days: 21
+    notes: "Algolia job_postings (app 219WX3MPV4); 271 Indonesia; description HTML + expires_at"

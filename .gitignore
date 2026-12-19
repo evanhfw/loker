@@ -1,0 +1,58 @@
+# Secrets and local env — never commit real values
+.env
+.env.*
+!.env.example
+*.local
+*.secret
+*.pem
+*.key
+*.dump
+*.gz
+*.bak
+*.bak-*
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+uv-cache/
+
+# Python / ELT
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+dbt/.user.yml
+dbt/package-lock.yml
+*.duckdb
+*.sqlite
+*.db
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+dist/
+coverage/
+next-env.d.ts
+*.tsbuildinfo
+npm-debug.log*
+
+# Go
+bin/
+*.test
+*.out
+vendor/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Local runtime state
+loker_state/
+*.log
+
+# Go build output
+/go/api

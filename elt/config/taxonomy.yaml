@@ -1,0 +1,254 @@
+# Taxonomy role family. Urutan dict = prioritas penentuan role_family (match pertama menang).
+# Include/exclude dicocokkan sebagai substring lowercase pada judul.
+families:
+  data_ai:
+    include:
+      - ai engineer
+      - machine learning
+      - ml engineer
+      - data analyst
+      - data scientist
+      - data engineer
+      - data science
+      - artificial intelligence
+      - analis data
+      - business analyst
+      - product analyst
+      - analytics
+      - business intelligence
+      - research engineer
+      - nlp
+      - computer vision
+      - deep learning
+      - python developer
+      - backend engineer
+    exclude: []
+  risk_aml:
+    include:
+      - risk analyst
+      - risk management
+      - credit analyst
+      - credit risk
+      - market risk
+      - operational risk
+      - liquidity risk
+      - fraud
+      - financial crime
+      - anti money laundering
+      - aml
+      - compliance
+      - forensic
+      - kyc
+      - transaction monitoring
+      - sanctions
+      - audit
+      - assurance
+      - governance
+      - risk
+    exclude: []
+  programs:
+    include:
+      - management trainee
+      - graduate program
+      - graduate trainee
+      - development program
+      - officer development
+      - associate consultant
+      - consultant
+      - advisory
+    exclude: []
+  finance_audit:
+    include:
+      - financial analyst
+      - finance analyst
+      - financial planning
+      - fp&a
+      - investment analyst
+      - equity research
+      - treasury
+      - corporate finance
+      - accounting
+      - financial reporting
+    exclude: []
+
+title_rules:
+  noise:
+    - guru
+    - dosen
+    - teacher
+    - lecturer
+    - sales
+    - marketing
+    - telesales
+    - brand
+    - drilling
+    - crypto
+    - trader
+    - trading
+    - recruiter
+    - content writer
+    - digital assets
+    - web3
+    - bitcoin
+    - operations
+    - assistant
+    - supervisor
+    - cook
+    - driver
+    - customer service
+    - admin
+    - sap
+    - presales
+    - customer support
+    - claim
+    - tax
+    - overseas education
+    - education consultant
+    - system analyst
+    - implementation consultant
+    - sales academy
+    - recruiting
+    - recruitment
+    - talent scout
+    - "(m/w/d)"
+    - praktikum
+    - werkstudent
+    - pruventure
+    - pruelevate
+  block:
+    - senior
+    - lead
+    - principal
+    - head of
+    - manager
+    - architect
+    - director
+    - "staff "
+  boost:
+    - junior
+    - entry
+    - fresh graduate
+    - fresh grad
+    - intern
+    - magang
+    - trainee
+    - graduate
+
+locations:
+  cities:
+    - jakarta
+    - jabodetabek
+    - bogor
+    - depok
+    - tangerang
+    - bekasi
+    - semarang
+    - surakarta
+    - solo
+    - yogyakarta
+    - jogja
+  districts:
+    # 44 kecamatan DKI Jakarta
+    - gambir
+    - tanah abang
+    - menteng
+    - senen
+    - cempaka putih
+    - johar baru
+    - kemayoran
+    - sawah besar
+    - penjaringan
+    - pademangan
+    - tanjung priok
+    - koja
+    - kelapa gading
+    - cilincing
+    - cengkareng
+    - grogol petamburan
+    - taman sari
+    - tambora
+    - kebon jeruk
+    - kali deres
+    - palmerah
+    - kembangan
+    - tebet
+    - setiabudi
+    - mampang prapatan
+    - pasar minggu
+    - kebayoran lama
+    - kebayoran baru
+    - cilandak
+    - jagakarsa
+    - pesanggrahan
+    - pancoran
+    - matraman
+    - pulogadung
+    - jatinegara
+    - duren sawit
+    - kramat jati
+    - makasar
+    - pasar rebo
+    - ciracas
+    - cipayung
+    - cakung
+    # kawasan/penyangga Jabodetabek
+    - cibinong
+    - serpong
+    - bsd
+    - bintaro
+    - cikarang
+    - karawaci
+    - cibubur
+    - cinere
+    - cimanggis
+    - pondok aren
+    - pondok gede
+    - jatiasih
+    - kalimalang
+    - ciledug
+    - ciputat
+    - pamulang
+    - sawangan
+    - gunung putri
+    - citeureup
+    - karang tengah
+    - gading serpong
+    - sudirman
+    - kuningan
+    - senayan
+    - kemang
+    - tomang
+    - slipi
+    - rawamangun
+    - kalibata
+    - warung buncit
+    # eks Karesidenan Surakarta, Semarang, DIY
+    - banjarsari
+    - laweyan
+    - serengan
+    - pasar kliwon
+    - jebres
+    - banyumanik
+    - tembalang
+    - pedurungan
+    - ngaliyan
+    - gajahmungkur
+    - candisari
+    - mlati
+    - godean
+    - umbulharjo
+    - gondokusuman
+    - kotagede
+    - kalasan
+    - seturan
+    - babarsari
+    - kartasura
+    - klaten
+    - boyolali
+    - salatiga
+    - magelang
+  special:
+    - indonesia
+    - remote
+    - anywhere
+    - worldwide

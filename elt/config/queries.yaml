@@ -1,0 +1,57 @@
+# Spesifikasi query per tier. Di-expand oleh config_sync menjadi tabel config.query.
+# Keyword kosong ("") = query tanpa keyword (endpoint listing penuh).
+discovery:
+  glints: [data analyst, data scientist, data engineer, machine learning engineer, ai engineer, management trainee, business analyst]
+  kalibrr: [data analyst, data scientist, data engineer, machine learning, ai engineer, management trainee, business analyst, consultant]
+  dealls: [data analyst, data scientist, data engineer, machine learning, ai engineer, analyst, management trainee, business analyst, risk, fraud, financial crime, consultant]
+  talentics: [data analyst, data scientist, data engineer, machine learning, ai engineer, analyst, management trainee, business analyst, risk, fraud, financial crime, consultant]
+  ey: [""]
+  kpmg: [""]
+  deloitte: [""]
+  pwc: [""]
+  lokerid: [data analyst, data scientist, data engineer, machine learning, ai engineer, management trainee, business analyst, risk, compliance, fraud, consultant]
+  disnakerja: [data analyst, data scientist, data engineer, machine learning, ai engineer, management trainee, business analyst, risk, compliance, fraud, consultant]
+
+# Dijalankan nightly bila hari = shard (systemd timer malam Minggu).
+weekly:
+  shard: sun
+  sources:
+    remotive: [data, machine learning, ai]
+
+nightly:
+  # keyword sources di-sweep dengan seluruh term taxonomy, di-shard 7 hari
+  keyword_sources: [glints, kalibrr, dealls, talentics]
+  shards: [mon, tue, wed, thu, fri, sat, sun]
+  linkedin:
+    keywords: [AI Engineer, Data Analyst, Data Scientist, Data Engineer, Machine Learning]
+    pages: 2
+  jobstreet:
+    paths: [data-analyst-jobs, risk-analyst-jobs, business-analyst-jobs, finance-analyst-jobs]
+  # Sumber non-keyword (API listing / ATS / company career): dijalankan nightly
+  sources:
+    accenture: [""]
+    pwc_campus: [""]
+    tiket: [""]
+    ntt: [""]
+    mufg: [""]
+    dbs: [""]
+    uob: [""]
+    mastercard: [""]
+    glencore: [""]
+    astrazeneca: [""]
+    erm: [""]
+    jd: [""]
+    bdx: [""]
+    grab: [""]
+    amartha: [""]
+    ajaib: [""]
+    karirhub: [""]
+    kitalulus: [""]
+    dana: [""]
+    traveloka: [""]
+    goto: [""]
+    blibli: [""]
+    maganghub: [""]
+    bca: [""]
+    karircom: [""]
+    techinasia: [""]

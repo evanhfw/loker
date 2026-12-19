@@ -1,0 +1,11 @@
+[Unit]
+Description=Loker nightly sweep (02:00 WIB, randomized delay 90m)
+
+[Timer]
+OnCalendar=*-*-* 02:00:00
+RandomizedDelaySec=5400
+Persistent=false
+Unit=loker-nightly.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=Loker LinkedIn detail enrichment (hourly, 10 jobs)
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=300
+Persistent=false
+Unit=loker-enrich.service
+
+[Install]
+WantedBy=timers.target

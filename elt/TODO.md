@@ -1,0 +1,271 @@
+# TODO — Loker pipeline + public AI job-finding app (v3)
+
+Status: 19 Des 2026 (disinkronkan dengan kondisi pipeline). **Portfolio project** — legal/ToS
+bukan blocker; **embedding pakai OVMS z6** (`OpenVINO/Qwen3-Embedding-0.6B-int8-ov`);
+detail-page adapter untuk semua sumber aktif. Pipeline data v1 sudah live.
+
+## Snapshot sekarang (19 Des 2026)
+
+- **39 sumber aktif** di `config/sources.yaml` (11 lama + 28 baru); **331 query** di `config.query`.
+- **silver.job**: 4.975 total · 3.266 active · **493 eligible active** · 224 stale · 1.472 zombie · 13 closed.
+- **description**: 1.172 active ber-JD (eligible: **291/493**, sisa **202** tanpa JD).
+  Sumber yang sudah punya description: amartha, techinasia, ajaib, dana, goto, disnakerja,
+  linkedin, lokerid, grab, traveloka, bca, karircom, glints, kalibrr, dealls, kitalulus,
+  deloitte, ey.
+- **Kolom baru** (migration 0003): `last_verified_at` (4.975 terisi), `expires_at` (78),
+  `apply_url` (7), `salary_min/max/currency` (59), `work_arrangement` (2),
+  `employment_type` (117). Status `stale` aktif di constraint.
+- **Jadwal**: nightly 02:00 ± 90m (`loker-nightly.timer`), digest 08:00 (Hermes cron),
+  enrich LinkedIn tiap jam ± 5m (`loker-enrich.timer`, 10 job/jam), reminder 09:00.
+- **Lain-lain**: Grafana 13 panel + 3 alert rule; backup harian `pg-shared`; OVMS embedding siap.
+
+## Positioning
+
+- **Portfolio project** — fokus teknis, bukan kepatuhan legal. Tetap tampilkan metadata +
+  ringkasan + skill tags + `apply_url`, raw JD disimpan privat di backend (pilihan produk).
+- **Niche beta**: Data/AI + Finance/Risk Indonesia + remote; preferensi per user (jangan
+  hardcode dual-track Evan).
+- **MVP harus punya pembeda**: matching + **CV tailoring**.
+
+## Selesai (reference)
+
+- [x] DB `loker` di `pg-shared`: schema `config` / `bronze` / `silver` / `gold` / `ops`
+- [x] Repo `~/developer/personal/loker-pipeline` (GitHub private `evanhfw/loker-pipeline`)
+- [x] Adapter **39 sumber aktif** (19 Des 2026): 11 lama (glints, kalibrr, dealls, talentics,
+      pwc, ey, kpmg, deloitte, remotive, linkedin, jobstreet) + 28 baru:
+      lokerid, disnakerja, karirhub, maganghub, kitalulus, 13 Workday CWS (accenture,
+      pwc_campus, tiket, ntt, mufg, dbs, uob, mastercard, glencore, astrazeneca, erm, jd, bdx),
+      grab (SmartRecruiters), amartha + ajaib (Workable), dana, traveloka, goto (Lever),
+      blibli, bca, karircom, techinasia
+- [x] Description dari API sudah tersedia: disnakerja, amartha/ajaib (Workable), dana, goto,
+      techinasia; LinkedIn lewat `enrich` (bertahap)
+- [x] Enrichment LinkedIn (awal P0.1): CLI `loker-pipeline enrich --source linkedin`
+      + `loker-enrich.timer` (10 job/jam; rate limit dari config 0.03 rps)
+- [x] Migration `0003_job_metadata.sql`: kolom metadata baru + status `stale` + `config.source.ttl_days`
+- [x] Enrichment detail multi-sumber (`loker_pipeline/enrich.py`): linkedin, lokerid, grab,
+      traveloka, bca, karircom, glints, kalibrr, dealls, kitalulus, deloitte, ey; Workday CWS
+      parser siap (akses anonim kena 429; butuh browser/session). Backfill eligible:
+      291/493 ber-JD, 202 sisa
+- [x] Sweeper P0.2 dasar: 404/410, redirect home/search, soft-404 → `closed` (terbukti 13:
+      11 soft-404 + 2 redirect dari sweep 40 URL); 200 → `last_verified_at=now()`;
+      `stale_update` (224 stale); `zombie_update` active/stale; budget env LinkedIn/JobStreet
+- [x] CLI `loker-pipeline ingest --tier ... --only-source ... --limit-queries ...` (testing)
+- [x] Bronze raw gzip content-addressed + manifest `bronze.fetch`
+- [x] Silver `job` (grain per portal `source,external_id` + `canonical_url` unik) + `job_query_hit`
+- [x] dbt-postgres gold views (`digest_candidate`, `job_cluster`, `overview`, `role_family`,
+      `source_funnel`, `source_quality`, `job_freshness`) + 20 tests PASS
+- [x] Backfill 169 sesi lama + 133 verdicts; `seen.json`/`seen_sig.json` dibekukan
+- [x] Cron digest pagi 08:00 → wrapper `scripts/loker_fetch.py` → `loker-pipeline digest`;
+      prompt agen diubah (tanpa browser supplement); digest sore 17:00 di-pause
+- [x] Nightly `loker-nightly.timer` (02:00 ± 90m): broad sweep shard + weekly + LinkedIn +
+      JobStreet + sweeper pool-driven + zombie update + dbt build + prune raw 21 hari + alerts
+- [x] Exception-only Telegram alerts + log `ops.alert_log`
+- [x] Grafana `grafana.ehw.my.id`: datasource `loker`, dashboard 13 panel, 3 alert rules
+- [x] Backup harian `pg-shared` sudah memasukkan DB `loker`; rollback `loker_fetch_legacy.py` ada
+- [x] OVMS z6 sudah melayani embedding: model `OpenVINO/Qwen3-Embedding-0.6B-int8-ov`
+      (GPU, 127.0.0.1:18000, `/v1/embeddings` & `/v3/embeddings`, 1024-dim, ~40–50 ms)
+
+---
+
+## P0 — Data readiness (semua sumber, OVMS)
+
+### P0.1 Enrichment JD + metadata — semua sumber
+
+- [x] Kolom baru di `silver.job`: `last_verified_at`, `expires_at`, `apply_url`,
+      `salary_min/max/currency`, `work_arrangement` (onsite/hybrid/remote), `employment_type`.
+      (Sudah ada; `expires_at` Tech in Asia/Karir.com sudah terisi otomatis saat enrich)
+- [x] Detail-page adapter untuk: LinkedIn (timer), lokerid, grab, traveloka, bca, karircom,
+      glints, kalibrr, dealls, kitalulus, deloitte, ey
+- [ ] Sisa detail adapter: 13 Workday CWS (parser siap; anonymous API 429 → perlu
+      browser/session atau cookie), pwc, pwc_campus/dbs/accenture/ntt/mufg/mastercard/tiket,
+      jobstreet (CDP), talentics, other, karirhub, removed remote boards (jobicy/remoteok/
+      himalayas/weworkremotely), 11 glints + 1 deloitte yang gagal parse
+- [ ] Backfill description semua job: eligible **291/493** sudah ber-JD, sisa **202**
+      (terbanyak linkedin 31, jobstreet 22, jobicy 19, pwc_campus 18, dbs 14, accenture 13,
+      glints 11, talentics 11, himalayas 10, ntt 10, remoteok 10, pwc 9); lalu sisa active
+      non-eligible (2.774)
+- [ ] JD extractor terstruktur (`skills[]`, `min_years`, `level`, `summary_2sent`) dari
+      `description` — 1x per content_hash; bisa rule+taxonomy atau LLM murah
+- [ ] Fallback: **"paste JD manual"** di CV builder kalau detail-fetch suatu source gagal
+
+### P0.2 Freshness & expiry (harus terbukti `closed > 0`)
+
+- [ ] 4 status tegas: `active`, `stale`, `closed` (404/410, redirect home/search,
+      **soft-404** marker), `zombie` — implementasi ada (`stale_update`, `run_sweep`,
+      `zombie_update`); status sekarang: 3.266 active · 224 stale · 13 closed · 1.472 zombie
+- [x] TTL per source: portal cepat 7 hari, lainnya 14 hari (`config.source.ttl_days`,
+      default dari `zombie_after_days`); re-verify 48–72 jam / job dilihat belum dibuat
+      (sweeper masih rotasi pool)
+- [ ] Sweeper priority queue: (1) job dilaporkan user (belum ada tabel/laporan),
+      (2) job tayang/diklik 7 hari terakhir (belum ada analytics web), (3) `active` dengan
+      `last_verified_at` tertua — sweep sekarang: pick verdict → un-emitted → stale/zombie →
+      last_verified_at tertua
+- [ ] LinkedIn/JobStreet sweeper dengan budget harian ketat + circuit breaker: env budget
+      sudah ada (`LOKER_SWEEP_LINKEDIN_BUDGET`, `LOKER_SWEEP_JOBSTREET_BUDGET`, default 0);
+      belum diaktifkan (LinkedIn 0.03 rps, JobStreet CDP)
+- [ ] UI/API: query publik `status='active'`; bookmark job closed → banner "Lowongan ditutup
+      (dicek [tanggal])" + matikan tombol Lamar + 3 job serupa; "Lapor tutup" ≥2 laporan unik
+      (atau 1 jika `last_verified_at` >3 hari) → `stale` + antrean sweep
+- [ ] Jalankan nightly penuh + validasi manual 20 sampel → `closed` terbukti benar
+      (sweep 40 URL menghasilkan 13 closed; validasi manual 20 sampel belum)
+
+### P0.3 Kontrak data & sinkronisasi publik
+
+- [ ] `gold.public_job` — metadata + ringkasan 2–3 kalimat + skill tags + `apply_url` +
+      `last_verified_at`; hide `closed`/`stale`; raw JD tidak ditampilkan di UI
+      (`gold.overview` sudah ada untuk dashboard; `gold.public_job` belum)
+- [ ] `gold.job_private` (atau kolom privat) — raw `description` + embedding untuk internal
+- [ ] Embedding job & profil via **OVMS z6**: `POST http://127.0.0.1:18000/v1/embeddings`
+      model `OpenVINO/Qwen3-Embedding-0.6B-int8-ov` (1024-dim, GPU) — batch offline di z6
+- [ ] **Sync batch `z6 → sumo-jkt`** via Tailnet: schema publik + vektor (1024-dim) ke Postgres
+      `sumo-jkt` dengan `pgvector/pgvector:pg16`; web tidak query z6 lewat tunnel
+- [ ] Pindahkan query `ops` di Grafana ke view `gold.*`; `loker_web` cukup akses `gold`
+- [ ] Tentukan jadwal sync (mis. tiap 15–60 menit / setelah nightly+digest) + idempotensi
+
+---
+
+## P1 — Private Beta MVP
+
+### P1.1 Fondasi, auth & guardrails ringan (portfolio)
+
+- [ ] Stack: **FastAPI + HTMX + Jinja2 + Tailwind** di **sumo-jkt** (Docker Compose + Caddy)
+- [ ] Auth: Google OAuth atau magic link; email transactional
+- [ ] Basic guardrails: max upload CV 2 MB, rate limit endpoint parse/tailor, quota per user,
+      global daily LLM spend cap + kill-switch
+- [ ] Sanitasi input: escape/plain-text semua JD di UI (anti-XSS); bungkus JD scrape dalam
+      `<untrusted_jd>` untuk LLM (anti prompt injection)
+- [ ] Hapus akun sederhana (cascade profil/fact bank/CV) + hapus file CV mentah setelah
+      parsing (best practice, ringan)
+- [ ] Monitoring: error tracking, uptime, backup sumo-jkt + restore test
+
+### P1.2 Profil & onboarding
+
+- [ ] Schema `app` minimal: `user_profile`, `fact_bank_item` (`id,user_id,type,org,role,dates,
+      bullets_json,verified`), `tailored_resume`, `llm_usage` (+ auth/user)
+- [ ] Form profil terstruktur + preferensi per user (lokasi, remote, level, salary, role family)
+- [ ] Upload CV (PDF/DOCX) → parse → draft `fact_bank_item` editable (sumber fakta tunggal)
+- [ ] Onboarding utama lewat upload CV (jangan andalkan form panjang)
+
+### P1.3 Matching v1 (OVMS embedding + hybrid, pgvector)
+
+- [ ] Embedding via OVMS z6 `OpenVINO/Qwen3-Embedding-0.6B-int8-ov` (1024-dim, GPU, tanpa
+      biaya API)
+- [ ] Embed teks kanonik: job (`title | role | skills | requirements`), user (`target_role |
+      skills | experience_summary`); re-embed saat `content_hash` berubah
+- [ ] Hybrid ranker: hard filter SQL (active, lokasi/remote, level ±1) → top 100 cosine
+      pgvector + keyword tsvector → skor `0.50*cosine + 0.30*skill_overlap + 0.15*level_fit +
+      0.05*freshness`
+- [ ] Explainability tanpa LLM di list: `matched_skills`, `missing_skills`, tier
+      `Strong`/`Good`/`Stretch` (pakai persentil, bukan cosine mentah yang numpuk 0.72–0.88)
+- [ ] Normalisasi sinonim skill ID–EN (ML/Machine Learning, Postgres/PostgreSQL, dll)
+- [ ] Evaluasi kalibrasi: label manual 30–50 job (profil Evan + 2 dummy), ukur `Precision@10`
+- [ ] Halaman match list + filter + sort; job detail (metadata, ringkasan, skill tags, deep
+      link `apply_url`, `last_verified_at`, tombol "Lapor tutup")
+
+### P1.4 CV Tailor v1 (pembeda utama)
+
+- [ ] Alur: pilih job (atau paste JD manual) → generate CV dari `fact_bank_item` + requirements
+- [ ] Guardrail: LLM hanya parafrase/pilih dari `fact_bank_item`, wajib `fact_id` per bullet;
+      verifier deterministik post-LLM (perusahaan, tanggal, angka/persen, skill harus ada di
+      fact bank) → tandai kuning/merah kalau ada klaim baru
+- [ ] Wajib layar diff/review + konfirmasi user sebelum export/share
+- [ ] Render: HTML/CSS ATS 1-kolom → **WeasyPrint** (atau Typst), hindari Chromium di VPS
+- [ ] Share link `/r/{random_token}` (128-bit), opsi sembunyikan kontak, tombol revoke;
+      default privat
+- [ ] Quota beta: 1× parse CV/hari, 5× tailor/hari per user, concurrency lock 1/user;
+      `llm_usage` + global cap; model murah
+- [ ] Reuse template HTML/CSS `resume.ehw.my.id`, tapi **data layer multi-tenant baru**
+
+### P1.5 Launch beta
+
+- [ ] Beta 5–10 orang niche Data/AI + Finance/Risk
+- [ ] Kumpulkan feedback: match relevan?, CV hasil kepakai?, laporan lowongan tutup
+
+---
+
+## P2 — Setelah beta terbukti
+
+- [ ] CV builder lanjutan: template pilihan, cover letter, ATS check lengkap
+- [ ] Saved jobs + tracker lamaran (wishlist → tailored → applied → interview → offer/reject)
+- [ ] Dedupe tampilan lintas portal (`gold.job_cluster`) + pilih link sumber terbaik
+- [ ] Similar jobs ("kamu juga cocok dengan…") dari vektor
+- [ ] Alerts lowongan baru per user (Telegram/email, quota) + saved search
+- [ ] Feedback loop outcome (apply/interview/offer) → tuning bobot + kualitas source
+- [ ] Interview prep per job (JD + CV) + company brief
+- [ ] Skill gap roadmap; statistik publik/SEO
+- [ ] ML reranker / auto-tuning bobot (jangan sebelum ada data feedback)
+
+## Backlog sumber & coverage (sisa; jangan dikerjakan sebelum beta)
+
+- [x] 28 sumber baru masuk 19 Des 2026 (lihat "Selesai"): termasuk disnakerja, karirhub,
+      maganghub, bca, techinasia, karircom, lokerid, kitalulus, 13 Workday CWS, grab,
+      amartha/ajaib, dana, traveloka, goto, blibli
+- [ ] Sisa belum/blocked: `bi.go.id/id/karier` & `lps.go.id/karier` (pengumuman/periodik),
+      `rekrutmenbersama.fhcibumn.id` (timeout; batch seasonal), `sscasn.bkn.go.id` (landing;
+      seasonal), `ekrut` (SPA; butuh auth/reverse API), `wantedly` (Cloudflare 503),
+      HN Who's Hiring (belum dicek)
+- [ ] Perluas cakupan LinkedIn (5 keyword → rotation) & JobStreet (4 path)
+- [x] 5 remote board low-yield dihapus dari config: RemoteOK, Himalayas, Jobicy, Arbeitnow,
+      WeWorkRemotely (historical silver rows tetap ada → zombie)
+- [ ] Kandidat buang/rotate sumber lain setelah beta (mis. Remotive, atau source yield 0
+      seperti jd) — bukan sekarang
+- [ ] Perluas taxonomy/lokasi untuk publik (di luar selera Evan)
+
+## Housekeeping (pasca-launch, tidak memblokir)
+
+- [ ] Bersihkan `silver.ingest_error` (84) + `ops.alert_log` (2) sisa uji pra-fix
+- [ ] Isi `bronze.fetch.parse_ok` untuk request sweep (45 null)
+- [ ] Hapus `ops.legacy_seen` (1.876) setelah yakin tidak dibutuhkan; retensi manifest
+      `bronze.fetch` > 180 hari
+- [ ] Audit lineage `job_query_hit` (3.394 baris untuk 4.975 job; cek legacy 1.889 tanpa query_id)
+- [ ] Rapikan normalisasi `work_type` + parse salary sumber lain
+
+---
+
+## Keputusan (status)
+
+**Sudah dikunci:**
+1. **Portfolio project** — legal/ToS bukan blocker; UI tampil metadata + ringkasan + skill
+   tags + `apply_url`, raw JD tetap privat di backend.
+2. Stack web: FastAPI + HTMX + Jinja2 + Tailwind di `sumo-jkt`; pipeline/embedding di z6.
+3. Embedding: **OVMS z6 `OpenVINO/Qwen3-Embedding-0.6B-int8-ov`** (1024-dim, GPU,
+   `127.0.0.1:18000/v1/embeddings`); vektor disimpan di **pgvector Postgres `sumo-jkt`**;
+   data publik di-sync batch dari z6, bukan query tunnel ke z6.
+4. **Detail-page adapter untuk semua sumber aktif (39)** — remote board tinggal Remotive weekly.
+5. CV: data layer multi-tenant baru (`user_profile`, `fact_bank_item`, `tailored_resume`,
+   `llm_usage`), reuse template visual resume.ehw.my.id; CV tailor masuk MVP.
+
+**Masih terbuka:**
+- Model LLM untuk CV tailor (vendor + budget) — embedding sudah OVMS.
+- TTL final per source & apakah perlu `expires_at` dari source tertentu (Tech in Asia sudah
+  menyediakan di payload; belum disimpan).
+- Jadwal sync z6 → sumo-jkt.
+- Provider auth (Google OAuth vs magic link) & email.
+
+---
+
+## Rencana 2 minggu (re-baseline 19 Des 2026)
+
+**Minggu 1 — Data readiness + bukti freshness** *(progress 19 Des: #1–#4 jalan sebagian;
+kolom baru, enrichment multi-sumber, sweeper dasar, stale/closed sudah aktif)*
+- Hari 1–2: tambah kolom baru (`last_verified_at`, `expires_at`, `apply_url`, salary terstruktur,
+  `work_arrangement`, `employment_type`) + detail adapter prioritas (Workday CWS, lokerid,
+  bca, karircom, traveloka, grab, blibli; LinkedIn timer sudah jalan).
+- Hari 3–4: backfill description — 591 eligible active tanpa JD dulu, lalu sisa 2.553 active;
+  ukur coverage per source.
+- Hari 5: upgrade sweeper (soft-404, priority queue, LinkedIn/JobStreet berbudget,
+  `expires_at`); nightly; validasi 20 sampel → `closed > 0`.
+- Hari 6–7: JD extractor + embedding OVMS di z6; `gold.public_job`; sync ke pgvector
+  sumo-jkt; cek top-20 match pakai profil Evan.
+
+**Minggu 2 — Private beta**
+- Hari 8–9: FastAPI + HTMX + Tailwind di sumo-jkt; auth; 4 tabel `app`; upload CV → parse →
+  fact bank editable.
+- Hari 10–11: halaman match list + job detail (metadata, ringkasan, deep link, timestamp,
+  lapor tutup) + hide expired.
+- Hari 12–13: CV Tailor v1 (pilih job/paste JD → LLM + verifier + diff + PDF + share link +
+  quota).
+- Hari 14: guardrails minimum → beta 5–10 orang niche.
+
+**Jangan dibangun dulu:** tracker kanban, similar jobs, cover letter, interview prep, SEO
+publik, digest per user, reranker ML, housekeeping.

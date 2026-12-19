@@ -1,0 +1,177 @@
+# loker-pipeline
+
+Pipeline data lowongan Loker: **bronze → silver → gold** di PostgreSQL (`pg-shared`, DB `loker`),
+config-driven, dengan dbt untuk layer gold. Menggantikan `loker_fetch.py` lama (lihat
+`~/.hermes/profiles/loker/scripts/loker_fetch_legacy.py` untuk rollback).
+
+## Arsitektur
+
+```
+sumber (39 aktif: portal Indonesia, Workday CWS, Lever/Workable/SmartRecruiters, Algolia/Tech in Asia, LinkedIn, JobStreet)
+        │  loker-pipeline digest / nightly
+        ▼
+  Fetcher (rate limit + jitter + circuit breaker 429)
+        ├─ raw gzip content-addressed  →  ~/.local/share/loker-pipeline/raw/<sha[:2]>/<sha>.gz
+        └─ manifest                    →  bronze.fetch
+        ▼
+  Adapter parse → normalize/evaluate → upsert  →  silver.job, silver.job_query_hit
+        ▼
+  dbt build (sql di dbt/models/gold)  →  gold.* views + tables (tests)
+        ▼
+  emit → stdout format lama + loker_state/sessions/<id>.json  →  agen Hermes → Telegram
+        ▼
+  verdicts JSON → ops.session_verdict → gold.source_funnel / source_quality
+```
+
+## Jadwal
+
+| Waktu (WIB) | Pemicu | Perintah | Efek |
+|---|---|---|---|
+| 02:00 ± 90m | systemd user timer `loker-nightly.timer` | `loker-pipeline nightly` | query tier nightly (shard weekday) + weekly (Minggu), LinkedIn (guest API, ~33s/req) & JobStreet (CDP), sweeper pool-driven (404/redirect/soft-404 → closed), stale_update, zombie update, dbt build, prune raw, check-alerts. Tanpa Telegram saat sukses. |
+| tiap jam ± 5m | systemd user timer `loker-enrich.timer` | `loker-pipeline enrich --source linkedin --limit 10` | isi `description` + metadata LinkedIn dari guest jobPosting API (10 job/jam via rate limit 0.03 rps di config) |
+| 08:00 | Hermes cron `2022dec24780` (`scripts/loker_fetch.py` wrapper) | `loker-pipeline digest` | sync config, load verdicts baru, ingest tier discovery, dbt build, emit (tulis `sessions/<id>.json` + stdout), check-alerts. Agen Hermes lalu menulis digest & verdicts. |
+| 09:00 | Hermes cron `6e95883a7e72` | `lokerctl watch list --due --json` | reminder daftar (tidak berubah). |
+
+Digest sore 17:00 (`9031706b1376`) sudah di-pause. Prompt digest pagi tidak lagi menyuruh
+supplement browser; semua sumber (LinkedIn & JobStreet) sudah masuk dari pipeline.
+
+## Database (Postgres 16 `pg-shared`, DB `loker`)
+
+Role: `loker_etl` (owner, ditulis pipeline), `loker_web` (SELECT gold + ops, untuk Grafana).
+Env/DSN: `~/.config/loker-pipeline/env` (mode 600, tidak di-commit; berisi `LOKER_PG_*`,
+`LOKER_WEB_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SSL_CERT_FILE`).
+
+Schema:
+- `config`: `source`, `query`, `taxonomy`, `title_rule`, `location` (disinkron satu arah dari YAML)
+- `bronze.fetch`: satu baris per request HTTP (run_id, source, query_id, url, status, bytes,
+  sha256, body_path, parse_ok, error)
+- `silver.job`: grain per listing portal — `UNIQUE(source, external_id)` + `UNIQUE(canonical_url)`;
+  kolom `role_family`, `location_focus`, `is_remote`, `fresh_flag`, `score`, `eligible`,
+  `reject_reason`, `first_seen`, `last_seen`, `status` (active/zombie/closed), `content_hash`
+- `silver.job_query_hit`: lineage job ↔ query (`hit_count`, first/last seen)
+- `silver.ingest_error`
+- `gold`: hasil dbt — `digest_candidate`, `job_cluster`, `role_family`, `source_funnel`,
+  `source_quality`, `job_freshness`
+- `ops`: `run`, `run_query_stat`, `session`, `session_emit` (penanda emitted), `session_verdict`,
+  `verdict_raw`, `legacy_seen`, `alert_log`
+
+## Config (`config/`)
+
+- `sources.yaml` — **39 sumber aktif** (19 Des 2026): 11 lama (glints, kalibrr, dealls,
+  talentics, pwc, ey, kpmg, deloitte, remotive, linkedin, jobstreet) + 28 baru:
+  `lokerid`, `disnakerja`, `karirhub`, `maganghub`, `kitalulus`, 13 Workday CWS (`accenture`,
+  `pwc_campus`, `tiket`, `ntt`, `mufg`, `dbs`, `uob`, `mastercard`, `glencore`,
+  `astrazeneca`, `erm`, `jd`, `bdx`), `grab` (SmartRecruiters), `amartha` + `ajaib`
+  (Workable), `dana`, `traveloka`, `goto` (Lever), `blibli`, `bca`, `karircom`, `techinasia`.
+  Adapter: per-source (`lokerid`, `disnakerja`, `karirhub`, `maganghub`, `kitalulus`, `dana`,
+  `traveloka`, `blibli`, `bca`, `karircom`, `techinasia`), generic `workday_cxs`,
+  `smartrecruiters`, `workable`, `lever`.
+  `jd` tetap dijadwalkan meski yield lolos filter 0; `uob`/`jd` dibatasi 10 halaman.
+  Description tersedia: disnakerja, workable (amartha/ajaib), dana, goto, techinasia;
+  karircom/bca/maganghub/blibli/lokerid/Workday/Grab/Traveloka belum.
+  catatan: 5 remote board low-yield sudah tidak ada (RemoteOK, Himalayas, Jobicy, Arbeitnow,
+  WeWorkRemotely dihapus sebelumnya; Remotive masih weekly). LinkedIn `rate_rps: 0.03`.
+  Disabled source tidak dipakai; adapter lama tetap ada di kode.
+- `taxonomy.yaml` — 4 family (`data_ai`, `risk_aml`, `programs`, `finance_audit`), title rules
+  noise/block/boost, lokasi city/district/special.
+- `queries.yaml` — expansion query: `discovery` (08:00: keyword lama + `lokerid` &
+  `disnakerja` 11 keyword masing-masing), `weekly` (Remotive, Minggu), `nightly`
+  (semua term taxonomy di-shard 7 hari untuk glints/kalibrr/dealls/talentics + LinkedIn
+  5 keyword × 2 halaman + JobStreet 4 path + `sources:` 26 query non-keyword/API/ATS).
+
+Ubah config = edit YAML, lalu jalankan `uv run loker-pipeline config-sync` (otomatis juga di
+digest/nightly). Jangan edit tabel `config.*` manual.
+
+## Enrichment & freshness (19 Des 2026)
+
+- Migration `0003_job_metadata.sql`: `last_verified_at`, `expires_at`, `apply_url`,
+  `salary_min/max/currency`, `work_arrangement`, `employment_type`; status `stale` diizinkan;
+  `config.source.ttl_days` (default 7 untuk zombie<=14 hari, 14 untuk lainnya).
+- `loker-pipeline enrich --source <source|all|a,b> --limit N [--eligible-only]` —
+  detail multi-sumber lewat `loker_pipeline/enrich.py`: LinkedIn guest jobPosting, Loker.id
+  JSON-LD, Workday CWS (parser siap; akses anonim kena 429 Cloudflare, perlu browser/session),
+  Grab SmartRecruiters, Traveloka, BCA, Karir.com API, serta JSON-LD/microdata (Glints, Kalibrr,
+  Dealls, Kitalulus, Deloitte, EY). Memakai Fetcher (rate limit, `bronze.fetch`, circuit breaker).
+- `run_sweep` P0.2: 404/410, redirect ke home/search, atau soft-404 marker → `closed`;
+  200 valid → `last_verified_at=now()`; `stale_update` active lewat TTL → `stale`;
+  `zombie_update` active/stale lama → `zombie`. Budget LinkedIn/JobStreet lewat env
+  `LOKER_SWEEP_LINKEDIN_BUDGET` / `LOKER_SWEEP_JOBSTREET_BUDGET` (default 0: LinkedIn 0.03 rps,
+  JobStreet butuh CDP).
+- Snapshot: 4.975 job · 3.266 active · 493 eligible active (291 ber-JD) · 224 stale ·
+  1.472 zombie · 13 closed (11 soft-404 + 2 redirect); 1.172 active ber-description.
+
+## Perintah CLI
+
+```bash
+cd ~/developer/personal/loker-pipeline
+uv run loker-pipeline status
+uv run loker-pipeline config-sync
+uv run loker-pipeline migrate            # jalankan sql/migrations/*.sql (idempotent)
+uv run loker-pipeline digest --dry-run   # preview tanpa menandai emitted / tanpa nulis sesi
+uv run loker-pipeline nightly            # sama seperti timer 02:00
+uv run loker-pipeline emit --dry-run
+uv run loker-pipeline ingest --tier nightly --only-source bca --limit-queries 1
+uv run loker-pipeline enrich --source linkedin --limit 10   # isi JD + metadata detail
+uv run loker-pipeline enrich --source all --eligible-only --limit 500
+uv run loker-pipeline sweep --budget 20
+uv run loker-pipeline load-verdicts
+uv run loker-pipeline prune --days 21
+uv run loker-pipeline check-alerts
+uv run loker-pipeline alert-test         # kirim 1 pesan Telegram test
+```
+
+Env file dibaca otomatis oleh CLI. uv-managed Python di NixOS butuh
+`SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt` (sudah ada di env file; `uv sync` juga
+butuh `SSL_CERT_FILE=...`).
+
+## dbt
+
+Project di `dbt/` (profile `loker`, target schema `gold`, env var `LOKER_PG_*`).
+`uv run dbt build --profiles-dir .` dari folder `dbt/` atau lewat CLI `digest`/`nightly`.
+Model gold: `job_cluster` (table), `digest_candidate`, `role_family`, `source_funnel`,
+`source_quality`, `job_freshness`; tests di `models/schema.yml`. dbt-postgres dipin `<1.11`
+(dbt-core 1.12.8; hindari build `dbt-core-experimental-parser` yang gagal SSL).
+
+## Emit & kompatibilitas
+
+- `gold.digest_candidate`: job `eligible`, `status='active'`, belum pernah emitted (atau
+  `content_hash` berubah), dan `first_seen <= 7 hari`.
+- `emit` memilih top 60 (score desc, last_seen desc), menulis `ops.session` +
+  `ops.session_emit`, menulis `loker_state/sessions/<session_id>.json` (format lama: stats,
+  source_counts, candidates, filtered) dan mencetak baris JSON + daftar kandidat format lama ke
+  stdout. Superapp/dashboard/importer tidak berubah.
+- Semua kandidat lama (169 sesi + verdicts browser finds) sudah di-backfill ke silver dan
+  ditandai emitted (1 sesi legacy = session_id lama); `seen.json`/`seen_sig.json` dibekukan.
+
+## Sweeper & lifecycle
+
+- `sweeper` = re-cek URL detail lowongan pool `eligible` + `active/zombie` (kecuali
+  linkedin/jobstreet): prioritas pick → belum emitted → sisanya, urut `last_seen ASC`, budget
+  default 1500 (pool saat ini orde ratusan → habis tiap malam). 404/410 → `closed`; 200 →
+  `last_seen=now()`, aktif kembali; 403/429/5xx transient.
+- `zombie_update`: active & `last_seen` lebih tua dari `zombie_after_days` (per source, 14/30)
+  → `zombie`.
+
+## Alerting
+
+- Pipeline (Python): Telegram exception-only via `alerts.py` — `digest_failed`,
+  `nightly_failed`, `parse_ok_low` (<80% request run), `source_blocked` (circuit breaker 429),
+  `top5_zero` (0 listing 48 jam untuk linkedin/jobstreet/glints/kalibrr/dealls). Dedupe per
+  kind (beberapa jam) via `ops.alert_log`. Sukses = diam.
+- Grafana: datasource `loker` (uid) + dashboard `Loker · Pipeline (bronze/silver/gold)` di folder
+  `Apps`. Sumber file di repo `~/docker/monitoring/grafana/`, deploy rsync ke
+  `sumo-jkt:/home/ubuntu/docker/monitoring/grafana/`. Koneksi lewat reverse SSH tunnel
+  `loker-pg-tunnel.service` (z6 → jkt `127.0.0.1:5433` → z6 `127.0.0.1:5432`); password
+  `LOKER_PG_PASSWORD` ada di `.env` jkt + env compose grafana.
+
+## Backup
+
+`pg-shared/backup/nightly.sh` (repo `~/docker/pg-shared/backup/`) sudah memasukkan DB `loker`
+ke daftar dump harian; retensi 14 hari di `~/docker/pg-shared/backup/daily/`.
+
+## Rollback
+
+1. `cp ~/.hermes/profiles/loker/scripts/loker_fetch_legacy.py ~/.hermes/profiles/loker/scripts/loker_fetch.py`
+2. `systemctl --user disable --now loker-nightly.timer loker-pg-tunnel.service` (opsional)
+3. Prompt cron pagi masih kompatibel dengan output lama; kalau mau persis lama, edit prompt
+   kembali untuk menyebut browser supplement.

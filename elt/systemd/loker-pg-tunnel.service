@@ -1,0 +1,13 @@
+[Unit]
+Description=Reverse SSH tunnel: sumo-jkt 127.0.0.1:5433 -> z6 pg-shared 127.0.0.1:5432 (Grafana datasource)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/run/current-system/sw/bin/ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -R 127.0.0.1:5433:127.0.0.1:5432 sumo-jkt
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

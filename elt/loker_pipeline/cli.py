@@ -1,0 +1,289 @@
+"""CLI: loker-pipeline <subcommand>."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pathlib
+import subprocess
+import sys
+
+from . import alerts, backfill as backfill_mod, config, db, emit as emit_mod, ingest, verdicts
+from .config import ROOT, load_env, sync_config
+
+
+def _connect():
+    load_env()
+    return db.connect()
+
+
+def _dbt_build() -> None:
+    env = os.environ.copy()
+    dbt_bin = pathlib.Path(sys.executable).parent / "dbt"
+    if not dbt_bin.exists():
+        dbt_bin = "dbt"
+    cmd = [str(dbt_bin), "build", "--profiles-dir", "."]
+    proc = subprocess.run(cmd, cwd=str(ROOT / "dbt"), env=env, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True)
+    log_dir = ROOT / "dbt" / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    (log_dir / "last_build.log").write_text(proc.stdout or "")
+    if proc.returncode != 0:
+        sys.stderr.write((proc.stdout or "")[-4000:] + "\n")
+        raise RuntimeError(f"dbt build failed (rc={proc.returncode})")
+
+
+def cmd_migrate(args):
+    conn = _connect()
+    try:
+        for p in sorted((ROOT / "sql" / "migrations").glob("*.sql")):
+            with conn.cursor() as cur:
+                cur.execute(p.read_text())
+            conn.commit()
+            print("applied", p.name)
+    finally:
+        conn.close()
+
+
+def cmd_config_sync(args):
+    conn = _connect()
+    try:
+        counts = sync_config(conn)
+        print(json.dumps(counts, ensure_ascii=False))
+    finally:
+        conn.close()
+
+
+def cmd_backfill(args):
+    conn = _connect()
+    try:
+        res = backfill_mod.backfill_legacy(conn, quiet=args.quiet)
+        print(json.dumps(res, ensure_ascii=False))
+    finally:
+        conn.close()
+
+
+def cmd_digest(args):
+    conn = _connect()
+    try:
+        with db.advisory_lock(conn):
+            try:
+                sync_config(conn)
+                verdicts.load_verdicts(conn)
+                if not args.skip_ingest:
+                    ingest.run_ingest(conn, "discovery", only_source=args.only_source,
+                                      limit_queries=args.limit_queries)
+                _dbt_build()
+                emit_mod.emit(conn, dry_run=args.dry_run, limit=args.limit)
+                if not args.dry_run:
+                    alerts.check_alerts(conn)
+            except Exception as e:
+                try:
+                    alerts.notify_failure(conn, "digest_failed", str(e))
+                except Exception:
+                    pass
+                raise
+    finally:
+        conn.close()
+
+
+def cmd_nightly(args):
+    conn = _connect()
+    try:
+        with db.advisory_lock(conn):
+            try:
+                sync_config(conn)
+                verdicts.load_verdicts(conn)
+                ing = ingest.run_ingest(conn, "nightly", only_source=args.only_source,
+                                        limit_queries=args.limit_queries)
+                sw = {} if args.skip_sweep else ingest.run_sweep(conn, budget=args.sweep_budget)
+                stales = ingest.stale_update(conn)
+                zombies = ingest.zombie_update(conn)
+                _dbt_build()
+                pr = ingest.prune_raw(conn, retention_days=args.prune_days)
+                fired = alerts.check_alerts(conn, run_id=ing["run_id"])
+                print(json.dumps({"ingest": ing, "sweep": sw, "stale": stales, "zombies": zombies,
+                                  "prune": pr, "alerts": fired}, ensure_ascii=False, default=str))
+            except Exception as e:
+                try:
+                    alerts.notify_failure(conn, "nightly_failed", str(e))
+                except Exception:
+                    pass
+                raise
+    finally:
+        conn.close()
+
+
+def cmd_emit(args):
+    conn = _connect()
+    try:
+        emit_mod.emit(conn, dry_run=args.dry_run, limit=args.limit)
+    finally:
+        conn.close()
+
+
+def cmd_ingest(args):
+    conn = _connect()
+    try:
+        print(json.dumps(ingest.run_ingest(conn, args.tier, only_source=args.only_source,
+                                          limit_queries=args.limit_queries),
+                         ensure_ascii=False, default=str))
+    finally:
+        conn.close()
+
+
+def cmd_enrich(args):
+    from .enrich import run_enrich
+
+    conn = _connect()
+    try:
+        print(json.dumps(run_enrich(conn, source=args.source, limit=args.limit,
+                                    delay=args.delay, eligible_only=args.eligible_only),
+                         ensure_ascii=False, default=str))
+    finally:
+        conn.close()
+
+
+def cmd_sweep(args):
+    conn = _connect()
+    try:
+        print(json.dumps(ingest.run_sweep(conn, budget=args.budget), ensure_ascii=False, default=str))
+    finally:
+        conn.close()
+
+
+def cmd_load_verdicts(args):
+    conn = _connect()
+    try:
+        print(json.dumps(verdicts.load_verdicts(conn), ensure_ascii=False))
+    finally:
+        conn.close()
+
+
+def cmd_prune(args):
+    conn = _connect()
+    try:
+        print(json.dumps(ingest.prune_raw(conn, retention_days=args.days), ensure_ascii=False))
+    finally:
+        conn.close()
+
+
+def cmd_check_alerts(args):
+    conn = _connect()
+    try:
+        fired = alerts.check_alerts(conn)
+        print(json.dumps({"fired": fired}, ensure_ascii=False))
+    finally:
+        conn.close()
+
+
+def cmd_alert_test(args):
+    conn = _connect()
+    try:
+        ok = alerts.send_telegram(conn, "test", "[Loker pipeline] test alert (manual)", dedupe_hours=0, force=True)
+        print(json.dumps({"sent": ok}))
+    finally:
+        conn.close()
+
+
+def cmd_status(args):
+    conn = _connect()
+    try:
+        out = {}
+        with conn.cursor() as cur:
+            for name, sql in [
+                ("silver_jobs", "select count(*) as n from silver.job"),
+                ("eligible_active", "select count(*) as n from silver.job where eligible and status='active'"),
+                ("emitted", "select count(*) as n from ops.session_emit"),
+                ("verdicts", "select count(*) as n from ops.session_verdict"),
+                ("digest_candidates", "select count(*) as n from gold.digest_candidate"),
+            ]:
+                cur.execute(sql)
+                out[name] = cur.fetchone()["n"]
+            cur.execute("select run_id, kind, status, started_at, fetched, new_jobs, errors from ops.run order by started_at desc limit 6")
+            out["recent_runs"] = [dict(r) for r in cur.fetchall()]
+        print(json.dumps(out, ensure_ascii=False, default=str))
+    finally:
+        conn.close()
+
+
+def build_parser():
+    p = argparse.ArgumentParser(prog="loker-pipeline")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("migrate", help="jalankan sql/migrations/*.sql")
+    sub.add_parser("config-sync", help="sync YAML -> config schema")
+
+    b = sub.add_parser("backfill", help="backfill 169 sesi + verdicts lama")
+    b.add_argument("--quiet", action="store_true")
+
+    d = sub.add_parser("digest", help="alur cron 08:00: discovery + load verdicts + dbt + emit")
+    d.add_argument("--dry-run", action="store_true")
+    d.add_argument("--skip-ingest", action="store_true")
+    d.add_argument("--limit", type=int, default=60)
+    d.add_argument("--limit-queries", type=int)
+    d.add_argument("--only-source")
+
+    n = sub.add_parser("nightly", help="alur cron 02:00: nightly queries + sweep + zombie + dbt + prune + alerts")
+    n.add_argument("--skip-sweep", action="store_true")
+    n.add_argument("--sweep-budget", type=int, default=1500)
+    n.add_argument("--prune-days", type=int, default=21)
+    n.add_argument("--limit-queries", type=int)
+    n.add_argument("--only-source")
+
+    e = sub.add_parser("emit", help="emit digest dari gold (tanpa ingest)")
+    e.add_argument("--dry-run", action="store_true")
+    e.add_argument("--limit", type=int, default=60)
+
+    ig = sub.add_parser("ingest", help="jalankan ingest tier tertentu (untuk testing)")
+    ig.add_argument("--tier", default="discovery")
+    ig.add_argument("--only-source")
+    ig.add_argument("--limit-queries", type=int)
+
+    en = sub.add_parser("enrich", help="isi description/metadata dari halaman detail")
+    en.add_argument("--source", default="linkedin",
+                    help="nama source, 'all', atau daftar dipisah koma")
+    en.add_argument("--limit", type=int, default=10, help="batas per source")
+    en.add_argument("--delay", type=float, default=0.0,
+                    help="jeda tambahan opsional (rate limit utama dari config.source)")
+    en.add_argument("--eligible-only", action="store_true",
+                    help="hanya job eligible active (untuk backfill prioritas)")
+
+    s = sub.add_parser("sweep", help="jalankan sweeper saja")
+    s.add_argument("--budget", type=int, default=1500)
+
+    sub.add_parser("load-verdicts")
+    pr = sub.add_parser("prune")
+    pr.add_argument("--days", type=int, default=21)
+    sub.add_parser("check-alerts")
+    sub.add_parser("alert-test")
+    sub.add_parser("status")
+
+    return p
+
+
+HANDLERS = {
+    "migrate": cmd_migrate,
+    "config-sync": cmd_config_sync,
+    "backfill": cmd_backfill,
+    "digest": cmd_digest,
+    "nightly": cmd_nightly,
+    "emit": cmd_emit,
+    "ingest": cmd_ingest,
+    "enrich": cmd_enrich,
+    "sweep": cmd_sweep,
+    "load-verdicts": cmd_load_verdicts,
+    "prune": cmd_prune,
+    "check-alerts": cmd_check_alerts,
+    "alert-test": cmd_alert_test,
+    "status": cmd_status,
+}
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    HANDLERS[args.cmd](args)
+
+
+if __name__ == "__main__":
+    main()

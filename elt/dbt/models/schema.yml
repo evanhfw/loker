@@ -1,0 +1,31 @@
+version: 2
+
+models:
+  - name: job_cluster
+    columns:
+      - name: job_key
+        data_tests: [not_null, unique]
+      - name: cluster_key
+        data_tests: [not_null]
+  - name: digest_candidate
+    columns:
+      - name: job_key
+        data_tests: [not_null, unique]
+      - name: url
+        data_tests: [not_null]
+  - name: source_funnel
+    columns:
+      - name: source
+        data_tests: [not_null, unique]
+  - name: source_quality
+    columns:
+      - name: source
+        data_tests: [not_null, unique]
+  - name: role_family
+    columns:
+      - name: role_family
+        data_tests: [not_null]
+  - name: job_freshness
+    columns:
+      - name: source
+        data_tests: [not_null, unique]
