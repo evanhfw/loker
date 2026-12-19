@@ -106,6 +106,59 @@ func TestAppRolesLeastPrivilege(t *testing.T) {
 	if err := aiConn.QueryRow(ctx, `SELECT count(*) FROM app.cv_document`).Scan(&n); err != nil {
 		t.Fatalf("loker_ai should read cv metadata: %v", err)
 	}
+
+	// Bank Profile chat: AI writes its own thread/messages and pending proposals
+	// only; approval columns and fact-bank writes stay denied.
+	var chatUserID string
+	if err := admin.QueryRow(ctx, `
+		INSERT INTO app.users (email) VALUES ('bank-profile-role@example.invalid')
+		RETURNING id::text`).Scan(&chatUserID); err != nil {
+		t.Fatalf("seed chat user: %v", err)
+	}
+	defer func() {
+		_, _ = admin.Exec(ctx, `DELETE FROM app.users WHERE id = $1::uuid`, chatUserID)
+	}()
+	var chatThreadID string
+	if err := aiConn.QueryRow(ctx, `
+		INSERT INTO app.bank_profile_chat_thread (id, user_id, scope_key, run_id, status)
+		VALUES (gen_random_uuid(), $1::uuid, 'profile', gen_random_uuid(), 'idle')
+		RETURNING id::text`, chatUserID).Scan(&chatThreadID); err != nil {
+		t.Fatalf("loker_ai insert chat thread: %v", err)
+	}
+	if _, err := aiConn.Exec(ctx, `
+		UPDATE app.bank_profile_chat_thread
+		SET status = 'interrupted', updated_at = now()
+		WHERE id = $1::uuid`, chatThreadID); err != nil {
+		t.Fatalf("loker_ai update allowed chat thread columns: %v", err)
+	}
+	if _, err := aiConn.Exec(ctx, `
+		INSERT INTO app.bank_profile_chat_message (id, thread_id, user_id, role, kind, content)
+		VALUES (gen_random_uuid(), $1::uuid, $2::uuid, 'user', 'message', 'hello')`,
+		chatThreadID, chatUserID); err != nil {
+		t.Fatalf("loker_ai insert chat message: %v", err)
+	}
+	if _, err := aiConn.Exec(ctx, `
+		INSERT INTO app.bank_profile_proposal (
+			id, user_id, thread_id, scope_key, operation, kind, proposed
+		) VALUES (
+			gen_random_uuid(), $1::uuid, $2::uuid, 'profile', 'new', 'skill',
+			'{"kind":"skill","title":"SQL"}'::jsonb
+		)`, chatUserID, chatThreadID); err != nil {
+		t.Fatalf("loker_ai insert pending proposal: %v", err)
+	}
+	expectPermissionDenied(t, aiConn,
+		`UPDATE app.bank_profile_proposal SET status = 'approved'`)
+	expectPermissionDenied(t, aiConn,
+		`UPDATE app.bank_profile_chat_thread SET scope_key = 'other'`)
+	expectPermissionDenied(t, aiConn,
+		`DELETE FROM app.bank_profile_chat_message`)
+	expectPermissionDenied(t, aiConn, `
+		INSERT INTO app.bank_profile_proposal (
+			id, user_id, scope_key, operation, kind, proposed, status
+		) VALUES (
+			gen_random_uuid(), '00000000-0000-0000-0000-000000000000', 'profile',
+			'new', 'skill', '{"kind":"skill","title":"X"}'::jsonb, 'approved'
+		)`)
 	if _, err := aiConn.Exec(ctx, `UPDATE app.cv_document SET status = 'uploaded' WHERE false`); err != nil {
 		t.Fatalf("loker_ai should update allowed cv metadata columns: %v", err)
 	}

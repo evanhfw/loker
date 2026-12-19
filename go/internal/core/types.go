@@ -144,6 +144,33 @@ type FactProposalReviewResult struct {
 	Fact     *Fact        `json:"fact"`
 }
 
+// BankProfileProposal is an AI-suggested edit or new fact awaiting review.
+// Before is null for new facts; Proposed is always a fact-fields object.
+type BankProfileProposal struct {
+	ID                string          `json:"id"`
+	ThreadID          *string         `json:"thread_id"`
+	Scope             string          `json:"scope"`
+	Operation         string          `json:"operation"`
+	TargetFactID      *string         `json:"target_fact_id"`
+	TargetFactVersion *int            `json:"target_fact_version"`
+	Kind              string          `json:"kind"`
+	Before            json.RawMessage `json:"before"`
+	Proposed          json.RawMessage `json:"proposed"`
+	Evidence          json.RawMessage `json:"evidence"`
+	Rationale         string          `json:"rationale"`
+	Status            string          `json:"status"`
+	FactBankItemID    *string         `json:"fact_bank_item_id"`
+	ReviewedAt        *time.Time      `json:"reviewed_at"`
+	CreatedAt         time.Time       `json:"created_at"`
+	UpdatedAt         time.Time       `json:"updated_at"`
+}
+
+// BankProfileProposalReviewResult returns the reviewed proposal and fact.
+type BankProfileProposalReviewResult struct {
+	Proposal BankProfileProposal `json:"proposal"`
+	Fact     *Fact               `json:"fact"`
+}
+
 // CV is CV file metadata; raw bytes live only in R2, never in Postgres.
 type CV struct {
 	ID                string     `json:"id"`

@@ -66,6 +66,7 @@ type testOptions struct {
 	resolver       *fakeJobResolver
 	storage        ObjectStorage
 	disableStorage bool
+	ai             AIProxy
 	parserVersion  string
 }
 
@@ -270,6 +271,7 @@ func newTestEnv(t *testing.T, opts ...func(*testOptions)) *testEnv {
 		Auth:          authHandler,
 		Store:         store,
 		Jobs:          o.resolver,
+		AI:            o.ai,
 		Storage:       coreStorage,
 		ParserVersion: o.parserVersion,
 		AppBaseURL:    "https://app.example.test",

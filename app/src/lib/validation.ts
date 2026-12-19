@@ -1,5 +1,8 @@
 import type {
 	ApplicationStage,
+	BankProfileFactFields,
+	BankProfileProposal,
+	CV,
 	EditableFact,
 	FactProposal,
 	Preferences,
@@ -52,6 +55,34 @@ export function proposalToEditable(proposal: FactProposal): EditableFact {
 		bullets: [...proposal.bullets],
 		skills: [...proposal.skills],
 	};
+}
+
+export function bankFieldsToEditable(fields: BankProfileFactFields): EditableFact {
+	return {
+		kind: fields.kind,
+		organization: fields.organization ?? '',
+		title: fields.title ?? '',
+		location: fields.location ?? '',
+		start_date: fields.start_date ?? '',
+		end_date: fields.end_date ?? '',
+		is_current: fields.is_current,
+		bullets: [...fields.bullets],
+		skills: [...fields.skills],
+	};
+}
+
+export function bankProposalToEditable(proposal: BankProfileProposal): EditableFact {
+	return bankFieldsToEditable(proposal.proposed);
+}
+
+export function bankProposalBeforeEditable(proposal: BankProfileProposal): EditableFact | null {
+	return proposal.before ? bankFieldsToEditable(proposal.before) : null;
+}
+
+export function activeChatCvs(cvs: CV[]): CV[] {
+	return cvs
+		.filter((cv) => !cv.deleted_at && cv.status !== 'deleted')
+		.slice(0, MAX_CVS);
 }
 
 export function parseLines(text: string): string[] {

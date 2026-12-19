@@ -43,6 +43,11 @@ const (
 		to_jsonb(skills)::text, source_snippet, confidence::float8, status,
 		fact_bank_item_id::text, reviewed_at, created_at, updated_at`
 
+	bankProfileProposalColumns = `id::text, thread_id::text, scope_key, operation,
+		target_fact_id::text, target_fact_version, kind, before::text,
+		proposed::text, evidence::text, rationale, status,
+		fact_bank_item_id::text, reviewed_at, created_at, updated_at`
+
 	cvColumns = `id::text, file_name, role_tag, mime_type, size_bytes, sha256,
 		r2_object_key, status, parse_error, include_in_ai_memory, uploaded_at,
 		parsed_at, deleted_at, version, created_at, updated_at`
@@ -323,6 +328,44 @@ func scanProposal(sc rowScanner) (FactProposal, error) {
 	p.Bullets = decodeStringList(bullets)
 	p.Skills = decodeStringList(skills)
 	p.FactBankItemID = strPtr(factBankID)
+	p.ReviewedAt = timePtr(reviewedAt)
+	return p, nil
+}
+
+func decodeNullableJSON(raw sql.NullString) json.RawMessage {
+	if !raw.Valid || strings.TrimSpace(raw.String) == "" {
+		return nil
+	}
+	return json.RawMessage(raw.String)
+}
+
+func scanBankProfileProposal(sc rowScanner) (BankProfileProposal, error) {
+	var (
+		p                          BankProfileProposal
+		threadID, targetID, factID sql.NullString
+		targetVersion              sql.NullInt64
+		before, proposed, evidence sql.NullString
+		reviewedAt                 sql.NullTime
+	)
+	err := sc.Scan(
+		&p.ID, &threadID, &p.Scope, &p.Operation,
+		&targetID, &targetVersion, &p.Kind, &before,
+		&proposed, &evidence, &p.Rationale, &p.Status,
+		&factID, &reviewedAt, &p.CreatedAt, &p.UpdatedAt,
+	)
+	if err != nil {
+		return BankProfileProposal{}, err
+	}
+	p.ThreadID = strPtr(threadID)
+	p.TargetFactID = strPtr(targetID)
+	p.TargetFactVersion = intPtr(targetVersion)
+	p.Before = decodeNullableJSON(before)
+	p.Proposed = decodeNullableJSON(proposed)
+	p.Evidence = decodeNullableJSON(evidence)
+	if len(p.Evidence) == 0 {
+		p.Evidence = json.RawMessage(`[]`)
+	}
+	p.FactBankItemID = strPtr(factID)
 	p.ReviewedAt = timePtr(reviewedAt)
 	return p, nil
 }
@@ -1150,6 +1193,263 @@ func (s *Store) RejectProposal(ctx context.Context, userID, proposalID string) (
 	}
 	if err := tx.Commit(); err != nil {
 		return FactProposal{}, err
+	}
+	return proposal, nil
+}
+
+// ListBankProfileProposals lists AI-generated fact proposals by status and
+// optional scope ("profile" or a CV UUID).
+func (s *Store) ListBankProfileProposals(
+	ctx context.Context,
+	userID, status string,
+	scope *string,
+	limit, offset int,
+) ([]BankProfileProposal, int, error) {
+	where := []string{"user_id = $1::uuid", "status = $2"}
+	args := []any{userID, status}
+	if scope != nil {
+		args = append(args, *scope)
+		where = append(where, fmt.Sprintf("scope_key = $%d", len(args)))
+	}
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT count(*) FROM app.bank_profile_proposal WHERE `+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	queryArgs := append(append([]any{}, args...), limit, offset)
+	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
+		SELECT %s FROM app.bank_profile_proposal
+		WHERE %s
+		ORDER BY created_at DESC, id DESC
+		LIMIT $%d OFFSET $%d`, bankProfileProposalColumns, whereSQL, len(args)+1, len(args)+2),
+		queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	proposals := make([]BankProfileProposal, 0)
+	for rows.Next() {
+		p, err := scanBankProfileProposal(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		proposals = append(proposals, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return proposals, total, nil
+}
+
+// ApproveBankProfileProposal atomically applies a pending AI proposal after
+// reviewer edits. New facts insert verified rows with source=ai; edits require
+// the target fact to still be at the proposal's base version and bump version.
+// Re-approving an approved proposal is idempotent.
+func (s *Store) ApproveBankProfileProposal(
+	ctx context.Context,
+	userID, proposalID string,
+	in bankProfileProposalApproveInput,
+) (BankProfileProposalReviewResult, error) {
+	versionArg, err := validateBankProfileApproveVersion(in)
+	if err != nil {
+		return BankProfileProposalReviewResult{}, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return BankProfileProposalReviewResult{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	proposal, err := scanBankProfileProposal(tx.QueryRowContext(ctx, `
+		SELECT `+bankProfileProposalColumns+` FROM app.bank_profile_proposal
+		WHERE id = $1::uuid AND user_id = $2::uuid
+		FOR UPDATE`, proposalID, userID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return BankProfileProposalReviewResult{}, ErrNotFound
+	}
+	if err != nil {
+		return BankProfileProposalReviewResult{}, err
+	}
+	switch proposal.Status {
+	case "approved":
+		var fact *Fact
+		if proposal.FactBankItemID != nil {
+			row, err := scanFact(tx.QueryRowContext(ctx, `
+				SELECT `+factColumns+` FROM app.fact_bank_item
+				WHERE id = $1::uuid AND user_id = $2::uuid AND deleted_at IS NULL`,
+				*proposal.FactBankItemID, userID))
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return BankProfileProposalReviewResult{}, err
+			}
+			if err == nil {
+				fact = &row
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return BankProfileProposalReviewResult{}, err
+		}
+		return BankProfileProposalReviewResult{Proposal: proposal, Fact: fact}, nil
+	case "rejected":
+		return BankProfileProposalReviewResult{}, ErrProposalReviewed
+	}
+
+	var sourceCV *string
+	if proposal.Operation == "new" && proposal.Scope != "profile" {
+		scope := strings.ToLower(proposal.Scope)
+		if !validUUID(scope) {
+			return BankProfileProposalReviewResult{}, validationErr("proposal scope is invalid")
+		}
+		if err := s.cvOwned(ctx, tx, userID, scope); err != nil {
+			return BankProfileProposalReviewResult{}, err
+		}
+		sourceCV = &scope
+	}
+	create, err := mergeBankProfileProposalInput(proposal.Proposed, in, sourceCV)
+	if err != nil {
+		return BankProfileProposalReviewResult{}, err
+	}
+
+	meta := map[string]any{
+		"bank_profile_proposal_id": proposal.ID,
+		"proposal_operation":       proposal.Operation,
+		"scope":                    proposal.Scope,
+		"rationale":                proposal.Rationale,
+	}
+	if len(proposal.Evidence) > 0 && len(proposal.Evidence) <= 12<<10 {
+		meta["evidence"] = json.RawMessage(proposal.Evidence)
+	}
+	metadataJSON, err := json.Marshal(meta)
+	if err != nil {
+		return BankProfileProposalReviewResult{}, err
+	}
+
+	var fact Fact
+	if proposal.Operation == "edit" {
+		if proposal.TargetFactID == nil || proposal.TargetFactVersion == nil {
+			return BankProfileProposalReviewResult{}, validationErr("proposal is invalid")
+		}
+		current, err := scanFact(tx.QueryRowContext(ctx, `
+			SELECT `+factColumns+` FROM app.fact_bank_item
+			WHERE id = $1::uuid AND user_id = $2::uuid AND deleted_at IS NULL
+			FOR UPDATE`, *proposal.TargetFactID, userID))
+		if errors.Is(err, sql.ErrNoRows) {
+			return BankProfileProposalReviewResult{}, ErrNotFound
+		}
+		if err != nil {
+			return BankProfileProposalReviewResult{}, err
+		}
+		if !current.Verified || current.Version != *proposal.TargetFactVersion {
+			return BankProfileProposalReviewResult{}, ErrVersionConflict
+		}
+		if versionArg != nil && *versionArg != current.Version {
+			return BankProfileProposalReviewResult{}, ErrVersionConflict
+		}
+		fact, err = scanFact(tx.QueryRowContext(ctx, `
+			UPDATE app.fact_bank_item
+			SET kind = $1, organization = $2, title = $3, location = $4,
+			    start_date = $5::date, end_date = $6::date, is_current = $7,
+			    bullets = $8::jsonb,
+			    skills = ARRAY(SELECT jsonb_array_elements_text($9::jsonb)),
+			    verified = true,
+			    verified_at = COALESCE(verified_at, now()),
+			    metadata = metadata || $10::jsonb,
+			    version = version + 1
+			WHERE id = $11::uuid AND user_id = $12::uuid
+			  AND deleted_at IS NULL AND version = $13
+			RETURNING `+factColumns,
+			create.Kind, nullableString(create.Organization),
+			nullableString(create.Title), nullableString(create.Location),
+			nullableString(create.StartDate), nullableString(create.EndDate),
+			create.IsCurrent, jsonList(create.Bullets), jsonList(create.Skills),
+			string(metadataJSON), current.ID, userID, current.Version))
+		if errors.Is(err, sql.ErrNoRows) {
+			return BankProfileProposalReviewResult{}, ErrVersionConflict
+		}
+		if err != nil {
+			return BankProfileProposalReviewResult{}, err
+		}
+	} else if proposal.Operation == "new" {
+		fact, err = scanFact(tx.QueryRowContext(ctx, `
+			INSERT INTO app.fact_bank_item (
+				user_id, kind, organization, title, location, start_date, end_date,
+				is_current, bullets, skills, source_cv_id, source, verified,
+				verified_at, metadata
+			) VALUES (
+				$1::uuid, $2, $3, $4, $5, $6::date, $7::date,
+				$8, $9::jsonb,
+				ARRAY(SELECT jsonb_array_elements_text($10::jsonb)),
+				$11::uuid, $12, true, now(), $13::jsonb
+			) RETURNING `+factColumns,
+			userID, create.Kind, nullableString(create.Organization),
+			nullableString(create.Title), nullableString(create.Location),
+			nullableString(create.StartDate), nullableString(create.EndDate),
+			create.IsCurrent, jsonList(create.Bullets), jsonList(create.Skills),
+			nullableString(sourceCV), create.Source, string(metadataJSON)))
+		if err != nil {
+			return BankProfileProposalReviewResult{}, err
+		}
+	} else {
+		return BankProfileProposalReviewResult{}, validationErr("proposal operation is invalid")
+	}
+
+	updatedProposal, err := scanBankProfileProposal(tx.QueryRowContext(ctx, `
+		UPDATE app.bank_profile_proposal
+		SET status = 'approved', fact_bank_item_id = $3::uuid, reviewed_at = now()
+		WHERE id = $1::uuid AND user_id = $2::uuid AND status = 'pending'
+		RETURNING `+bankProfileProposalColumns, proposalID, userID, fact.ID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return BankProfileProposalReviewResult{}, ErrProposalReviewed
+	}
+	if err != nil {
+		return BankProfileProposalReviewResult{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return BankProfileProposalReviewResult{}, err
+	}
+	return BankProfileProposalReviewResult{Proposal: updatedProposal, Fact: &fact}, nil
+}
+
+// RejectBankProfileProposal discards a pending AI proposal; repeated
+// rejections are idempotent and approved proposals cannot be rejected.
+func (s *Store) RejectBankProfileProposal(
+	ctx context.Context,
+	userID, proposalID string,
+) (BankProfileProposal, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return BankProfileProposal{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	proposal, err := scanBankProfileProposal(tx.QueryRowContext(ctx, `
+		SELECT `+bankProfileProposalColumns+` FROM app.bank_profile_proposal
+		WHERE id = $1::uuid AND user_id = $2::uuid
+		FOR UPDATE`, proposalID, userID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return BankProfileProposal{}, ErrNotFound
+	}
+	if err != nil {
+		return BankProfileProposal{}, err
+	}
+	switch proposal.Status {
+	case "rejected":
+		if err := tx.Commit(); err != nil {
+			return BankProfileProposal{}, err
+		}
+		return proposal, nil
+	case "approved":
+		return BankProfileProposal{}, ErrProposalReviewed
+	}
+	proposal, err = scanBankProfileProposal(tx.QueryRowContext(ctx, `
+		UPDATE app.bank_profile_proposal
+		SET status = 'rejected', reviewed_at = now()
+		WHERE id = $1::uuid AND user_id = $2::uuid AND status = 'pending'
+		RETURNING `+bankProfileProposalColumns, proposalID, userID))
+	if err != nil {
+		return BankProfileProposal{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return BankProfileProposal{}, err
 	}
 	return proposal, nil
 }

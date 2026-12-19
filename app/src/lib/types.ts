@@ -136,6 +136,74 @@ export interface FactProposalReviewResult {
 	fact: Fact | null;
 }
 
+export type BankProfileScopeValue = 'profile' | string;
+
+export interface BankProfileFactFields {
+	kind: FactKind;
+	organization: string | null;
+	title: string | null;
+	location: string | null;
+	start_date: string | null;
+	end_date: string | null;
+	is_current: boolean;
+	bullets: string[];
+	skills: string[];
+}
+
+export interface BankProfileEvidence {
+	source: 'user_message' | 'approved_fact' | 'profile';
+	quote: string;
+	fact_id?: string | null;
+}
+
+export interface BankProfileProposal {
+	id: string;
+	thread_id: string | null;
+	scope: string;
+	operation: 'edit' | 'new';
+	target_fact_id: string | null;
+	target_fact_version: number | null;
+	kind: FactKind;
+	before: BankProfileFactFields | null;
+	proposed: BankProfileFactFields;
+	evidence: BankProfileEvidence[];
+	rationale: string;
+	status: 'pending' | 'approved' | 'rejected';
+	fact_bank_item_id: string | null;
+	reviewed_at: string | null;
+	created_at: string;
+	updated_at: string;
+}
+
+export interface BankProfileProposalReviewResult {
+	proposal: BankProfileProposal;
+	fact: Fact | null;
+}
+
+export interface BankProfileChatMessage {
+	id: string;
+	role: 'user' | 'assistant';
+	kind: 'message' | 'question' | 'guardrail' | 'error';
+	content: string;
+	created_at: string;
+}
+
+export interface BankProfileChatResponse {
+	thread_id: string;
+	scope: string;
+	status: 'idle' | 'interrupted' | 'canceled';
+	interrupted: boolean;
+	reply: string;
+	question: string;
+	proposals: BankProfileProposal[];
+}
+
+export interface BankProfileChatHistory {
+	scope: string;
+	status: 'idle' | 'interrupted' | 'canceled';
+	messages: BankProfileChatMessage[];
+}
+
 export interface ListResponse<T> {
 	items: T[];
 	limit: number;

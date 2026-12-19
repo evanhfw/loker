@@ -37,6 +37,7 @@ interface GoRequestOptions {
 	headers?: Record<string, string>;
 	csrf?: boolean;
 	redirect?: RequestRedirect;
+	timeoutMs?: number;
 }
 
 export class GoRequestError extends Error {
@@ -152,18 +153,23 @@ export function userFacingError(status: number, payload: unknown): string {
 		payload && typeof payload === 'object' && 'error' in payload && typeof payload.error === 'string'
 			? payload.error
 			: '';
-	if (status === 400) return apiError || 'Please check your input and try again.';
+	const apiMessage =
+		payload && typeof payload === 'object' && 'message' in payload && typeof payload.message === 'string'
+			? payload.message
+			: '';
+	if (status === 400) return apiMessage || apiError || 'Please check your input and try again.';
 	if (status === 401) return 'Your session expired. Please sign in again.';
 	if (status === 403) return 'Your request could not be verified. Refresh and try again.';
-	if (status === 404) return 'That item could not be found.';
-	if (status === 409) return apiError || 'This item changed. Refresh and try again.';
+	if (status === 404) return apiMessage || apiError || 'That item could not be found.';
+	if (status === 409) return apiMessage || apiError || 'This item changed. Refresh and try again.';
 	if (status === 413) return 'File must be 2 MB or smaller.';
-	if (status === 429) return 'Too many attempts. Please wait and try again.';
+	if (status === 429) return apiMessage || apiError || 'Too many attempts. Please wait and try again.';
+	if (status === 504) return apiMessage || 'The assistant took too long. Please try again.';
 	if (status >= 500) {
 		if (apiError.includes('storage unavailable')) {
 			return 'CV storage is not available right now. Please try again later.';
 		}
-		return 'Service is temporarily unavailable. Please try again.';
+		return apiMessage || apiError || 'Service is temporarily unavailable. Please try again.';
 	}
 	return 'Something went wrong. Please try again.';
 }
@@ -280,7 +286,7 @@ export class GoClient {
 			headers,
 			body,
 			redirect: options.redirect ?? 'follow',
-			signal: AbortSignal.timeout(this.timeoutMs),
+			signal: AbortSignal.timeout(options.timeoutMs ?? this.timeoutMs),
 		});
 		this.applySetCookies(response.headers);
 		return response;
