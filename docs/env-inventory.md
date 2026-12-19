@@ -123,6 +123,7 @@ emails, tokens, CV text, prompts, or object keys. See [`security.md`](security.m
 | `WORKER_RETRY_BASE_SECONDS` / `WORKER_RETRY_MAX_SECONDS` | Python worker | Exponential retry backoff base/cap (`30`/`3600` default) | `STAGING_ENV` / `PROD_ENV` | No | Tune only for queue backlog/outage policy |
 | `WORKER_MAX_JOBS_PER_TICK` | Python worker | Jobs drained per poll tick (`10` default) | `STAGING_ENV` / `PROD_ENV` | No | Keep bounded to avoid starving heartbeat/metrics |
 | `WORKER_ALERT_WEBHOOK_URL` | Python worker | Optional dead-letter webhook; sends safe metadata only (no payload/PII) | `STAGING_ENV` / `PROD_ENV` | **Yes** | Treat URL as secret; rotate at webhook provider/update env/restart `worker`; blank to disable |
+| `GO_API_URL` | Web SSR, Python AI/worker | Go API base URL; worker calls public `GET /v1/jobs` for Daily Picks candidates. Compose sets the internal API origin for worker; host env values are for local dev | `STAGING_ENV` / `PROD_ENV` | No | Internal HTTP origin only; no secret; keep aligned with API service names |
 | `LOKER_PG_HOST` | ELT/dbt on z6 | Postgres host for ELT/dbt (`127.0.0.1` default in profile) | `Z6_ELT_ENV` | No | Keep tunnel/host topology per [`database.md`](database.md) |
 | `LOKER_PG_PORT` | ELT/dbt on z6 | Postgres port | `Z6_ELT_ENV` | No | Match host tunnel/Postgres port |
 | `LOKER_PG_USER` | ELT/dbt on z6 | ELT DB role (`loker_etl`) | `Z6_ELT_ENV` | No | Least-privilege ELT role |

@@ -25,6 +25,7 @@ from .cv_processor import CVJobError, CVParseProcessor, CVProcessorConfig, CV_PA
 from .cv_repository import CVRepository
 from .cv_storage import ObjectStorage, open_object_storage
 from .config import load_email_config
+from .daily_picks import DailyPicksService, create_daily_picks_service
 from .email_outbox import EmailOutboxProcessor, EmailOutboxStore
 from .email_provider import FixedWindowRateLimiter, build_sender
 from .metrics import Metrics
@@ -107,6 +108,7 @@ class Worker:
         max_jobs_per_tick: int = 10,
         worker_id: str | None = None,
         email_processor: EmailOutboxProcessor | None = None,
+        daily_picks_service: DailyPicksService | None = None,
     ):
         self.state = state
         self.metrics = metrics
@@ -121,8 +123,10 @@ class Worker:
             f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
         )
         self.email_processor = email_processor
+        self.daily_picks_service = daily_picks_service
         self.last_processed = 0
         self.last_emails_processed = 0
+        self.last_daily_picks_status = "disabled"
 
     def _alert_dead(self, *, job_id: str, job_kind: str, attempts: int, error_code: str) -> None:
         self.metrics.record_dead_letter(job_kind)
@@ -356,6 +360,24 @@ class Worker:
                 "email outbox drain failed", extra={"error_type": type(exc).__name__}
             )
 
+    def _run_daily_picks(self) -> None:
+        self.last_daily_picks_status = "disabled"
+        if self.daily_picks_service is None:
+            return
+        try:
+            result = self.daily_picks_service.run_due()
+        except Exception as exc:  # noqa: BLE001 - Daily Picks outage must not crash worker
+            self.last_daily_picks_status = "failed"
+            self.metrics.record_daily_picks_run("failed")
+            self.logger.warning(
+                "daily picks run failed", extra={"error_type": type(exc).__name__}
+            )
+            return
+        status = str(result.get("status") or "unknown")
+        self.last_daily_picks_status = status
+        if status in {"ok", "failed"}:
+            self.metrics.record_daily_picks_run(status)
+
     def tick(self) -> None:
         self.metrics.set_worker_heartbeat(time.time())
         with self.state.tracer.start_as_current_span("worker.poll") as span:
@@ -369,9 +391,11 @@ class Worker:
                 )
             span.set_attribute("loker.queue.probe_ok", probe_ok)
             self._drain_queue()
+            self._run_daily_picks()
             self._drain_email()
             span.set_attribute("loker.worker.jobs_processed", self.last_processed)
             span.set_attribute("loker.worker.emails_processed", self.last_emails_processed)
+            span.set_attribute("loker.worker.daily_picks_status", self.last_daily_picks_status)
             self.logger.info("worker heartbeat", extra={"worker_status": "alive"})
 
     def run(self, stop_event: threading.Event) -> None:
@@ -402,6 +426,7 @@ def main() -> None:
     storage: ObjectStorage | None = None
     alerter: DeadLetterAlerter | None = None
     email_processor: EmailOutboxProcessor | None = None
+    daily_picks_service: DailyPicksService | None = None
     if queue_dsn:
         try:
             queue_store = QueueStore(
@@ -425,13 +450,14 @@ def main() -> None:
             )
             email_config = load_email_config()
             email_sender = build_sender(email_config, logger=logger)
+            email_store = EmailOutboxStore(
+                queue_dsn,
+                lease_seconds=worker_lease_seconds(),
+                retry_base_seconds=email_config.retry_base_seconds,
+                retry_max_seconds=email_config.retry_max_seconds,
+            )
             email_processor = EmailOutboxProcessor(
-                EmailOutboxStore(
-                    queue_dsn,
-                    lease_seconds=worker_lease_seconds(),
-                    retry_base_seconds=email_config.retry_base_seconds,
-                    retry_max_seconds=email_config.retry_max_seconds,
-                ),
+                email_store,
                 email_sender,
                 metrics=metrics,
                 tracer=state.tracer,
@@ -440,6 +466,18 @@ def main() -> None:
                 max_per_tick=email_config.max_per_tick,
                 worker_id=f"{socket.gethostname()}:{os.getpid()}",
             )
+            go_api_url = (os.getenv("GO_API_URL") or "").strip()
+            if go_api_url:
+                daily_picks_service = create_daily_picks_service(
+                    queue_dsn,
+                    go_api_url=go_api_url,
+                    outbox=email_store,
+                    email_config=email_config,
+                    tracer=state.tracer,
+                    log=logger,
+                )
+            else:
+                logger.info("daily picks disabled; GO_API_URL not set")
         except Exception as exc:  # noqa: BLE001 - malformed config should be visible
             logger.error("cv worker configuration invalid", extra={"error_type": type(exc).__name__})
             server.stop()
@@ -458,6 +496,7 @@ def main() -> None:
         max_jobs_per_tick=worker_max_jobs_per_tick(),
         worker_id=f"{socket.gethostname()}:{os.getpid()}",
         email_processor=email_processor,
+        daily_picks_service=daily_picks_service,
     )
     stop = threading.Event()
 
@@ -478,6 +517,8 @@ def main() -> None:
             alerter.close()
         if email_processor is not None:
             email_processor.close()
+        if daily_picks_service is not None:
+            daily_picks_service.close()
         if storage is not None:
             storage.close()
         server.stop()

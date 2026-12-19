@@ -67,6 +67,11 @@ export function publicApiBase(source: Record<string, string | undefined> = proce
 	return isHttpOrigin(raw) ? raw : '';
 }
 
+export function publicWebOrigin(source: Record<string, string | undefined> = process.env): string {
+	const raw = (source.PUBLIC_WEB_ORIGIN || '').trim().replace(/\/+$/, '');
+	return isHttpOrigin(raw) ? raw : '';
+}
+
 export function publicAppOrigin(
 	fallbackOrigin: string,
 	source: Record<string, string | undefined> = process.env,

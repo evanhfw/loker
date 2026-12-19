@@ -48,6 +48,11 @@ SAFE_LOG_FIELDS = (
     "provider",
     "event_type",
     "recipient_count",
+    "run_date",
+    "users_processed",
+    "picks_created",
+    "digests_enqueued",
+    "picks_expired",
 )
 
 

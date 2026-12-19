@@ -152,6 +152,12 @@ class Metrics:
             buckets=JOB_BUCKETS,
             registry=self.registry,
         )
+        self.daily_picks_runs = Counter(
+            "loker_daily_picks_runs_total",
+            "Total Daily Picks generation runs by status.",
+            ["service", "env", "status"],
+            registry=self.registry,
+        )
 
     def observe_http(self, method: str, route: str, status: int, duration_seconds: float) -> None:
         labels = {"service": self.service, "env": self.env, "method": method, "route": route or "unmatched"}
@@ -200,6 +206,11 @@ class Metrics:
             env=self.env,
             operation=operation or "unknown",
             code=code or "storage_error",
+        ).inc()
+
+    def record_daily_picks_run(self, status: str) -> None:
+        self.daily_picks_runs.labels(
+            service=self.service, env=self.env, status=status or "unknown"
         ).inc()
 
     def record_dead_letter(self, job_kind: str) -> None:

@@ -27,6 +27,21 @@
 						Onboarding
 					</a>
 					<a
+						href="/picks"
+						class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+						aria-label={data.dailyPicks && data.dailyPicks.unreviewed_count > 0
+							? `Jobs, ${data.dailyPicks.unreviewed_count} unreviewed Daily Picks`
+							: 'Jobs'}
+					>
+						Jobs
+						{#if data.dailyPicks && data.dailyPicks.unreviewed_count > 0}
+							<span
+								class="inline-block h-2 w-2 rounded-full bg-indigo-600"
+								aria-hidden="true"
+							></span>
+						{/if}
+					</a>
+					<a
 						href="/profile"
 						class="rounded-lg px-3 py-1.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
 					>

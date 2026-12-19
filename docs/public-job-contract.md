@@ -124,7 +124,9 @@ writes to `loker`.
 Endpoints (see `go/cmd/api/jobs.go`):
 
 - `GET /v1/jobs?limit=20` — active safe jobs, newest first; `limit` 1..100
-  (default 20). Returns `{"jobs": [...], "count": N}`.
+  (default 20) and optional `offset` 0..100000 (default 0, used by the
+  Python worker to page Daily Picks candidates). Returns
+  `{"jobs": [...], "count": N, "offset": M}`.
 - `GET /v1/jobs/{slug}` — one safe job or 404. If `ELT_DATABASE_URL` is
   configured and the slug is closed/stale/expired, returns `410` with tombstone
   metadata (`status`, `status_reason`, `last_checked_at`, `apply_disabled`).

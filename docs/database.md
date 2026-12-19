@@ -191,6 +191,17 @@ only for the documented retention window (`R2_BACKUP_RETENTION_DAYS`, default
 30 days) and are not queried by the app; see [`security.md`](security.md) for the
 privacy/legal backup policy.
 
+Migration `0009_daily_picks.sql` adds `daily_pick.expires_at` (default now + 7
+days, backfilled for existing rows), `viewed_at`, `dismissed_at`,
+`reason_details` (JSONB why facets), and the dismissal reason check
+(`not_relevant|wrong_role|wrong_location|wrong_level|other`). It adds indexes
+for user/status, user/job, and expiry cleanup, creates `app.daily_pick_run`
+(one row per WIB date with run status/counts/error type), and grants
+`loker_ai*` DELETE on `app.daily_pick` (TTL cleanup) plus run-table
+SELECT/INSERT/UPDATE. Dismissed rows stay as durable exclusions while expired
+non-dismissed picks are cleaned up; `loker_api*` and `loker_web_ro*` can read
+the run table.
+
 Migration `0003_embeddings.sql` adds schema `loker_vectors` (`job_embedding`, `profile_embedding`, `sync_run`, owner-privilege `profile_source` view) for job and profile 1024-dim vectors with model/version/dim/content_hash. App roles get local `SELECT`; only `loker_embed_sync*` writes via the z6 batch sync. See [`embeddings.md`](embeddings.md).
 
 ELT migration `0009_freshness_v2.sql` adds `last_checked_at`/`closed_at`/`status_reason` to `silver.job`, `ops.close_report`, `ops.sweep_budget`, and narrow `loker_api*` grants for close-report writes and tombstone reads; `0004_gold_public_read.sql` remains the public-read boundary.

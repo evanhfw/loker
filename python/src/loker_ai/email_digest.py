@@ -242,21 +242,23 @@ class PostgresDigestRepository:
             cur.execute(
                 """
                 WITH latest AS (
-                  SELECT max(pick_date) AS pick_date
-                  FROM app.daily_pick
-                  WHERE user_id = %s
-                    AND status IN ('new', 'viewed', 'saved')
+                  SELECT max(dp.pick_date) AS pick_date
+                  FROM app.daily_pick dp
+                  WHERE dp.user_id = %s
+                    AND dp.status IN ('new', 'viewed', 'saved')
+                    AND dp.expires_at > now()
                 )
-                SELECT pick_date::text AS pick_date,
-                       rank,
-                       job_key,
-                       reason,
-                       job_snapshot
-                FROM app.daily_pick, latest
-                WHERE user_id = %s
-                  AND status IN ('new', 'viewed', 'saved')
-                  AND pick_date = latest.pick_date
-                ORDER BY rank ASC, job_key ASC
+                SELECT dp.pick_date::text AS pick_date,
+                       dp.rank,
+                       dp.job_key,
+                       dp.reason,
+                       dp.job_snapshot
+                FROM app.daily_pick dp
+                JOIN latest ON dp.pick_date = latest.pick_date
+                WHERE dp.user_id = %s
+                  AND dp.status IN ('new', 'viewed', 'saved')
+                  AND dp.expires_at > now()
+                ORDER BY dp.rank ASC, dp.job_key ASC
                 LIMIT 5
                 """,
                 (user_id, user_id),

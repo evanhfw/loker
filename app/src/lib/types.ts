@@ -10,6 +10,13 @@ export type FactKind =
 export type WorkSetup = 'remote' | 'hybrid' | 'onsite';
 export type PreferredLevel = 'internship' | 'entry' | 'mid' | 'senior' | 'lead';
 export type DailyPicksCadence = 'daily' | 'weekly' | 'off';
+export type DailyPickStatus = 'new' | 'viewed' | 'saved' | 'dismissed' | 'applied';
+export type DismissReason =
+	| 'not_relevant'
+	| 'wrong_role'
+	| 'wrong_location'
+	| 'wrong_level'
+	| 'other';
 
 export interface User {
 	id: string;
@@ -134,6 +141,58 @@ export interface ListResponse<T> {
 	offset: number;
 	total: number;
 	has_more: boolean;
+}
+
+export interface JobSnapshot {
+	job_key?: number;
+	slug?: string;
+	title?: string;
+	company?: string;
+	location?: string;
+	work_arrangement?: string;
+	employment_type?: string;
+	salary_display?: string;
+	summary?: string;
+	skill_tags?: string[];
+	apply_url?: string;
+	role_family?: string | null;
+	level?: string | null;
+	posted_at?: string;
+	[key: string]: unknown;
+}
+
+export interface DailyPickWhy {
+	skills: string[];
+	role?: string;
+	location?: string;
+	level?: string;
+}
+
+export interface DailyPick {
+	id: string;
+	job_key: number;
+	pick_date: string;
+	rank: number;
+	reason: string;
+	matched_skills: string[];
+	why: DailyPickWhy;
+	status: DailyPickStatus;
+	dismissed_reason: DismissReason | null;
+	job_snapshot: JobSnapshot;
+	viewed_at: string | null;
+	dismissed_at: string | null;
+	expires_at: string;
+	created_at: string;
+	updated_at: string;
+}
+
+export interface DailyPicksFeed {
+	pick_date: string;
+	timezone: string;
+	items: DailyPick[];
+	total: number;
+	unreviewed_count: number;
+	reviewed: boolean;
 }
 
 export interface EditableFact {
