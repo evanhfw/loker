@@ -1,0 +1,34 @@
+// Reference Alloy pipeline for Loker JSON logs.
+// Merge the loki.process block into the existing log discovery/forwarding
+// pipeline on sumo-jkt. All Loker services write one JSON object per line with
+// top-level service, env, version, trace_id, and span_id fields.
+
+loki.process "loker_json" {
+  stage.json {
+    expressions = {
+      service  = "service",
+      env      = "env",
+      trace_id = "trace_id",
+      span_id  = "span_id",
+    }
+  }
+
+  // Low-cardinality Loki labels: service=loker-{api,ai,worker,web,app},
+  // env=development|staging|production|test.
+  stage.labels {
+    values = {
+      service = "",
+      env     = "",
+    }
+  }
+
+  // Keep trace correlation IDs as structured metadata instead of index labels.
+  stage.structured_metadata {
+    values = {
+      trace_id = "",
+      span_id  = "",
+    }
+  }
+
+  forward_to = [/* existing Loki write receiver */]
+}

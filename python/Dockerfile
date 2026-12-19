@@ -24,7 +24,7 @@ ENV PYTHONPATH=/opt/loker-deps \
 COPY --from=builder /opt/loker-deps /opt/loker-deps
 
 USER nonroot:nonroot
-EXPOSE 8080
+EXPOSE 8080 9100
 
 ENTRYPOINT ["/usr/bin/python3"]
 # Same image runs the worker with: command ["-m", "loker_ai.worker"]

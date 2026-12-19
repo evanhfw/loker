@@ -1,0 +1,153 @@
+# Observability
+
+All Loker services emit OpenTelemetry traces to Alloy, Prometheus metrics on
+`/metrics`, and one JSON log object per line to stdout. Alloy forwards traces to
+Tempo; logs are parsed for Loki labels and trace correlation; Prometheus scrapes
+the `/metrics` endpoints.
+
+## Pipeline
+
+| Stage | Endpoint / location | Notes |
+| --- | --- | --- |
+| OTLP HTTP (apps → Alloy) | `http://100.105.109.12:4318` (`/v1/traces` appended) | Default `OTEL_EXPORTER_OTLP_ENDPOINT` |
+| OTLP gRPC (apps → Alloy) | `100.105.109.12:4317` | Supported by Alloy; apps use HTTP |
+| Alloy → Tempo | loopback `4327`/`4328` | Existing host config |
+| Tempo UI/API | `127.0.0.1:3320` | Grafana datasource `tempo` |
+| Metrics scrape | each service's `/metrics` | Grafana/Prometheus datasource `prometheus` |
+| Logs | Docker stdout JSON → Alloy → Loki | Grafana datasource `loki` |
+
+Service names (resource `service.name`, JSON log `service`, and Prometheus
+`service` label):
+
+| Service | Default name | Metrics endpoint | Notes |
+| --- | --- | --- | --- |
+| Astro public web | `loker-web` | `:4321/metrics` | Server OTel middleware; `/api/status` calls Go with trace context |
+| SvelteKit app | `loker-app` | `:3000/metrics` | Server OTel `handle` hook; `handleError` logs safe error type only |
+| Go API | `loker-api` | `:8080/metrics` | HTTP server/client spans, W3C propagation, `otelpgx` Postgres query spans, `GET /readyz` runs `SELECT 1` |
+| Python AI API | `loker-ai` | `:8080/metrics` | FastAPI instrumentation, `httpx`/`psycopg` instrumentation, Go client propagates W3C context |
+| Python worker | `loker-worker` | `:9100/metrics` | Heartbeat gauge, queue probe, `worker.poll`/`queue.probe`/`job.process` spans |
+
+Smoke path: `web` request middleware starts a server span and propagates
+`traceparent` through `GET /api/status` → Go `GET /api/v1/status` → AI
+`GET /api/v1/ai/ping`. All three services attach `trace_id`/`span_id` to their
+JSON logs so Loki can be filtered by trace ID.
+
+## Environment variables
+
+| Variable | Used by | Purpose |
+| --- | --- | --- |
+| `APP_ENV` | all | Normalized to `development`, `staging`, `production`, or `test`; used as `env` label / `deployment.environment.name` |
+| `APP_VERSION` | all | `version` in logs and `service.version` in traces (`SERVICE_VERSION` also accepted) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | all | Base OTLP/HTTP URL, e.g. `http://100.105.109.12:4318`; `/v1/traces` is appended |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | all | Per-signal full URL override (no path appended) |
+| `OTEL_SDK_DISABLED` | all | `true` disables trace exporters cleanly |
+| `OTEL_TRACES_EXPORTER` | all | `none` also disables trace exporters |
+| `OTEL_SERVICE_NAME` | all | Optional override; normally leave unset so each service keeps its `loker-*` name |
+| `AI_BASE_URL` | Go API | Python AI base URL for `/api/v1/status` |
+| `GO_API_URL` | web, Python | Go API base URL for server-side calls; tracing headers are injected |
+| `DATABASE_URL` | Go API | Postgres DSN; enables query spans and connection gauges |
+| `QUEUE_DATABASE_URL` / `DATABASE_URL` | Python worker | Postgres DSN for the queue probe (`QUEUE_DATABASE_URL` preferred) |
+| `QUEUE_TABLE` | Python worker | Queue table for depth/age probe, default `job_queue` (expects `status`, `created_at`) |
+| `WORKER_METRICS_PORT` / `WORKER_METRICS_HOST` | Python worker | Worker `/metrics` + `/healthz` listener, defaults `9100` / `0.0.0.0` |
+| `WORKER_POLL_INTERVAL_SECONDS` | Python worker | Heartbeat/queue probe interval, default `30` |
+| `LLM_SPEND_CAP_USD` | Python AI/worker | Spend cap gauge and 80% alert threshold; `0`/unset disables cap alert |
+
+### Local / dev disable
+
+Exporters are off by default when `OTEL_EXPORTER_OTLP_ENDPOINT` is empty. To
+explicitly disable while keeping an endpoint in the environment, set
+`OTEL_SDK_DISABLED=true` or `OTEL_TRACES_EXPORTER=none`. Metrics and structured
+JSON logs continue to work and no network export is attempted.
+
+## Labels, metrics, and correlation
+
+- **Loki labels** (low cardinality): `service=loker-{web,app,api,ai,worker}` and
+  `env=development|staging|production|test`. `trace_id`/`span_id` are kept as
+  structured metadata by the Alloy pipeline in `observability/alloy/loker-logs.alloy`.
+- **Prometheus**: every custom metric includes `service` and `env` labels.
+  Metric catalog:
+  - `loker_http_requests_total{method,route,status}` and
+    `loker_http_request_duration_seconds{method,route}` (Go, Python API, web, app)
+  - `loker_db_connections_{open,in_use,idle,max}` (Go API)
+  - `loker_queue_depth{queue,state}` and `loker_queue_oldest_age_seconds{queue}` (worker)
+  - `loker_worker_heartbeat_timestamp_seconds`, `loker_worker_jobs_total{job_kind,status}`,
+    `loker_worker_job_duration_seconds{job_kind}` (worker)
+  - `loker_llm_calls_total{model,status}`, `loker_llm_tokens_total{model,token_type}`,
+    `loker_llm_call_duration_seconds{model}`, `loker_llm_cost_usd_total{model}`,
+    `loker_llm_spend_cap_usd` (Python AI)
+- **Trace attributes**: `service.name`, `service.version`,
+  `deployment.environment.name`; HTTP spans use method/route/status only.
+- **Log fields**: `time`, `level`, `msg`, `service`, `env`, `version`,
+  `trace_id`, `span_id`, plus allowlisted safe fields (method, route, status,
+  duration, error type, safe identifiers).
+
+### No PII or secrets in telemetry
+
+- Query strings, request/response bodies, cookies, auth headers, CV/profile
+  content, prompts, and model responses are never recorded in spans, metrics, or
+  logs.
+- Python ASGI server spans redact query strings, client IPs, and user agents via
+  `sanitize_server_span` (`loker_ai.telemetry`); Go SQL spans record no
+  parameters; HTTP clients only set method/host/path/status attributes.
+- Loggers accept only safelisted fields; exception messages/tracebacks are not
+  logged, only the exception type.
+
+## Dashboard, alerts, and provisioning
+
+All files are committed under [`observability/`](../observability/):
+
+- **Grafana dashboard `Loker`**: `observability/grafana/dashboards/loker.json`
+  with API latency/errors, queue health, AI calls/tokens/latency, web requests,
+  DB connections, worker heartbeat age, and an `env` variable.
+- **Grafana provisioning**: `observability/grafana/provisioning/dashboards/loker.yaml`
+  (file provider path `/var/lib/grafana/dashboards/loker`).
+- **Prometheus alerts**: `observability/prometheus/rules/loker-alerts.yml` —
+  `LokerServiceDown` (scrape down 2m), `LokerHigh5xxRate` (>5% for 5m),
+  `LokerQueueBacklog` (pending >100 for 10m), `LokerLLMSpendNearCap` (>80% cap
+  for 10m).
+- **Prometheus scrape example**: `observability/prometheus/scrape-loker.yml`.
+- **Promtool alert test**: `observability/prometheus/tests/loker-alerts.test.yml`
+  proves the alert expressions fire and stay quiet in a controlled test:
+  ```bash
+  promtool check rules observability/prometheus/rules/loker-alerts.yml
+  promtool test rules observability/prometheus/tests/loker-alerts.test.yml
+  ```
+- **Alloy log parsing**: `observability/alloy/loker-logs.alloy` (merge the
+  `loki.process` block into the existing log pipeline).
+
+On sumo-jkt (host-local deployment, mode 600 env files): copy the dashboard
+JSON to `/var/lib/grafana/dashboards/loker/loker.json` and the provisioning
+YAML to `/etc/grafana/provisioning/dashboards/loker.yaml` (or mount them);
+include `loker-alerts.yml` in Prometheus `rule_files`; merge
+`scrape-loker.yml` and `loker-logs.alloy` into the existing Prometheus/Alloy
+configs. Use `APP_ENV=staging` and `APP_ENV=production` per deployment so
+labels distinguish environments.
+
+## Smoke verification
+
+With local ports (Go API `8081`, Python AI `8082`, web `4321`, worker metrics
+`9100`) and exporters pointing at Alloy (or a local OTLP test receiver):
+
+```bash
+# Python AI
+cd python && uv run uvicorn loker_ai.main:app --host 127.0.0.1 --port 8082
+
+# Go API (traces to Python, optional DB readiness/spans)
+cd go && PORT=8081 AI_BASE_URL=http://127.0.0.1:8082 go run ./cmd/api
+
+# Web status proxy → Go → Python
+cd web && GO_API_URL=http://127.0.0.1:8081 bun run dev
+
+curl -s -H 'traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01' \
+  http://127.0.0.1:4321/api/status
+curl -s http://127.0.0.1:4321/metrics | grep loker_http_requests_total
+
+# Worker heartbeat/queue metrics and smoke span
+cd python && uv run python -m loker_ai.worker
+curl -s http://127.0.0.1:9100/metrics | grep loker_worker_heartbeat_timestamp_seconds
+```
+
+A request through web → Go → Python should appear in Tempo as one trace with
+child spans for each service and matching `trace_id` fields in the JSON logs in
+Loki. Staging and production are distinguished by the `env` label on all three
+signals; never run both environments with the same `APP_ENV`.

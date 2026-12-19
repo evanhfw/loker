@@ -5,6 +5,7 @@
 - [`containers.md`](containers.md) — multi-stage distroless Dockerfiles, image build contracts and smoke-test results.
 - [`database.md`](database.md) — `pg-shared` app databases, least-privilege roles, migrations, backups/restore.
 - [`deployment.md`](deployment.md) — staging/production Compose deploy, promotion, rollback, routing and resource budget.
+- [`observability.md`](observability.md) — OTLP endpoints, telemetry env vars, metrics/log/alert catalog, dashboard provisioning, local disable.
 - [`runbooks/deploy.md`](runbooks/deploy.md) — build, staging auto-deploy, production promotion by SHA, health checks, rollback.
 - [`runbooks/backup-restore.md`](runbooks/backup-restore.md) — pg-shared dump location/timer, scratch restore test, R2 offsite status.
 - [`runbooks/observability.md`](runbooks/observability.md) — Grafana/Tempo/Loki/Prometheus endpoints, OTLP ports, dashboards/alerts, trace/log checks.

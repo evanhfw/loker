@@ -1,0 +1,52 @@
+groups:
+  - name: loker
+    rules:
+      - alert: LokerServiceDown
+        expr: up{job=~"loker-(api|ai|worker|web|app)"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          team: loker
+        annotations:
+          summary: "Loker service {{ $labels.job }} down in {{ $labels.env }}"
+          description: "Prometheus cannot scrape {{ $labels.job }} (env={{ $labels.env }}) for 2 minutes."
+
+      - alert: LokerHigh5xxRate
+        expr: |
+          (
+            sum by (service, env) (rate(loker_http_requests_total{status=~"5.."}[5m]))
+            /
+            sum by (service, env) (rate(loker_http_requests_total[5m]))
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          team: loker
+        annotations:
+          summary: "Loker {{ $labels.service }} 5xx rate above 5% in {{ $labels.env }}"
+          description: "5xx ratio for {{ $labels.service }} (env={{ $labels.env }}) is above 5% for 5 minutes."
+
+      - alert: LokerQueueBacklog
+        expr: sum by (env, queue) (loker_queue_depth{state="pending"}) > 100
+        for: 10m
+        labels:
+          severity: warning
+          team: loker
+        annotations:
+          summary: "Loker queue {{ $labels.queue }} backlog above threshold in {{ $labels.env }}"
+          description: "Pending jobs in {{ $labels.queue }} (env={{ $labels.env }}) exceed 100 for 10 minutes."
+
+      - alert: LokerLLMSpendNearCap
+        expr: |
+          (
+            sum by (env, service) (loker_llm_cost_usd_total)
+            /
+            (loker_llm_spend_cap_usd > 0)
+          ) > 0.8
+        for: 10m
+        labels:
+          severity: warning
+          team: loker
+        annotations:
+          summary: "Loker LLM spend near cap for {{ $labels.service }} in {{ $labels.env }}"
+          description: "LLM spend for {{ $labels.service }} (env={{ $labels.env }}) is above 80% of the configured cap."

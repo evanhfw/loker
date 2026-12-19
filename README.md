@@ -32,7 +32,7 @@ The application folders are initial skeletons; work is tracked in GitHub Issues.
 - **Auth**: Google OAuth + magic link via email.
 - **Object storage**: Cloudflare R2 for CVs and generated files.
 - **AI workflows**: LangGraph for Plan with AI, Bank Profile chat, tailoring and cover letters; Python AI API and worker share one codebase.
-- **Observability**: Grafana + Prometheus + Loki + Alloy + Tempo on sumo-jkt; apps emit OTLP traces to Alloy.
+- **Observability**: Grafana + Prometheus + Loki + Alloy + Tempo on sumo-jkt; apps emit OTLP traces to Alloy, Prometheus metrics on `/metrics`, and trace-correlated JSON logs. See [`docs/observability.md`](docs/observability.md).
 
 ## Local quick start
 

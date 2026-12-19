@@ -24,11 +24,11 @@ Each app has `.dockerignore` to keep `.env*`, `node_modules`, `.venv`, build out
 
 ## Runtime contracts
 
-- **loker-api**: listens on `PORT` (default 8080); `GET /healthz`; `/app/loker-api -healthcheck` exits 0 only when `/healthz` returns 200.
-- **loker-ai**: default command runs `uvicorn loker_ai.main:app --host 0.0.0.0 --port 8080`; worker uses the same image with `command: ["-m", "loker_ai.worker"]` and stays running until SIGTERM/SIGINT. `GET /healthz`.
-- **loker-web**: Astro adapter-node standalone; reads `HOST` (0.0.0.0) and `PORT` (4321); serves `/` and `GET /healthz`.
-- **loker-app**: SvelteKit adapter-node; reads `HOST` (0.0.0.0) and `PORT` (3000); serves `/`, `/login`, and `GET /healthz`.
-- **Healthchecks**: distroless has no shell/curl, so Compose runs the binaries directly: Node `fetch(... /healthz)` for web/app, `/app/loker-api -healthcheck` for api, and Python `urllib.request.urlopen(... /healthz)` for ai. Worker has no HTTP healthcheck; Compose waits for running state and the deploy script checks zero restarts.
+- **loker-api**: listens on `PORT` (default 8080); `GET /healthz`, `GET /readyz`, `GET /metrics`, `GET /api/v1/status`; `/app/loker-api -healthcheck` exits 0 only when `/healthz` returns 200.
+- **loker-ai**: default command runs `uvicorn loker_ai.main:app --host 0.0.0.0 --port 8080`; worker uses the same image with `command: ["-m", "loker_ai.worker"]` and stays running until SIGTERM/SIGINT. API exposes `GET /healthz`, `GET /api/v1/ai/ping`, and `GET /metrics` on 8080; worker exposes `/healthz` and `/metrics` on `WORKER_METRICS_PORT` (default 9100).
+- **loker-web**: Astro adapter-node standalone; reads `HOST` (0.0.0.0) and `PORT` (4321); serves `/`, `/healthz`, `/metrics`, `/api/status`.
+- **loker-app**: SvelteKit adapter-node; reads `HOST` (0.0.0.0) and `PORT` (3000); serves `/`, `/login`, `/healthz`, `/metrics`.
+- **Healthchecks**: distroless has no shell/curl, so Compose runs the binaries directly: Node `fetch(... /healthz)` for web/app, `/app/loker-api -healthcheck` for api, and Python `urllib.request.urlopen(... /healthz)` for ai. Worker has no HTTP healthcheck in Compose; Compose waits for running state and the deploy script checks zero restarts, while worker exposes `/metrics` and `/healthz` on 9100 when scraped.
 
 ## Notes
 

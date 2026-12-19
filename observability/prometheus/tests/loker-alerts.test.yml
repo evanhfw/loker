@@ -1,0 +1,100 @@
+rule_files:
+  - ../rules/loker-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="loker-api", instance="loker-api:8080", env="staging", service="loker-api"}'
+        values: '1 1 1 0 0 0 0 0'
+      - series: 'loker_http_requests_total{service="loker-api", env="staging", method="GET", route="/api/v1/status", status="200"}'
+        values: '0+100x10'
+      - series: 'loker_http_requests_total{service="loker-api", env="staging", method="GET", route="/api/v1/status", status="500"}'
+        values: '0+20x10'
+      - series: 'loker_queue_depth{service="loker-worker", env="production", queue="job_queue", state="pending"}'
+        values: '150x12'
+      - series: 'loker_llm_cost_usd_total{service="loker-ai", env="production", model="gpt-test"}'
+        values: '0+9x12'
+      - series: 'loker_llm_spend_cap_usd{service="loker-ai", env="production"}'
+        values: '10x12'
+
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LokerServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: loker
+              job: loker-api
+              instance: loker-api:8080
+              env: staging
+              service: loker-api
+            exp_annotations:
+              summary: "Loker service loker-api down in staging"
+              description: "Prometheus cannot scrape loker-api (env=staging) for 2 minutes."
+
+      - eval_time: 6m
+        alertname: LokerHigh5xxRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: loker
+              service: loker-api
+              env: staging
+            exp_annotations:
+              summary: "Loker loker-api 5xx rate above 5% in staging"
+              description: "5xx ratio for loker-api (env=staging) is above 5% for 5 minutes."
+
+      - eval_time: 11m
+        alertname: LokerQueueBacklog
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: loker
+              env: production
+              queue: job_queue
+            exp_annotations:
+              summary: "Loker queue job_queue backlog above threshold in production"
+              description: "Pending jobs in job_queue (env=production) exceed 100 for 10 minutes."
+
+      - eval_time: 11m
+        alertname: LokerLLMSpendNearCap
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: loker
+              env: production
+              service: loker-ai
+            exp_annotations:
+              summary: "Loker LLM spend near cap for loker-ai in production"
+              description: "LLM spend for loker-ai (env=production) is above 80% of the configured cap."
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="loker-api", instance="loker-api:8080", env="production", service="loker-api"}'
+        values: '1x10'
+      - series: 'loker_http_requests_total{service="loker-api", env="production", method="GET", route="/", status="200"}'
+        values: '0+100x10'
+      - series: 'loker_http_requests_total{service="loker-api", env="production", method="GET", route="/", status="500"}'
+        values: '0+1x10'
+      - series: 'loker_queue_depth{service="loker-worker", env="production", queue="job_queue", state="pending"}'
+        values: '10x12'
+      - series: 'loker_llm_cost_usd_total{service="loker-ai", env="production", model="gpt-test"}'
+        values: '0+1x12'
+      - series: 'loker_llm_spend_cap_usd{service="loker-ai", env="production"}'
+        values: '10x12'
+
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: LokerServiceDown
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: LokerHigh5xxRate
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: LokerQueueBacklog
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: LokerLLMSpendNearCap
+        exp_alerts: []

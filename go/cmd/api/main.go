@@ -2,15 +2,21 @@ package main
 
 import (
 	"context"
-	"encoding/json"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
+
+	"github.com/evanhfw/loker/go/internal/aiclient"
+	"github.com/evanhfw/loker/go/internal/database"
+	"github.com/evanhfw/loker/go/internal/server"
+	"github.com/evanhfw/loker/go/internal/telemetry"
 )
 
 func healthcheck() int {
@@ -37,19 +43,36 @@ func main() {
 		os.Exit(healthcheck())
 	}
 
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	cfg := telemetry.LoadConfig("loker-api")
+	logger := telemetry.NewLogger(cfg)
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "service": "loker-api"})
-	})
-	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{
-			"name":    "loker-api",
-			"version": "0.1.0-skeleton",
-		})
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	tel, err := telemetry.Setup(ctx, cfg, telemetry.WithLogger(logger))
+	if err != nil {
+		logger.Error("telemetry setup failed", "error_type", fmt.Sprintf("%T", err))
+		os.Exit(1)
+	}
+
+	metrics := telemetry.NewMetrics(cfg)
+	var db *sql.DB
+	if dsn := strings.TrimSpace(os.Getenv("DATABASE_URL")); dsn != "" {
+		db, err = database.Open(dsn)
+		if err != nil {
+			logger.Error("database config failed", "error_type", fmt.Sprintf("%T", err))
+			os.Exit(1)
+		}
+		metrics.RegisterDBStats(db, cfg)
+		defer db.Close()
+	}
+
+	handler := server.NewHandler(server.Deps{
+		Config:  cfg,
+		Logger:  logger,
+		Metrics: metrics,
+		AI:      aiclient.New(os.Getenv("AI_BASE_URL")),
+		DB:      db,
 	})
 
 	port := os.Getenv("PORT")
@@ -58,25 +81,38 @@ func main() {
 	}
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           mux,
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
+		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
 
+	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("loker-api listening", "port", port)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("server failed", "err", err)
-			os.Exit(1)
-		}
+		errCh <- srv.ListenAndServe()
 	}()
 
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
-	<-stop
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	select {
+	case <-ctx.Done():
+	case err := <-errCh:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("server failed", "error_type", fmt.Sprintf("%T", err))
+			shutdown(context.Background(), srv, tel, logger)
+			os.Exit(1)
+		}
+	}
+
+	shutdown(context.Background(), srv, tel, logger)
+	logger.Info("loker-api stopped")
+}
+
+func shutdown(ctx context.Context, srv *http.Server, tel *telemetry.Telemetry, logger *slog.Logger) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {
-		logger.Error("shutdown failed", "err", err)
+		logger.Error("shutdown failed", "error_type", fmt.Sprintf("%T", err))
 	}
-	logger.Info("loker-api stopped")
+	if err := tel.Shutdown(ctx); err != nil {
+		logger.Error("telemetry shutdown failed", "error_type", fmt.Sprintf("%T", err))
+	}
 }
