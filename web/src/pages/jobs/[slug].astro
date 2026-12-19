@@ -2,7 +2,7 @@
 import Layout from '../../layouts/Layout.astro';
 import JobCard from '../../components/JobCard.astro';
 import ReportClosed from '../../components/ReportClosed.svelte';
-import { fetchPublicJob, fetchPublicJobs, getSiteOrigin } from '../../lib/api';
+import { fetchPublicJobDetail, fetchPublicJobs, getSiteOrigin } from '../../lib/api';
 import {
   EMPLOYMENT_LABELS,
   LEVEL_LABELS,
@@ -14,6 +14,7 @@ import {
   roleFamilyLabel,
   similarJobs,
   sourceLabel,
+  type JobTombstone,
   type PublicJob,
 } from '../../lib/jobs';
 import {
@@ -28,11 +29,17 @@ export const prerender = false;
 const origin = getSiteOrigin(Astro.url);
 const slug = Astro.params.slug ?? '';
 let job: PublicJob | null = null;
+let tombstone: JobTombstone | null = null;
 let loadError = false;
 
 if (isSafeSlug(slug)) {
   try {
-    job = await fetchPublicJob(slug);
+    const detail = await fetchPublicJobDetail(slug);
+    if (detail.kind === 'active') {
+      job = detail.job;
+    } else if (detail.kind === 'closed') {
+      tombstone = detail.tombstone;
+    }
   } catch {
     loadError = true;
   }
@@ -63,7 +70,7 @@ if (loadError) {
   Astro.response.status = 503;
   Astro.response.headers.set('cache-control', 'no-store');
 } else if (!job) {
-  Astro.response.status = 404;
+  Astro.response.status = tombstone ? 410 : 404;
   Astro.response.headers.set('cache-control', 'no-store');
 } else {
   Astro.response.headers.set(
@@ -377,6 +384,14 @@ const retryHref = `/jobs/${encodeURIComponent(slug)}`;
               This listing may have been closed on the source, expired, or removed from our
               verified active jobs. Closed and stale postings stay hidden from Loker search.
             </p>
+            {tombstone && (
+              <p class="mt-2 text-xs font-medium text-[#92400E]">
+                Status: {tombstone.status}
+                {tombstone.status_reason ? ` (${tombstone.status_reason})` : ''}. Last checked:{' '}
+                {tombstone.last_checked_at ? formatDate(tombstone.last_checked_at) : 'unavailable'}.
+                Apply is disabled for this listing.
+              </p>
+            )}
           </div>
         </div>
       </section>

@@ -12,7 +12,8 @@ INSERT INTO silver.job (
   summary, skill_tags, level, company_domain, company_logo_url, company_verified,
   posted_at, expires_at, apply_url, salary_min, salary_max, salary_currency,
   work_arrangement, employment_type, role_family, location_focus, is_remote, fresh_flag,
-  score, eligible, reject_reason, first_seen, last_seen, last_verified_at, status, content_hash
+  score, eligible, reject_reason, first_seen, last_seen, last_verified_at, last_checked_at,
+  status, content_hash
 ) VALUES (
   %(source)s, %(external_id)s, %(canonical_url)s, %(title)s, %(title_norm)s, %(company)s,
   %(company_norm)s, %(city_bucket)s, %(dedupe_sig)s, %(location)s, %(work_type)s,
@@ -22,7 +23,7 @@ INSERT INTO silver.job (
   %(apply_url)s, %(salary_min)s, %(salary_max)s, %(salary_currency)s,
   %(work_arrangement)s, %(employment_type)s, %(role_family)s,
   %(location_focus)s, %(is_remote)s, %(fresh_flag)s, %(score)s, %(eligible)s,
-  %(reject_reason)s, %(first_seen)s, %(last_seen)s, now(), 'active', %(content_hash)s
+  %(reject_reason)s, %(first_seen)s, %(last_seen)s, now(), now(), 'active', %(content_hash)s
 )
 RETURNING job_key
 """
@@ -67,7 +68,10 @@ UPDATE silver.job SET
   reject_reason = %(reject_reason)s,
   last_seen = GREATEST(silver.job.last_seen, %(last_seen)s),
   last_verified_at = now(),
+  last_checked_at = now(),
   status = 'active',
+  status_reason = NULL,
+  closed_at = NULL,
   content_hash = %(content_hash)s
 WHERE job_key = %(job_key)s
 """

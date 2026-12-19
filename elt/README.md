@@ -141,6 +141,17 @@ digest/nightly). Jangan edit tabel `config.*` manual.
   `zombie_update` active/stale lama → `zombie`. Budget LinkedIn/JobStreet lewat env
   `LOKER_SWEEP_LINKEDIN_BUDGET` / `LOKER_SWEEP_JOBSTREET_BUDGET` (default 0: LinkedIn 0.03 rps,
   JobStreet butuh CDP).
+- **Freshness lifecycle v2 (issue #11)**: `expires_at` lewat → `closed`;
+  TTL portal 7 hari / lainnya 14 hari (`config.source.ttl_days`); `last_checked_at`,
+  `status_reason`, `closed_at` tercatat. Priority sweeper: (1) user close reports,
+  (2) active paling lama belum diverifikasi, (3) stale/zombie. Budget harian LinkedIn/
+  JobStreet disimpan di `ops.sweep_budget` (tidak pernah melebihi limit, atomic reserve),
+  circuit breaker 429 Fetcher tetap aktif; budget & hasil sweep masuk `ops.run.meta`.
+- Close report user: tabel `ops.close_report` (hash reporter, tanpa PII) + API Go/app
+  `close_report`; threshold ≥2 laporan unik atau 1 bila `last_verified_at` >3 hari →
+  `stale` + antrean priority sweep. Metrik freshness: `loker-pipeline metrics [--path]`
+  (env `LOKER_ELT_METRICS_PATH`); alert Telegram `sweep_failures`, `closed_spike`,
+  `stale_ratio_high`. Audit sampel closed: `loker-pipeline audit-closed --sample 20`.
 - Snapshot: 4.975 job · 3.266 active · 493 eligible active (291 ber-JD) · 224 stale ·
   1.472 zombie · 13 closed (11 soft-404 + 2 redirect); 1.172 active ber-description.
 

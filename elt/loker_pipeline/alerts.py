@@ -7,6 +7,7 @@ import urllib.parse
 import urllib.request
 
 from . import coverage
+from .freshness import freshness_metrics, latest_sweep_meta, sweep_failures
 
 TOP5 = ["linkedin", "jobstreet", "glints", "kalibrr", "dealls"]
 
@@ -61,6 +62,37 @@ def send_telegram(conn, kind: str, text: str, dedupe_hours: int = 6, force: bool
 
 def notify_failure(conn, kind: str, message: str, dedupe_hours: int = 1) -> bool:
     return send_telegram(conn, kind, f"[Loker pipeline] {kind}: {message}", dedupe_hours=dedupe_hours)
+
+
+def freshness_alert_conditions(metrics: dict, sweep_meta: dict) -> list[tuple[str, str]]:
+    """Return (kind, message) pairs for closed/failure/stale-ratio anomalies."""
+    out: list[tuple[str, str]] = []
+    if sweep_meta:
+        failures = sweep_failures(sweep_meta)
+        checked = int(sweep_meta.get("checked") or sweep_meta.get("requests_made") or 0)
+        closed = int(sweep_meta.get("closed") or 0)
+        if failures >= 10 or (checked >= 5 and failures / checked > 0.2):
+            out.append((
+                "sweep_failures",
+                f"[Loker pipeline] sweep failures {failures}/{checked} "
+                f"(errors={sweep_meta.get('errors', 0)}, transient={sweep_meta.get('transient', 0)})",
+            ))
+        if checked >= 20 and closed >= max(25, checked // 2):
+            out.append((
+                "closed_spike",
+                f"[Loker pipeline] closed {closed}/{checked} listings in one sweep "
+                f"({sweep_meta.get('run_id', '?')})",
+            ))
+    active = int(metrics.get("active") or 0)
+    stale = int(metrics.get("stale") or 0)
+    ratio = float(metrics.get("stale_ratio") or 0.0)
+    if active + stale >= 20 and ratio >= 0.5:
+        out.append((
+            "stale_ratio_high",
+            f"[Loker pipeline] stale ratio {ratio:.0%} "
+            f"({stale} stale / {active + stale} active+stale)",
+        ))
+    return out
 
 
 def check_alerts(conn, run_id: str | None = None) -> list[str]:
@@ -141,6 +173,18 @@ def check_alerts(conn, run_id: str | None = None) -> list[str]:
         coverage.capture_snapshot(conn, current, run_id=run_id)
     except Exception:
         # Coverage reporting must not break the exception-only pipeline alerts.
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+
+    try:
+        metrics = freshness_metrics(conn)
+        sweep_meta = latest_sweep_meta(conn)
+        for kind, message in freshness_alert_conditions(metrics, sweep_meta):
+            if send_telegram(conn, kind, message, dedupe_hours=12):
+                fired.append(kind)
+    except Exception:
         try:
             conn.rollback()
         except Exception:

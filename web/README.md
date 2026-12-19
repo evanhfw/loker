@@ -16,7 +16,7 @@ bun run build
 | --- | --- | --- |
 | `/` | SSR | Landing page with hero, how it works, latest verified jobs, resume/cover-letter value, and CTA sections. Svelte 5 `LandingMotion` island (`client:visible`) loads GSAP/ScrollTrigger only on this route via a dedicated lazily imported module; all content renders and works without JS. |
 | `/jobs` | SSR | Verified job list with search, filters (`q`, `location`, `work`, `role_family`, `level`, `employment_type`), sort (`recent`, `verified`, `salary_desc`), and pagination (`page`). Works as a plain GET form without JS. |
-| `/jobs/[slug]` | SSR | Job detail from `GET /v1/jobs/{slug}`: summary, structured fields, skill tags, apply link (`rel="noopener noreferrer nofollow"`, new tab), similar roles, and "Report closed". Closed/missing slugs show the closed banner + active similar roles with a 404 status. |
+| `/jobs/[slug]` | SSR | Job detail from `GET /v1/jobs/{slug}`: summary, structured fields, skill tags, apply link (`rel="noopener noreferrer nofollow"`, new tab), similar roles, and "Report closed". Closed/stale/expired slugs return a `410` tombstone banner with last-checked date, disabled Apply, and 3 active similar roles (`404` for missing slugs). |
 | `/sitemap.xml`, `/robots.txt` | SSR endpoints | Sitemap lists `/`, `/jobs`, and verified job URLs from the API (up to the API's 100-row list cap). |
 | `/api/jobs/[slug]/report` | SSR endpoint | Forwards `POST /v1/jobs/{slug}/report` with `{ "reason": "closed" }` and the visitor's session cookie/authorization header; returns JSON for fetch or a 303 back to the detail page for plain HTML form posts. |
 | `/healthz`, `/metrics`, `/api/status` | SSR endpoints | Health, Prometheus metrics, and Go API status proxy. |
@@ -39,7 +39,7 @@ Server requests propagate W3C `traceparent` headers through existing telemetry (
 
 ### Report closed API dependency
 
-The web report action calls `POST {PUBLIC_API_ORIGIN}/v1/jobs/{slug}/report` with JSON `{"reason":"closed"}` (cookies forwarded for optional auth). The current `go/cmd/api/jobs.go` implements only the read-only `GET /v1/jobs` and `GET /v1/jobs/{slug}` endpoints from the documented contract; until the Go report endpoint exists, the UI shows a safe error and the E2E suite uses a mock API. Live verification requires that Go endpoint (auth/rate-limit rules owned by the API).
+The web report action calls `POST {PUBLIC_API_ORIGIN}/v1/jobs/{slug}/report` with JSON `{"reason":"closed"}` and forwards the visitor's cookie/authorization header (optional auth). `go/cmd/api/jobs.go` implements the endpoint: it hashes reporter identity (raw identity is never stored), records one report per reporter/job in `app.close_report` (and ELT `ops.close_report` via `ELT_DATABASE_URL`), and marks the listing `stale` at threshold (≥2 unique reports, or 1 when `last_verified_at` is older than 3 days) for the priority sweeper. The Playwright E2E suite still runs against the mock API fixture; live staging verification requires the Go endpoint and migrations `0005_close_report_v2.sql` / `0008_freshness_v2.sql`.
 
 ## Tests and checks
 

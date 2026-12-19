@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   fetchPublicJob,
+  fetchPublicJobDetail,
   fetchPublicJobs,
   getApiOrigin,
   getAppOrigin,
@@ -121,6 +122,41 @@ describe('fetchPublicJob', () => {
         fetchImpl: broken.fn,
       }),
     ).rejects.toMatchObject({ status: 500 });
+
+    const gone = fakeFetch(() =>
+      Response.json(
+        {
+          job_key: 9,
+          slug: 'closed-role-9',
+          status: 'closed',
+          status_reason: 'soft_404',
+          title: 'Closed Role',
+          company: 'Example',
+          location: 'Jakarta',
+          last_checked_at: '2026-12-18T10:00:00Z',
+          apply_disabled: true,
+        },
+        { status: 410 },
+      ),
+    );
+    const closed = await fetchPublicJobDetail('closed-role-9', {
+      origin: 'https://api.example.test',
+      fetchImpl: gone.fn,
+    });
+    expect(closed.kind).toBe('closed');
+    if (closed.kind === 'closed') {
+      expect(closed.tombstone.status).toBe('closed');
+      expect(closed.tombstone.status_reason).toBe('soft_404');
+      expect(closed.tombstone.last_checked_at).toBe('2026-12-18T10:00:00.000Z');
+      expect(closed.tombstone.apply_disabled).toBe(true);
+    }
+    const missing = fakeFetch(() => Response.json({ error: 'job not found' }, { status: 404 }));
+    expect(
+      await fetchPublicJobDetail('missing-404', {
+        origin: 'https://api.example.test',
+        fetchImpl: missing.fn,
+      }),
+    ).toEqual({ kind: 'missing' });
   });
 });
 

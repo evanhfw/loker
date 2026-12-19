@@ -98,3 +98,55 @@ tests:
       - eval_time: 11m
         alertname: LokerLLMSpendNearCap
         exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'loker_elt_sweep_failures_total{service="loker-elt", env="production"}'
+        values: '11x15'
+      - series: 'loker_elt_sweep_requests_total{service="loker-elt", env="production"}'
+        values: '50x15'
+      - series: 'loker_elt_stale_ratio{service="loker-elt", env="production"}'
+        values: '0.6x15'
+      - series: 'loker_elt_jobs_total{service="loker-elt", env="production", status="active"}'
+        values: '20x15'
+      - series: 'loker_elt_jobs_total{service="loker-elt", env="production", status="stale"}'
+        values: '30x15'
+      - series: 'loker_elt_sweep_closed_total{service="loker-elt", env="production"}'
+        values: '30x15'
+
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: LokerELTSweepFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: loker
+              service: loker-elt
+              env: production
+            exp_annotations:
+              summary: "Loker ELT sweep failures high in production"
+              description: "ELT sweep failures exceeded 10 or 20% of requests for 5 minutes."
+
+      - eval_time: 11m
+        alertname: LokerELTStaleRatioHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: loker
+              service: loker-elt
+              env: production
+            exp_annotations:
+              summary: "Loker ELT stale ratio above 50% in production"
+              description: "Stale jobs exceed half of active+stale ELT jobs (at least 20) for 10 minutes."
+
+      - eval_time: 6m
+        alertname: LokerELTClosedSpike
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: loker
+              service: loker-elt
+              env: production
+            exp_annotations:
+              summary: "Loker ELT closed count spike in production"
+              description: "ELT sweep closed at least 25 listings and half of requests for 5 minutes."

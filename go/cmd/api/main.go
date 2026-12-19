@@ -19,6 +19,7 @@ import (
 	"github.com/evanhfw/loker/go/internal/auth"
 	"github.com/evanhfw/loker/go/internal/database"
 	"github.com/evanhfw/loker/go/internal/email"
+	jobsvc "github.com/evanhfw/loker/go/internal/jobs"
 	"github.com/evanhfw/loker/go/internal/server"
 	"github.com/evanhfw/loker/go/internal/telemetry"
 )
@@ -50,14 +51,14 @@ func main() {
 	cfg := telemetry.LoadConfig("loker-api")
 	logger := telemetry.NewLogger(cfg)
 
-	var jobs publicJobStore
+	var goldPool *pgxpool.Pool
 	if dsn := strings.TrimSpace(os.Getenv("GOLD_DATABASE_URL")); dsn != "" {
 		pool, err := pgxpool.New(context.Background(), dsn)
 		if err != nil {
 			logger.Error("GOLD_DATABASE_URL is invalid; job endpoints disabled", "error_type", fmt.Sprintf("%T", err))
 		} else {
+			goldPool = pool
 			defer pool.Close()
-			jobs = &pgJobStore{pool: pool}
 		}
 	} else {
 		logger.Info("GOLD_DATABASE_URL not set; job endpoints disabled")
@@ -82,6 +83,23 @@ func main() {
 		}
 		metrics.RegisterDBStats(db, cfg)
 		defer db.Close()
+	}
+
+	var eltDB *sql.DB
+	eltDSN := strings.TrimSpace(os.Getenv("ELT_DATABASE_URL"))
+	if eltDSN == "" {
+		eltDSN = strings.TrimSpace(os.Getenv("GOLD_DATABASE_URL"))
+	}
+	if eltDSN != "" {
+		eltDB, err = database.Open(eltDSN)
+		if err != nil {
+			logger.Error("elt database config failed; close reports and tombstones disabled", "error_type", fmt.Sprintf("%T", err))
+			eltDB = nil
+		} else {
+			defer eltDB.Close()
+		}
+	} else {
+		logger.Warn("ELT_DATABASE_URL is not set; close reports and tombstones disabled")
 	}
 
 	authCfg := auth.LoadConfig()
@@ -111,6 +129,15 @@ func main() {
 		logger.Info("DATABASE_URL not set; auth endpoints disabled")
 	}
 
+	var jobStore publicJobStore
+	if goldPool != nil {
+		store := &pgJobStore{pool: goldPool, eltDB: eltDB}
+		if db != nil {
+			store.reports = jobsvc.New(db, eltDB)
+		}
+		jobStore = store
+	}
+
 	handler := server.NewHandler(server.Deps{
 		Config:  cfg,
 		Logger:  logger,
@@ -118,7 +145,7 @@ func main() {
 		AI:      aiclient.New(os.Getenv("AI_BASE_URL")),
 		DB:      db,
 		RegisterRoutes: func(mux *http.ServeMux) {
-			registerJobRoutes(mux, jobs, logger)
+			registerJobRoutes(mux, jobStore, logger)
 			auth.RegisterRoutes(mux, auth.Deps{
 				Config:   authCfg,
 				Store:    authStore,

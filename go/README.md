@@ -10,12 +10,13 @@ go test ./...
 go run ./cmd/migrate
 ```
 
-Environment: `PORT` (default `8080`), `DATABASE_URL` (Postgres queries, `/readyz`, auth storage), `GOLD_DATABASE_URL` (read-only `gold.public_job` access as `loker_gold_ro` / `loker_gold_ro_staging`; if unset, job endpoints return 503 while `/healthz` stays available), `AI_BASE_URL` (Python AI service for `/api/v1/status`), `OTEL_EXPORTER_OTLP_ENDPOINT`, `APP_ENV`, `APP_VERSION`, `OTEL_SDK_DISABLED`. Metrics are exposed on `/metrics`; see [`../docs/observability.md`](../docs/observability.md).
+Environment: `PORT` (default `8080`), `DATABASE_URL` (app Postgres queries, `/readyz`, auth storage), `GOLD_DATABASE_URL` (read-only `gold.public_job` access as `loker_gold_ro` / `loker_gold_ro_staging`; if unset, read endpoints return 503 while `/healthz` stays available), `ELT_DATABASE_URL` (ELT `loker` DB narrow grants for close-report writes and closed/stale tombstone reads; falls back to `GOLD_DATABASE_URL`), optional `LOKER_REPORT_HASH_SALT` (shared API+ELT opaqueness salt), `AI_BASE_URL` (Python AI service for `/api/v1/status`), `OTEL_EXPORTER_OTLP_ENDPOINT`, `APP_ENV`, `APP_VERSION`, `OTEL_SDK_DISABLED`. Metrics are exposed on `/metrics`; see [`../docs/observability.md`](../docs/observability.md).
 
 Public job endpoints (contract in [`docs/public-job-contract.md`](../docs/public-job-contract.md)):
 
 - `GET /v1/jobs?limit=20` — active safe jobs from `gold.public_job`; `limit` 1..100 (default 20).
-- `GET /v1/jobs/{slug}` — one safe job or 404.
+- `GET /v1/jobs/{slug}` — one safe job or 404; closed/stale/expired slugs return `410` tombstone metadata (status, status_reason, last_checked_at, apply_disabled) when `ELT_DATABASE_URL` is configured.
+- `POST /v1/jobs/{slug}/report` — public close report (`{"reason":"closed"}`; allowed reasons `closed|expired|not_found|other`). Auth optional; reporter identity from `X-Reporter-Id`/`X-User-ID`/`loker_reporter_id`/session cookie or an opaque anonymous fallback is hashed with `LOKER_REPORT_HASH_SALT` and never stored raw. One report per reporter/job; threshold ≥2 unique reports, or 1 when `last_verified_at` is older than 3 days, marks the job `stale` and queues it for the priority sweeper. First report returns `201`, duplicate `200`.
 
 ## Auth and sessions
 

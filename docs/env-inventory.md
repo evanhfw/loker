@@ -90,8 +90,11 @@ Rotation owner for all rows below is **Evan (`@evanhfw`)** (repo owner/host admi
 | `LOKER_PG_DSN` | ELT CLI (`loker_pipeline/db.py`) | Full ELT DB connection DSN | `Z6_ELT_ENV` | **Yes** | Same rotation as `LOKER_PG_PASSWORD`; keep in sync with `LOKER_PG_*` |
 | `LOKER_VECTORS_DSN` | ELT embedding sync (`loker_pipeline/embeddings.py`) on z6 | App DB connection for `loker_vectors` schema (`loker_embed_sync` / `loker_embed_sync_staging`) over Tailscale/SSH only | `Z6_ELT_ENV` | **Yes** | Rotate `loker_embed_sync*` password via `\password` on sumo-jkt; update z6 env; rerun `loker-pipeline embed`; never public internet |
 | `LOKER_WEB_PASSWORD` | Existing ELT/Grafana legacy dashboard role | Password for pre-existing `loker_web` role (see `elt/README.md`) | `Z6_ELT_ENV`; Grafana env under `GRAFANA_ENV` | **Yes** | Rotate `loker_web` via `\password` if still used; audit removal with #2/#6 before dropping |
-| `LOKER_SWEEP_LINKEDIN_BUDGET` | ELT sweeper on z6 | Per-run LinkedIn sweep cap (default `0`) | `Z6_ELT_ENV` | No | Tune via #11 |
-| `LOKER_SWEEP_JOBSTREET_BUDGET` | ELT sweeper on z6 | Per-run JobStreet sweep cap (default `0`) | `Z6_ELT_ENV` | No | Tune via #11 |
+| `LOKER_SWEEP_LINKEDIN_BUDGET` | ELT sweeper on z6 | Daily LinkedIn sweep cap (default `0` disables; atomic ledger `ops.sweep_budget`) | `Z6_ELT_ENV` | No | Tune via #11 |
+| `LOKER_SWEEP_JOBSTREET_BUDGET` | ELT sweeper on z6 | Daily JobStreet sweep cap (default `0` disables; atomic ledger `ops.sweep_budget`) | `Z6_ELT_ENV` | No | Tune via #11 |
+| `LOKER_ELT_METRICS_PATH` | ELT nightly on z6 | Optional Prometheus textfile path for freshness metrics | `Z6_ELT_ENV` | No | Optional; tune via #11 |
+| `LOKER_REPORT_HASH_SALT` | Go API + ELT | Optional salt for opaque close-report reporter hashes | `STAGING_ENV`/`PROD_ENV`/`Z6_ELT_ENV` | Treat as confidential | Must match API+ELT; default domain separator otherwise |
+| `ELT_DATABASE_URL` | Go API | Postgres DSN to ELT database `loker` (narrow close-report/tombstone gold grants) | `STAGING_ENV`/`PROD_ENV` | **Yes** | Rotate with `loker_api`/`loker_api_staging` password |
 | `LOKER_ENV_FILE` | ELT CLI (optional) | Override env file path | shell/systemd environment on z6 | No | Defaults to `Z6_ELT_ENV`; systemd units also set `EnvironmentFile=%h/.config/loker-pipeline/env` |
 | `LOKER_DATA_DIR`, `LOKER_STATE_DIR` | ELT CLI | Host-local raw/state directories | z6 shell/env (host paths) | No | Host-local state; not secrets |
 | `LOKER_MOCK` | ELT tests/dev | Offline/mock mode flag | dev/CI only | No | Never enable in staging/prod |
