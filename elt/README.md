@@ -37,7 +37,9 @@ supplement browser; semua sumber (LinkedIn & JobStreet) sudah masuk dari pipelin
 
 ## Database (Postgres 16 `pg-shared`, DB `loker`)
 
-Role: `loker_etl` (owner, ditulis pipeline), `loker_web` (SELECT gold + ops, untuk Grafana).
+Role: `loker_etl` (owner, ditulis pipeline), `loker_web` (SELECT gold + ops, untuk Grafana),
+`loker_gold_ro` / `loker_gold_ro_staging` (SELECT `gold.*` saja untuk public reads; lihat
+[`docs/database.md`](../docs/database.md)).
 Env/DSN: `~/.config/loker-pipeline/env` (mode 600, tidak di-commit; berisi `LOKER_PG_*`,
 `LOKER_WEB_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SSL_CERT_FILE`).
 

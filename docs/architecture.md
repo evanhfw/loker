@@ -50,11 +50,13 @@ Existing Python + dbt-postgres pipeline moved into the monorepo. Bronze → silv
 
 | Database | Owner role | Purpose |
 | --- | --- | --- |
-| `loker` | `loker_etl` / `loker_web` | ELT bronze/silver/gold + app database (migration plan to split app DB tracked) |
+| `loker_app` | `loker_app_owner` | Loker app production (`app` schema, queue, AI outputs) |
+| `loker_app_staging` | `loker_app_staging_owner` | Loker app staging |
+| `loker` | `loker_etl` / `loker_web` | ELT bronze/silver/gold (`loker_gold_ro` has read-only `gold.*` for public reads) |
 | `scoreboard` | `scoreboard` | Scoreboard production |
 | `scoreboard_staging` | `scoreboard_staging` | Scoreboard staging |
 
-All app workloads use `pg-shared:5432` inside the `pg-shared-net` Docker network. Backups run daily on sumo-jkt (`pg-shared-backup.timer`).
+All app workloads use `pg-shared:5432` inside the `pg-shared-net` Docker network. Backups run daily on sumo-jkt (`pg-shared-backup.timer`). Roles, grants, migrations, and backup/restore commands are documented in [`database.md`](database.md).
 
 ## Security model
 
