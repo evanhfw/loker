@@ -16,7 +16,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/evanhfw/loker/go/internal/aiclient"
+	"github.com/evanhfw/loker/go/internal/auth"
 	"github.com/evanhfw/loker/go/internal/database"
+	"github.com/evanhfw/loker/go/internal/email"
 	"github.com/evanhfw/loker/go/internal/server"
 	"github.com/evanhfw/loker/go/internal/telemetry"
 )
@@ -82,6 +84,33 @@ func main() {
 		defer db.Close()
 	}
 
+	authCfg := auth.LoadConfig()
+	if !authCfg.SessionSecretConfigured() {
+		logger.Info("auth secrets not set; auth endpoints disabled")
+	}
+	sender, providerName, err := email.LoadFromEnv()
+	if err != nil {
+		logger.Warn("email provider not implemented; test mode enabled", "provider", providerName)
+	}
+	var oauthProvider auth.OAuthProvider
+	if authCfg.GoogleConfigured() {
+		httpClient := &http.Client{Timeout: 10 * time.Second, Transport: telemetry.NewHTTPTransport(nil)}
+		googleProvider, err := auth.NewGoogleProvider(authCfg.Google, httpClient)
+		if err != nil {
+			logger.Error("google oauth config invalid; google login disabled", "error_type", fmt.Sprintf("%T", err))
+		} else {
+			oauthProvider = googleProvider
+		}
+	} else {
+		logger.Info("google oauth not configured; google login disabled")
+	}
+	var authStore auth.Store
+	if db != nil {
+		authStore = auth.NewPostgresStore(db)
+	} else if authCfg.SessionSecretConfigured() {
+		logger.Info("DATABASE_URL not set; auth endpoints disabled")
+	}
+
 	handler := server.NewHandler(server.Deps{
 		Config:  cfg,
 		Logger:  logger,
@@ -90,6 +119,13 @@ func main() {
 		DB:      db,
 		RegisterRoutes: func(mux *http.ServeMux) {
 			registerJobRoutes(mux, jobs, logger)
+			auth.RegisterRoutes(mux, auth.Deps{
+				Config:   authCfg,
+				Store:    authStore,
+				Provider: oauthProvider,
+				Email:    sender,
+				Logger:   logger,
+			})
 		},
 	})
 
