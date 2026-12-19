@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks git --pre-commit --staged --redact --verbose --no-banner --exit-code 1 \
+    --config "$root/.gitleaks.toml" "$root"
+fi
+exec python3 "$root/scripts/secret_scan.py" --staged

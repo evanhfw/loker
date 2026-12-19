@@ -145,6 +145,10 @@ def test_techinasia_listing_adapter_needs_env_and_keeps_key_out_of_records(monke
     assert no_creds.calls == []
 
     monkeypatch.setenv("TIA_ALGOLIA_APP_ID", "test-app-id")
+    missing_key = FakeCtx(source="techinasia", payloads={})
+    assert adapters.REGISTRY["techinasia"](missing_key, {}) == []
+    assert missing_key.calls == []
+
     monkeypatch.setenv("TIA_ALGOLIA_API_KEY", "dummy-header-value")
     url = "https://test-app-id-dsn.algolia.net/1/indexes/job_postings/query"
     ctx = FakeCtx(source="techinasia", payloads={url: _fixture_bytes("techinasia_listing.json")})

@@ -60,8 +60,8 @@ All app workloads use `pg-shared:5432` inside the `pg-shared-net` Docker network
 
 ## Security model
 
-- Secrets only in host `.env` files (`600`) / GitHub secrets; `.env.example` has placeholders only.
-- Public repo must never contain real credentials, tokens, private keys, DB dumps or user data.
+- Secrets only in host `.env` files (`600`) / GitHub secrets; `.env.example` has placeholders only. TIA Algolia keys (`TIA_ALGOLIA_APP_ID`, `TIA_ALGOLIA_API_KEY`) are host-side ELT env only; browser-facing Algolia keys would be separate search-only keys, never the admin/private key.
+- Public repo must never contain real credentials, tokens, private keys, DB dumps or user data. Pre-commit screens staged changes and CI scans full history with gitleaks; rotation/revocation/history steps are in [`runbooks/secrets.md`](runbooks/secrets.md) (GitHub secret scanning/push protection/Dependabot enabled separately via `scripts/github_security.sh`).
 - Least-privilege Postgres roles per service where practical; no superuser app login.
 - AI proposals require explicit user approval; no auto-write to facts; prompt-injection/PII guardrails in AI service.
 - Auth: Google OAuth + email magic link; session cookies HttpOnly/Secure/SameSite.

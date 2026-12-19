@@ -13,6 +13,7 @@
 - [`runbooks/backup-restore.md`](runbooks/backup-restore.md) — pg-shared dump location/timer, scratch restore test, R2 offsite status.
 - [`runbooks/observability.md`](runbooks/observability.md) — Grafana/Tempo/Loki/Prometheus endpoints, OTLP ports, dashboards/alerts, trace/log checks.
 - [`runbooks/incidents.md`](runbooks/incidents.md) — first response for DB down, OVMS down, queue stuck, LLM spend kill-switch, leaked credentials.
-- [`env-inventory.md`](env-inventory.md) — variable names, owning service, host-local paths (mode 600), rotation owners; no values.
+- [`runbooks/secrets.md`](runbooks/secrets.md) — rotation, emergency revocation, history scrub/archive, GitHub security settings and public-repo/Actions-log checks; no values.
+- [`env-inventory.md`](env-inventory.md) — variable names per host/repo, owning service, host-local paths (mode 600), rotation notes; no values.
 
 Work items live in GitHub Issues.

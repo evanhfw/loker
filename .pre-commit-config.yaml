@@ -1,0 +1,11 @@
+# Staged secret screening. Uses gitleaks with .gitleaks.toml when installed,
+# and falls back to the stdlib scanner in scripts/secret_scan.py.
+repos:
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks secret scan (staged)
+        entry: scripts/pre-commit
+        language: script
+        pass_filenames: false
+        always_run: true

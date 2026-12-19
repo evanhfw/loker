@@ -380,8 +380,32 @@ jobs:
           tar -xzf "$archive" gitleaks
           sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
           rm -f "$archive" gitleaks
-      - name: Scan repository for secrets
-        run: gitleaks git --redact --verbose --no-banner --exit-code 1 .
+      - name: Verify gitleaks blocks a fake secret commit
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          git -C "$tmp" init -q
+          git -C "$tmp" config user.email ci@example.invalid
+          git -C "$tmp" config user.name ci
+          git -C "$tmp" commit --allow-empty -qm clean
+          gitleaks git --redact --no-banner --exit-code 1 \
+            --config "$GITHUB_WORKSPACE/.gitleaks.toml" "$tmp"
+          secret="fake$(printf 'x%.0s' {1..24})"
+          printf '%s=%s\n' "TIA_ALGOLIA_API_KEY" "$secret" >"$tmp/leak.env"
+          git -C "$tmp" add leak.env
+          git -C "$tmp" commit -qm leak
+          if gitleaks git --redact --no-banner --exit-code 1 \
+              --config "$GITHUB_WORKSPACE/.gitleaks.toml" "$tmp"; then
+            echo "::error::gitleaks did not block the fake secret commit"
+            exit 1
+          fi
+      - name: Run secret hygiene script tests
+        run: |
+          python3 scripts/secret_scan.py --tracked
+          python3 -m unittest discover -s scripts/tests -v
+      - name: Scan repository history for secrets
+        run: gitleaks git --redact --verbose --no-banner --exit-code 1 --config .gitleaks.toml .
 
   codeql:
     name: codeql (${{ matrix.language }})
