@@ -23,7 +23,7 @@ from .config import (
 from .cv_alerts import DeadLetterAlerter
 from .cv_processor import CVJobError, CVParseProcessor, CVProcessorConfig, CV_PARSE_JOB_KINDS
 from .cv_repository import CVRepository
-from .cv_storage import R2CvStore
+from .cv_storage import ObjectStorage, open_object_storage
 from .config import load_email_config
 from .email_outbox import EmailOutboxProcessor, EmailOutboxStore
 from .email_provider import FixedWindowRateLimiter, build_sender
@@ -399,7 +399,7 @@ def main() -> None:
     ).strip()
     queue_store: QueueStore | None = None
     processor: CVParseProcessor | None = None
-    storage: R2CvStore | None = None
+    storage: ObjectStorage | None = None
     alerter: DeadLetterAlerter | None = None
     email_processor: EmailOutboxProcessor | None = None
     if queue_dsn:
@@ -410,7 +410,7 @@ def main() -> None:
                 retry_base_seconds=worker_retry_base_seconds(),
                 retry_max_seconds=worker_retry_max_seconds(),
             )
-            storage = R2CvStore.from_env()
+            storage = open_object_storage(os.environ, metrics=metrics)
             processor = CVParseProcessor(
                 CVRepository(queue_dsn),
                 storage,

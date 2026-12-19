@@ -54,6 +54,15 @@ groups:
           summary: "Loker email failures for {{ $labels.template }} in {{ $labels.env }}"
           description: "One or more final {{ $labels.template }} email sends failed in {{ $labels.env }} in the last 10 minutes."
 
+      - alert: LokerStorageErrors
+        expr: sum by (env, service, operation) (increase(loker_storage_errors_total[10m])) > 0
+        labels:
+          severity: warning
+          team: loker
+        annotations:
+          summary: "Loker storage errors for {{ $labels.operation }} in {{ $labels.env }}"
+          description: "{{ $labels.service }} recorded {{ $labels.operation }} object storage errors in {{ $labels.env }} in the last 10 minutes."
+
       - alert: LokerLLMSpendNearCap
         expr: |
           (

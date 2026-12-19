@@ -22,6 +22,8 @@ tests:
         values: '0+1x12'
       - series: 'loker_email_sends_total{service="loker-worker", env="production", provider="resend", template="magic_link", status="failed"}'
         values: '0+1x12'
+      - series: 'loker_storage_errors_total{service="loker-worker", env="production", operation="fetch", code="storage_unavailable"}'
+        values: '0+1x12'
 
     alert_rule_test:
       - eval_time: 5m
@@ -97,6 +99,19 @@ tests:
             exp_annotations:
               summary: "Loker dead-letter jobs for cv_parse in production"
               description: "One or more cv_parse jobs dead-lettered in production in the last 10 minutes."
+
+      - eval_time: 11m
+        alertname: LokerStorageErrors
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: loker
+              env: production
+              service: loker-worker
+              operation: fetch
+            exp_annotations:
+              summary: "Loker storage errors for fetch in production"
+              description: "loker-worker recorded fetch object storage errors in production in the last 10 minutes."
 
   - interval: 1m
     input_series:
@@ -183,4 +198,7 @@ tests:
               description: "ELT sweep closed at least 25 listings and half of requests for 5 minutes."
       - eval_time: 11m
         alertname: LokerEmailFailures
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: LokerStorageErrors
         exp_alerts: []

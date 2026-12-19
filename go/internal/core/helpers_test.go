@@ -28,6 +28,7 @@ import (
 
 	"github.com/evanhfw/loker/go/internal/auth"
 	"github.com/evanhfw/loker/go/internal/database"
+	"github.com/evanhfw/loker/go/internal/storage"
 )
 
 const migrationsDir = "../../../db/migrations"
@@ -60,11 +61,12 @@ func (f *fakeJobResolver) JobKeyBySlug(_ context.Context, slug string) (int64, e
 }
 
 type testOptions struct {
-	limits        Limits
-	clock         *testClock
-	resolver      *fakeJobResolver
-	storage       CVStorage
-	parserVersion string
+	limits         Limits
+	clock          *testClock
+	resolver       *fakeJobResolver
+	storage        ObjectStorage
+	disableStorage bool
+	parserVersion  string
 }
 
 type testUser struct {
@@ -76,14 +78,15 @@ type testUser struct {
 }
 
 type testEnv struct {
-	t     *testing.T
-	db    *sql.DB
-	store *Store
-	mux   *http.ServeMux
-	auth  *auth.Handler
-	logs  *bytes.Buffer
-	clock *testClock
-	opts  testOptions
+	t       *testing.T
+	db      *sql.DB
+	store   *Store
+	storage *storage.Store
+	mux     *http.ServeMux
+	auth    *auth.Handler
+	logs    *bytes.Buffer
+	clock   *testClock
+	opts    testOptions
 }
 
 func testDSN(t *testing.T) string {
@@ -238,35 +241,50 @@ func newTestEnv(t *testing.T, opts ...func(*testOptions)) *testEnv {
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	mux := http.NewServeMux()
+	objectStore := storage.New(storage.Config{
+		Mode:          storage.ModeTest,
+		BucketCVs:     "loker-cvs-test",
+		BucketExports: "loker-exports-test",
+		SignedURLTTL:  5 * time.Minute,
+	})
 	authHandler := auth.RegisterRoutes(mux, auth.Deps{
 		Config: auth.Config{
 			SessionSecret:   "core-test-session-secret",
 			MagicLinkSecret: "core-test-magic-secret",
 			AllowedOrigins:  []string{"https://app.example.test"},
 		},
-		Store:  auth.NewPostgresStore(db),
-		Logger: logger,
+		Store:   auth.NewPostgresStore(db),
+		Storage: objectStore,
+		Logger:  logger,
 	})
 	store := NewStore(db)
+	var coreStorage ObjectStorage = objectStore
+	if o.storage != nil {
+		coreStorage = o.storage
+	}
+	if o.disableStorage {
+		coreStorage = nil
+	}
 	RegisterRoutes(mux, Deps{
 		Auth:          authHandler,
 		Store:         store,
 		Jobs:          o.resolver,
-		Storage:       o.storage,
+		Storage:       coreStorage,
 		ParserVersion: o.parserVersion,
 		Logger:        logger,
 		Limits:        o.limits,
 		Now:           o.clock.Now,
 	})
 	return &testEnv{
-		t:     t,
-		db:    db,
-		store: store,
-		mux:   mux,
-		auth:  authHandler,
-		logs:  &logs,
-		clock: o.clock,
-		opts:  o,
+		t:       t,
+		db:      db,
+		store:   store,
+		storage: objectStore,
+		mux:     mux,
+		auth:    authHandler,
+		logs:    &logs,
+		clock:   o.clock,
+		opts:    o,
 	}
 }
 

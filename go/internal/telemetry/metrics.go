@@ -13,9 +13,10 @@ import (
 
 // Metrics owns the Prometheus registry and Loker HTTP/DB collectors.
 type Metrics struct {
-	Registry *prometheus.Registry
-	requests *prometheus.CounterVec
-	duration *prometheus.HistogramVec
+	Registry      *prometheus.Registry
+	requests      *prometheus.CounterVec
+	duration      *prometheus.HistogramVec
+	storageErrors *prometheus.CounterVec
 }
 
 // NewMetrics creates a registry with service/env labels on every series.
@@ -36,7 +37,12 @@ func NewMetrics(cfg Config) *Metrics {
 			ConstLabels: labels,
 		}, []string{"method", "route"}),
 	}
-	registry.MustRegister(m.requests, m.duration)
+	m.storageErrors = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name:        "loker_storage_errors_total",
+		Help:        "Object storage operation errors by operation and safe error code.",
+		ConstLabels: labels,
+	}, []string{"operation", "code"})
+	registry.MustRegister(m.requests, m.duration, m.storageErrors)
 	return m
 }
 
@@ -47,6 +53,18 @@ func (m *Metrics) ObserveHTTP(method, route string, status int, duration time.Du
 	}
 	m.requests.WithLabelValues(method, route, strconv.Itoa(status)).Inc()
 	m.duration.WithLabelValues(method, route).Observe(duration.Seconds())
+}
+
+// RecordStorageError increments the safe storage error counter. Never pass keys,
+// URLs, or credentials as labels.
+func (m *Metrics) RecordStorageError(operation, code string) {
+	if operation == "" {
+		operation = "unknown"
+	}
+	if code == "" {
+		code = "storage_error"
+	}
+	m.storageErrors.WithLabelValues(operation, code).Inc()
 }
 
 // Handler returns the Prometheus scrape handler.

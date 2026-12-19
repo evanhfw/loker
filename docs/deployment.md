@@ -83,6 +83,7 @@ Prerequisites on sumo-jkt: Docker Engine with Compose v2, `curl`, Tailscale, and
    ```
 
    Never commit either `.env`; `.env.example` lists variable names with placeholders only.
+   Set `R2_STORAGE_MODE=live` with the per-environment private R2 bucket names and scoped runtime token; keep the backup token/age identity in `/home/ubuntu/loker-backup.env` mode `600`. See [`object-storage.md`](object-storage.md) and [`env-inventory.md`](env-inventory.md).
 
 3. Make GHCR packages public (`ghcr.io/evanhfw/loker-{web,app,api,ai}`), or log the host into GHCR once with a read-only token if packages stay private.
 

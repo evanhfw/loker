@@ -44,6 +44,8 @@ JSON logs so Loki can be filtered by trace ID.
 | `OTEL_TRACES_EXPORTER` | all | `none` also disables trace exporters |
 | `OTEL_SERVICE_NAME` | all | Optional override; normally leave unset so each service keeps its `loker-*` name |
 | `AI_BASE_URL` | Go API | Python AI base URL for `/api/v1/status` |
+| `R2_STORAGE_MODE`, `R2_SIGNED_URL_TTL_SECONDS` | Go API + Python worker/AI | Private R2 mode (`test` default, `live` staging/prod, `disabled` fail closed) and short presigned URL TTL (30..900s; default 300); see [`object-storage.md`](object-storage.md) |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT` | Go API + Python worker/AI | Scoped runtime R2 credentials for CV/exports buckets (host-local mode `600`); storage errors emit `loker_storage_errors_total` without secrets |
 | `GO_API_URL` | web, Python | Go API base URL for server-side calls; tracing headers are injected |
 | `DATABASE_URL` | Go API | Postgres DSN; enables query spans and connection gauges |
 | `QUEUE_DATABASE_URL` / `DATABASE_URL` | Python worker | Postgres DSN for the queue probe (`QUEUE_DATABASE_URL` preferred) |
@@ -83,6 +85,8 @@ JSON logs continue to work and no network export is attempted.
     `failed`, `suppressed`, `rate_limited`) and
     `loker_email_send_duration_seconds{provider,template}` (worker email
     outbox delivery; no recipients/tokens/bodies)
+  - `loker_storage_errors_total{operation,code}` (Go API and Python worker/AI;
+    safe operation/error codes only, never object keys, signed URLs, or bytes)
   - `loker_llm_calls_total{model,status}`, `loker_llm_tokens_total{model,token_type}`,
     `loker_llm_call_duration_seconds{model}`, `loker_llm_cost_usd_total{model}`,
     `loker_llm_spend_cap_usd` (Python AI)
@@ -142,11 +146,12 @@ All files are committed under [`observability/`](../observability/):
   coverage 1.172/3.266; dashboard tables show current baseline after each refresh.
 - **Grafana provisioning**: `observability/grafana/provisioning/dashboards/loker.yaml`
   (file provider path `/var/lib/grafana/dashboards/loker`).
-- **Prometheus alerts**: `observability/prometheus/rules/loker-alerts.yml` —
+ - **Prometheus alerts**: `observability/prometheus/rules/loker-alerts.yml` —
   `LokerServiceDown` (scrape down 2m), `LokerHigh5xxRate` (>5% for 5m),
   `LokerQueueBacklog` (pending >100 for 10m), `LokerDeadLetterJobs`
-  (dead-letter counter increase over 10m), `LokerLLMSpendNearCap` (>80% cap
-  for 10m), `LokerEmailFailures` (final failed email sends increase over 10m).
+  (dead-letter counter increase over 10m), `LokerStorageErrors` (any storage
+  error increase over 10m), `LokerLLMSpendNearCap` (>80% cap for 10m),
+  `LokerEmailFailures` (final failed email sends increase over 10m).
 - **Prometheus scrape example**: `observability/prometheus/scrape-loker.yml`.
 - **Promtool alert test**: `observability/prometheus/tests/loker-alerts.test.yml`
   proves the alert expressions fire and stay quiet in a controlled test:

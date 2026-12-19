@@ -20,6 +20,7 @@ Old public/private exposure is assumed until rotation and a fresh scan prove oth
 | `PROD_ENV` | `/opt/loker/.env` on sumo-jkt | `600` | production Compose (`loker-prod`) |
 | `STAGING_OWNER_ENV` | `/home/ubuntu/loker-staging.env` on sumo-jkt | `600` | `go/cmd/migrate` for staging (owner role) |
 | `PROD_OWNER_ENV` | `/home/ubuntu/loker-prod.env` on sumo-jkt | `600` | `go/cmd/migrate` for production (owner role) |
+| `BACKUP_ENV` | `/home/ubuntu/loker-backup.env` on sumo-jkt | `600` | encrypted offsite backup timer/CLI (`loker-r2-backup.service`) |
 | `GRAFANA_ENV` | Grafana datasource/compose env under `/home/ubuntu/docker/monitoring/grafana/` on sumo-jkt (verify exact file on host) | `600` where host-managed | ELT `loker` datasource only |
 | `Z6_ELT_ENV` | `/home/evan/.config/loker-pipeline/env` on z6 | `600` | ELT/dbt CLI (`LOKER_ENV_FILE` override) and systemd user units via `EnvironmentFile=%h/.config/loker-pipeline/env` |
 | `CADDY_DNS_ENV` | Host systemd environment for Caddy on sumo-jkt (`CF_DNS_API_TOKEN` only; not the app `.env`) | host-managed | Caddy DNS-01 for `loker.evanhfw.my.id` / staging |
@@ -140,16 +141,35 @@ Optional tunables for the in-memory core limiter/quota defaults (`go/internal/co
 
 ## Object storage (Cloudflare R2, #26)
 
+Account/project owner: **Evan (`@evanhfw`)** (Cloudflare account admin). Full
+bucket, lifecycle, recovery, and rotation documentation:
+[`object-storage.md`](object-storage.md). Runtime and backup tokens are scoped
+separately per environment; staging and production use separate buckets.
+
 | Variable | Owning service/process | Purpose | Host location | Secret? | Rotation / notes |
 | --- | --- | --- | --- | --- | --- |
-| `R2_ACCOUNT_ID` | Go API + Python worker/AI (#26) | Cloudflare account identifier | `STAGING_ENV` / `PROD_ENV` | Treat as confidential | Cloudflare dashboard; separate tokens per environment when #26 lands |
-| `R2_ENDPOINT` | Go API + Python worker/AI (#26) | R2 S3 endpoint | `STAGING_ENV` / `PROD_ENV` | Treat as confidential (contains account ID) | Keep private; update if account changes |
-| `R2_ACCESS_KEY_ID` | Go API + Python worker/AI (#26) | R2 API token access key | `STAGING_ENV` / `PROD_ENV` | **Yes** | Rotate scoped token in Cloudflare dashboard; update env; restart services |
-| `R2_SECRET_ACCESS_KEY` | Go API + Python worker/AI (#26) | R2 API token secret | `STAGING_ENV` / `PROD_ENV` | **Yes** | Same rotation as access key; revoke old token |
-| `R2_BUCKET_CVS` | Go API + Python worker/AI (#26) | Private CV bucket name | `STAGING_ENV` / `PROD_ENV` | No | Separate staging/prod buckets preferred |
-| `R2_BUCKET_EXPORTS` | Go API/Python (#26) | Private exports bucket name | `STAGING_ENV` / `PROD_ENV` | No | Short-lived signed URLs only |
-
-Offsite backup bucket/token variables from #26 are not defined yet; update this table and `.env.example` when #26 lands.
+| `R2_STORAGE_MODE` | Go API + Python worker/AI + backups (#26) | Feature flag: `live` (R2), `test` (in-memory no-op, host default), `disabled` (fail closed) | `STAGING_ENV` / `PROD_ENV` / `BACKUP_ENV` | No | `live` in staging/production; compile/CI default `test`; restart services after change |
+| `R2_ACCOUNT_ID` | Go API + Python worker/AI + backups (#26) | Cloudflare account identifier | `STAGING_ENV` / `PROD_ENV` / `BACKUP_ENV` | Treat as confidential | Cloudflare dashboard; separate tokens per environment; endpoint may be derived from it |
+| `R2_ENDPOINT` | Go API + Python worker/AI + backups (#26) | R2 S3 endpoint | `STAGING_ENV` / `PROD_ENV` / `BACKUP_ENV` | Treat as confidential (contains account ID) | Keep private; update if account changes |
+| `R2_ACCESS_KEY_ID` | Go API + Python worker/AI + maintenance (#26) | Runtime R2 token access key scoped to env CV/exports buckets | `STAGING_ENV` / `PROD_ENV` | **Yes** | Rotate scoped token in Cloudflare dashboard; update env; restart `api`/`ai`/`worker`; revoke old token |
+| `R2_SECRET_ACCESS_KEY` | Go API + Python worker/AI + maintenance (#26) | Runtime R2 token secret | `STAGING_ENV` / `PROD_ENV` | **Yes** | Same rotation as access key; never grant backup bucket access |
+| `R2_BUCKET_CVS` | Go API + Python worker/AI (#26) | Private CV bucket (`loker-cvs` prod; `loker-cvs-staging` staging) | `STAGING_ENV` / `PROD_ENV` | No | Separate per-env private buckets; no public access |
+| `R2_BUCKET_EXPORTS` | Go API/Python + maintenance (#26) | Private exports bucket (`loker-exports` prod; `loker-exports-staging` staging) | `STAGING_ENV` / `PROD_ENV` | No | Short-lived signed URLs only; lifecycle expiry |
+| `R2_SIGNED_URL_TTL_SECONDS` | Go API + Python (#26) | Presigned PUT/GET TTL, clamped 30..900 (default 300) | `STAGING_ENV` / `PROD_ENV` | No | Keep short; restart services after change |
+| `R2_CORS_ORIGINS` | R2 admin (#26) | Comma-separated app origins allowed by bucket CORS | `STAGING_ENV` / `PROD_ENV` | No | Default `PUBLIC_APP_ORIGIN`; apply via `r2_admin` and verify |
+| `R2_CV_RETENTION_DAYS` | Lifecycle/admin (#26) | R2 safety-net expiry for raw `cvs/` objects (default 30; `CV_DELETE_RAW_AFTER_PARSE` deletes right after parse) | `STAGING_ENV` / `PROD_ENV` | No | Apply via `r2_admin`; changes require verify |
+| `R2_EXPORT_RETENTION_DAYS` | Lifecycle/maintenance (#26) | Expiry for generated `exports/` objects (default 7) | `STAGING_ENV` / `PROD_ENV` | No | Apply via `r2_admin`; cleanup job also enforces |
+| `R2_BUCKET_BACKUPS` | Offsite backup CLI/timer (#26) | Private backup bucket (`loker-backups` prod; `loker-backups-staging` staging) | `BACKUP_ENV` (ownership: staging/prod env) | No | Separate per-env buckets; private only |
+| `R2_BACKUP_ENABLED` | Offsite backup CLI/timer (#26) | Feature flag; unset/`false` makes backup a successful no-op | `BACKUP_ENV` | No | Set `true` only on host with age key + backup token |
+| `R2_BACKUP_ACCESS_KEY_ID` | Offsite backup CLI/timer (#26) | Scoped token access key for backup bucket only | `BACKUP_ENV` | **Yes** | Rotate scoped token at Cloudflare; update env; run backup verify; revoke old token |
+| `R2_BACKUP_SECRET_ACCESS_KEY` | Offsite backup CLI/timer (#26) | Scoped backup token secret | `BACKUP_ENV` | **Yes** | Same rotation as access key; never reuse runtime token |
+| `R2_BACKUP_PREFIX` | Offsite backup CLI/timer (#26) | Key prefix under backup bucket (default `pg-shared`) | `BACKUP_ENV` | No | Used in key `backups/<prefix>/<env>/<db>/<timestamp>.dump.age` |
+| `R2_BACKUP_ENCRYPTION_RECIPIENT` | Offsite backup CLI (#26) | age public key used to encrypt dumps before upload | `BACKUP_ENV` | No (public key) | Generate with `age-keygen`; keep identity file offline too; rotate by generating new pair and fresh backup |
+| `R2_BACKUP_IDENTITY_FILE` | Offsite restore CLI (#26) | Host-local age identity path used to decrypt offsite dumps | `BACKUP_ENV` / host filesystem | **Yes** (file contents) | Mode `600`; back up offline outside sumo-jkt; rotate/replace if compromised; never commit/print |
+| `R2_BACKUP_RETENTION_DAYS` | Offsite backup CLI + lifecycle (#26) | Backup retention (default 30 days, local dumps 14 days) | `BACKUP_ENV` | No | Pruned by CLI and `expire-backups` lifecycle rule; budget ~30 daily encrypted sets |
+| `R2_BACKUP_MAX_DUMP_MB` | Offsite backup CLI (#26) | Per-dump safety cap before encryption/upload (default 256) | `BACKUP_ENV` | No | Keep above expected custom-format dump size; alerts on failure |
+| `BACKUP_DATABASES` | Offsite backup CLI (#26) | Comma-separated databases to dump (default `loker_app,loker_app_staging,loker`) | `BACKUP_ENV` | No | Include both app DBs (and ELT if in scope) |
+| `BACKUP_PG_HOST` / `BACKUP_PG_PORT` / `BACKUP_PG_USER` | Offsite backup CLI (#26) | Local pg-shared connection target (defaults `127.0.0.1` / `5433` / `postgres`) | `BACKUP_ENV` | No | Use host `.pgpass`/peer auth; never put passwords in argv/logs |
 
 ## ELT alerts, Tech in Asia, homelab WAHA/RTSP
 

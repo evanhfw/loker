@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -15,12 +16,18 @@ import (
 	"github.com/evanhfw/loker/go/internal/email"
 )
 
+// AccountObjectDeleter removes user-owned private objects on account deletion.
+type AccountObjectDeleter interface {
+	DeleteUserObjects(ctx context.Context, userID string) error
+}
+
 // Deps are the runtime dependencies of the auth routes.
 type Deps struct {
 	Config   Config
 	Store    Store
 	Provider OAuthProvider
 	Email    email.Sender
+	Storage  AccountObjectDeleter
 	Logger   *slog.Logger
 	Now      func() time.Time
 }
@@ -31,6 +38,7 @@ type Handler struct {
 	store    Store
 	provider OAuthProvider
 	email    email.Sender
+	storage  AccountObjectDeleter
 	logger   *slog.Logger
 	now      func() time.Time
 	limiter  *rateLimiter
@@ -56,6 +64,7 @@ func NewHandler(deps Deps) *Handler {
 		store:    deps.Store,
 		provider: deps.Provider,
 		email:    sender,
+		storage:  deps.Storage,
 		logger:   logger,
 		now:      now,
 		limiter:  newRateLimiter(cfg.RateLimitWindow),
@@ -726,6 +735,12 @@ func (h *Handler) handleAccountDelete(w http.ResponseWriter, r *http.Request) {
 		h.logError(r, "account deletion request failed", err)
 		writeAuthJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not request deletion"})
 		return
+	}
+	if h.storage != nil {
+		if err := h.storage.DeleteUserObjects(r.Context(), user.ID); err != nil {
+			h.logger.ErrorContext(r.Context(), "account object deletion failed",
+				"error_type", fmt.Sprintf("%T", err))
+		}
 	}
 	h.clearCookies(w)
 	link := strings.TrimRight(h.cfg.BaseURL, "/")

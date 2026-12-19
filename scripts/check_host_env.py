@@ -15,10 +15,46 @@ from pathlib import Path
 
 HOST_TARGETS = {
     "sumo-jkt": [
-        ("STAGING_ENV", "/opt/loker-staging/.env", ()),
-        ("PROD_ENV", "/opt/loker/.env", ()),
+        (
+            "STAGING_ENV",
+            "/opt/loker-staging/.env",
+            (
+                "R2_STORAGE_MODE",
+                "R2_ENDPOINT",
+                "R2_ACCESS_KEY_ID",
+                "R2_SECRET_ACCESS_KEY",
+                "R2_BUCKET_CVS",
+                "R2_BUCKET_EXPORTS",
+            ),
+        ),
+        (
+            "PROD_ENV",
+            "/opt/loker/.env",
+            (
+                "R2_STORAGE_MODE",
+                "R2_ENDPOINT",
+                "R2_ACCESS_KEY_ID",
+                "R2_SECRET_ACCESS_KEY",
+                "R2_BUCKET_CVS",
+                "R2_BUCKET_EXPORTS",
+            ),
+        ),
         ("STAGING_OWNER_ENV", "/home/ubuntu/loker-staging.env", ("DATABASE_URL",)),
         ("PROD_OWNER_ENV", "/home/ubuntu/loker-prod.env", ("DATABASE_URL",)),
+        (
+            "BACKUP_ENV",
+            "/home/ubuntu/loker-backup.env",
+            (
+                "APP_ENV",
+                "R2_STORAGE_MODE",
+                "R2_BACKUP_ENABLED",
+                "R2_ENDPOINT",
+                "R2_BACKUP_ACCESS_KEY_ID",
+                "R2_BACKUP_SECRET_ACCESS_KEY",
+                "R2_BUCKET_BACKUPS",
+                "R2_BACKUP_ENCRYPTION_RECIPIENT",
+            ),
+        ),
     ],
     "z6": [
         (

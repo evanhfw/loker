@@ -95,6 +95,12 @@ class Metrics:
             buckets=JOB_BUCKETS,
             registry=self.registry,
         )
+        self.storage_errors = Counter(
+            "loker_storage_errors_total",
+            "Object storage operation errors by operation and safe error code.",
+            ["service", "env", "operation", "code"],
+            registry=self.registry,
+        )
         self.llm_calls = Counter(
             "loker_llm_calls_total",
             "Total LLM calls by model and status.",
@@ -181,6 +187,14 @@ class Metrics:
         labels = {"service": self.service, "env": self.env}
         self.cv_parse.labels(**labels, status=status).inc()
         self.cv_parse_duration.labels(**labels).observe(max(duration_seconds, 0.0))
+
+    def record_storage_error(self, operation: str, code: str) -> None:
+        self.storage_errors.labels(
+            service=self.service,
+            env=self.env,
+            operation=operation or "unknown",
+            code=code or "storage_error",
+        ).inc()
 
     def record_dead_letter(self, job_kind: str) -> None:
         self.worker_dead_letters.labels(

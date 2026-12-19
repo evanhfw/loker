@@ -17,7 +17,7 @@ Loker is a public job-seeking app for Indonesia, started from the existing Loker
   - Postgres-backed job queue in the app database
   - Prometheus, Grafana, Loki, Alloy (logs + OTLP traces), Tempo (traces)
 - **z6** (`100.116.137.75`): ELT development + OpenVINO model serving only.
-- **Cloudflare R2**: CV uploads, generated PDFs/exports; presigned URLs; no credentials in repo.
+- **Cloudflare R2**: private `loker-cvs`/`loker-exports` (+ encrypted backup bucket) per environment; short-lived presigned PUT/GET URLs, lifecycle rules, and age-encrypted offsite Postgres dumps (`docs/object-storage.md`); no credentials in repo.
 
 ## Services
 
