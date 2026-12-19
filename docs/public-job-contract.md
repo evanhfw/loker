@@ -126,6 +126,7 @@ Endpoints (see `go/cmd/api/jobs.go`):
 - `GET /v1/jobs?limit=20` — active safe jobs, newest first; `limit` 1..100
   (default 20). Returns `{"jobs": [...], "count": N}`.
 - `GET /v1/jobs/{slug}` — one safe job or 404.
+- `POST /v1/jobs/{slug}/report` — authenticated close report (`{"reason":"closed"}`), returns `202` and upserts `app.close_report` per user/job; rate-limited per user.
 
 The API selects an explicit column list matching the table above; raw JD is not
 in the Go struct or SQL query. When `GOLD_DATABASE_URL` is unset the endpoints

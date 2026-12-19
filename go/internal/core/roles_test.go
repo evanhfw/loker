@@ -1,0 +1,114 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+func dsnForRole(base, role string) (string, error) {
+	u, err := url.Parse(base)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "", errors.New("TEST_DATABASE_URL must be a postgres URL for role privilege checks")
+	}
+	u.User = url.User(role)
+	return u.String(), nil
+}
+
+func expectPermissionDenied(t *testing.T, conn *pgx.Conn, sql string) {
+	t.Helper()
+	_, err := conn.Exec(context.Background(), sql)
+	if err == nil {
+		t.Fatalf("expected permission denied for %q", sql)
+	}
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "42501" {
+		t.Fatalf("query %q error = %v, want SQLSTATE 42501 (insufficient_privilege)", sql, err)
+	}
+}
+
+func TestAppRolesLeastPrivilege(t *testing.T) {
+	dsn := testDSN(t)
+	ensureSchema(t, dsn)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	// Clean seed row used by the API-write check.
+	admin, err := openPGX(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect admin: %v", err)
+	}
+	defer admin.Close(context.Background())
+	if _, err := admin.Exec(ctx, `TRUNCATE app.users, app.close_report CASCADE`); err != nil {
+		t.Fatalf("truncate: %v", err)
+	}
+
+	apiDSN, err := dsnForRole(dsn, "loker_api")
+	if err != nil {
+		t.Skip(err.Error())
+	}
+	apiConn, err := openPGX(ctx, apiDSN)
+	if err != nil {
+		t.Skipf("cannot connect as loker_api (TEST_DATABASE_URL needs trust/role setup): %v", err)
+	}
+	defer apiConn.Close(context.Background())
+	var n int
+	if err := apiConn.QueryRow(ctx, `SELECT count(*) FROM app.fact_bank_item`).Scan(&n); err != nil {
+		t.Fatalf("loker_api select facts: %v", err)
+	}
+	if _, err := apiConn.Exec(ctx,
+		`INSERT INTO app.users (email) VALUES ('api-role@example.invalid')`); err != nil {
+		t.Fatalf("loker_api insert user: %v", err)
+	}
+	if _, err := apiConn.Exec(ctx, `DELETE FROM app.users WHERE email = 'api-role@example.invalid'`); err != nil {
+		t.Fatalf("loker_api delete user: %v", err)
+	}
+	expectPermissionDenied(t, apiConn, `CREATE TABLE app.role_escape (id int)`)
+
+	aiDSN, err := dsnForRole(dsn, "loker_ai")
+	if err != nil {
+		t.Skip(err.Error())
+	}
+	aiConn, err := openPGX(ctx, aiDSN)
+	if err != nil {
+		t.Skipf("cannot connect as loker_ai: %v", err)
+	}
+	defer aiConn.Close(context.Background())
+	if err := aiConn.QueryRow(ctx, `SELECT count(*) FROM app.fact_bank_item`).Scan(&n); err != nil {
+		t.Fatalf("loker_ai should read facts: %v", err)
+	}
+	if err := aiConn.QueryRow(ctx, `SELECT count(*) FROM app.cv_document`).Scan(&n); err != nil {
+		t.Fatalf("loker_ai should read cv metadata: %v", err)
+	}
+	if _, err := aiConn.Exec(ctx, `UPDATE app.cv_document SET status = 'uploaded' WHERE false`); err != nil {
+		t.Fatalf("loker_ai should update allowed cv metadata columns: %v", err)
+	}
+	expectPermissionDenied(t, aiConn,
+		`INSERT INTO app.fact_bank_item (user_id, kind) VALUES ('00000000-0000-0000-0000-000000000000', 'skill')`)
+	expectPermissionDenied(t, aiConn, `UPDATE app.fact_bank_item SET verified = true`)
+	expectPermissionDenied(t, aiConn, `DELETE FROM app.fact_bank_item`)
+	expectPermissionDenied(t, aiConn, `SELECT token_hash FROM app.sessions LIMIT 1`)
+	expectPermissionDenied(t, aiConn, `UPDATE app.cv_document SET version = version + 1`)
+	expectPermissionDenied(t, aiConn, `INSERT INTO app.users (email) VALUES ('ai@example.invalid')`)
+
+	roDSN, err := dsnForRole(dsn, "loker_web_ro")
+	if err != nil {
+		t.Skip(err.Error())
+	}
+	roConn, err := openPGX(ctx, roDSN)
+	if err != nil {
+		t.Skipf("cannot connect as loker_web_ro: %v", err)
+	}
+	defer roConn.Close(context.Background())
+	if err := roConn.QueryRow(ctx, `SELECT count(*) FROM app.users`).Scan(&n); err != nil {
+		t.Fatalf("loker_web_ro should read users: %v", err)
+	}
+	expectPermissionDenied(t, roConn, `SELECT token_hash FROM app.sessions LIMIT 1`)
+	expectPermissionDenied(t, roConn, `INSERT INTO app.users (email) VALUES ('ro@example.invalid')`)
+	expectPermissionDenied(t, roConn, `INSERT INTO app.fact_bank_item (user_id, kind) VALUES ('00000000-0000-0000-0000-000000000000', 'skill')`)
+}

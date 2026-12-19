@@ -1,0 +1,72 @@
+package core
+
+import (
+	"testing"
+	"time"
+)
+
+func TestLimiterActionsAndWindowReset(t *testing.T) {
+	limiter := NewLimiter(Limits{
+		Window:        time.Minute,
+		CVUploadLimit: 2,
+		TailorLimit:   1,
+		ReportLimit:   1,
+	})
+	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	if !limiter.Allow("user-1", actionCVUpload, now) || !limiter.Allow("user-1", actionCVUpload, now) {
+		t.Fatal("first two CV uploads should be allowed")
+	}
+	if limiter.Allow("user-1", actionCVUpload, now) {
+		t.Fatal("third CV upload in the window should be limited")
+	}
+	if !limiter.Allow("user-2", actionCVUpload, now) {
+		t.Fatal("limits must be per user")
+	}
+	if !limiter.AllowTailor("user-1", now) {
+		t.Fatal("first tailor action should be allowed")
+	}
+	if limiter.AllowTailor("user-1", now) {
+		t.Fatal("second tailor action in the window should be limited")
+	}
+	if !limiter.Allow("user-1", actionReport, now) || limiter.Allow("user-1", actionReport, now) {
+		t.Fatal("report limit hook should enforce one per window")
+	}
+	later := now.Add(2 * time.Minute)
+	if !limiter.Allow("user-1", actionCVUpload, later) {
+		t.Fatal("new window should allow CV upload again")
+	}
+	if limiter.Allow("", actionCVUpload, later) {
+		t.Fatal("empty user must never be allowed")
+	}
+	if limiter.Allow("user-1", "unknown", later) {
+		t.Fatal("unknown action must not be allowed")
+	}
+	if limiter.RetryAfter() != 60 {
+		t.Fatalf("RetryAfter = %d, want 60", limiter.RetryAfter())
+	}
+}
+
+func TestLoadLimitsDefaultsAndOverrides(t *testing.T) {
+	t.Setenv("CORE_RATE_WINDOW_SECONDS", "")
+	t.Setenv("CV_UPLOAD_LIMIT", "")
+	t.Setenv("TAILOR_LIMIT", "")
+	t.Setenv("REPORT_LIMIT", "")
+	t.Setenv("CV_ACTIVE_QUOTA", "")
+	defaults := LoadLimits()
+	if defaults.Window != time.Hour || defaults.CVUploadLimit != 10 ||
+		defaults.TailorLimit != 20 || defaults.ReportLimit != 20 ||
+		defaults.CVActiveQuota != 20 {
+		t.Fatalf("unexpected default limits: %+v", defaults)
+	}
+	t.Setenv("CORE_RATE_WINDOW_SECONDS", "120")
+	t.Setenv("CV_UPLOAD_LIMIT", "3")
+	t.Setenv("TAILOR_LIMIT", "4")
+	t.Setenv("REPORT_LIMIT", "5")
+	t.Setenv("CV_ACTIVE_QUOTA", "6")
+	overridden := LoadLimits()
+	if overridden.Window != 2*time.Minute || overridden.CVUploadLimit != 3 ||
+		overridden.TailorLimit != 4 || overridden.ReportLimit != 5 ||
+		overridden.CVActiveQuota != 6 {
+		t.Fatalf("unexpected overridden limits: %+v", overridden)
+	}
+}

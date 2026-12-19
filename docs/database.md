@@ -171,4 +171,6 @@ Defined in [`db/migrations/0001_schema.sql`](../db/migrations/0001_schema.sql) u
 
 `close_report` stores user reports that a listing is closed (`unique(user_id, job_key)` supports the ≥2 unique reports rule). `fact_bank_item` is the single source of profile facts; Python AI has no write grant to it, and approval writes stay in Go API.
 
+Migration `0005_core_data.sql` adds optimistic-concurrency `version` columns for `user_profile`, `job_preference`, `fact_bank_item`, `cv_document`, `saved_job`, `application`, and `tailored_resume`; adds `fact_bank_item.source` (`manual|cv|ai|import`), `verified_at`, and `deleted_at` (backfilling `verified_at` for already-verified facts); adds list indexes; and replaces `loker_vectors.profile_source` so soft-deleted facts are excluded while keeping the view owner/grants. Existing rows keep defaults (`version = 1`, `source = 'manual'`). It is additive and safe on fresh or existing app databases; `loker_ai` still cannot write facts/sessions or version columns.
+
 Migration `0003_embeddings.sql` adds schema `loker_vectors` (`job_embedding`, `profile_embedding`, `sync_run`, owner-privilege `profile_source` view) for job and profile 1024-dim vectors with model/version/dim/content_hash. App roles get local `SELECT`; only `loker_embed_sync*` writes via the z6 batch sync. See [`embeddings.md`](embeddings.md).

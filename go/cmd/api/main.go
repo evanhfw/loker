@@ -17,6 +17,7 @@ import (
 
 	"github.com/evanhfw/loker/go/internal/aiclient"
 	"github.com/evanhfw/loker/go/internal/auth"
+	"github.com/evanhfw/loker/go/internal/core"
 	"github.com/evanhfw/loker/go/internal/database"
 	"github.com/evanhfw/loker/go/internal/email"
 	"github.com/evanhfw/loker/go/internal/server"
@@ -111,6 +112,14 @@ func main() {
 		logger.Info("DATABASE_URL not set; auth endpoints disabled")
 	}
 
+	var coreStore *core.Store
+	if db != nil {
+		coreStore = core.NewStore(db)
+	}
+	var jobResolver core.JobResolver
+	if jobs != nil {
+		jobResolver = coreJobResolver{store: jobs}
+	}
 	handler := server.NewHandler(server.Deps{
 		Config:  cfg,
 		Logger:  logger,
@@ -119,12 +128,19 @@ func main() {
 		DB:      db,
 		RegisterRoutes: func(mux *http.ServeMux) {
 			registerJobRoutes(mux, jobs, logger)
-			auth.RegisterRoutes(mux, auth.Deps{
+			authHandler := auth.RegisterRoutes(mux, auth.Deps{
 				Config:   authCfg,
 				Store:    authStore,
 				Provider: oauthProvider,
 				Email:    sender,
 				Logger:   logger,
+			})
+			core.RegisterRoutes(mux, core.Deps{
+				Auth:   authHandler,
+				Store:  coreStore,
+				Jobs:   jobResolver,
+				Logger: logger,
+				Limits: core.LoadLimits(),
 			})
 		},
 	})
