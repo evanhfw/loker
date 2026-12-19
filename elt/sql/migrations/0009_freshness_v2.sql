@@ -84,3 +84,14 @@ BEGIN
     END IF;
   END LOOP;
 END $$;
+
+-- The nightly pipeline role owns/runs ELT writes; these tables are created by
+-- the migration admin role, so grant them explicitly as well.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'loker_etl') THEN
+    GRANT USAGE ON SCHEMA ops TO loker_etl;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE ops.close_report, ops.sweep_budget TO loker_etl;
+    GRANT USAGE, SELECT ON SEQUENCE ops.close_report_id_seq TO loker_etl;
+  END IF;
+END $$;
