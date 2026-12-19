@@ -6,10 +6,11 @@ Loker is a public job-seeking app for Indonesia, started from the existing Loker
 
 ## Repositories and runtime
 
-- **Source**: this public monorepo (`evanhfw/loker`), folders `web/`, `go/`, `python/`, `elt/`; JS/TS package manager and runtime scripts use **Bun**.
+- **Source**: this public monorepo (`evanhfw/loker`), folders `web/`, `app/`, `go/`, `python/`, `elt/`; JS/TS package manager and runtime scripts use **Bun**.
 - **CI/CD**: GitHub Actions builds OCI images to public GHCR; merge to `main` deploys staging automatically; production deploys by promoting a commit SHA after staging verification.
 - **Runtime host**: **sumo-jkt** (`100.105.109.12`) runs application workloads:
-  - Astro web (SSR adapter when wired)
+  - Astro public web (`web/`, SSR adapter when wired)
+  - SvelteKit app (`app/`, adapter-node build)
   - Go API
   - Python AI API and worker
   - Shared PostgreSQL `pg-shared` on port `5433` (Docker network `pg-shared-net`), with separate databases and least-privilege roles for `loker` app data and `loker` ELT data
@@ -21,7 +22,16 @@ Loker is a public job-seeking app for Indonesia, started from the existing Loker
 ## Services
 
 ### Web — Astro + Svelte (`web/`)
-Public UI. Astro 7 (Astro pages, SSR/static per route) + Svelte 5 islands + Tailwind CSS v4, managed and run with Bun. Content-heavy public pages (landing, jobs list/detail, companies) stay server-rendered with minimal JS for SEO; interactive app areas (Resume Studio, Bank Profil, Daily Picks, tailoring, tracker) are hydrated Svelte islands. Landing-page animation is isolated to a dedicated Svelte/GSAP layer (respect `prefers-reduced-motion` and performance budgets). Static build currently verifies the skeleton; the server adapter is wired during deployment work.
+Public site. Astro 7 (Astro pages, SSR/static per route) + Svelte 5 islands + Tailwind CSS v4, managed and run with Bun. Content-heavy public pages (landing, jobs list/detail, companies) stay server-rendered with minimal JS for SEO; landing-page animation is isolated to a dedicated Svelte/GSAP layer (respect `prefers-reduced-motion` and performance budgets). Static build currently verifies the skeleton; the server adapter is wired during deployment work.
+
+### App — SvelteKit (`app/`)
+Authenticated workspace, app-first: SvelteKit 3 + Svelte 5 + Tailwind CSS v4, Bun, `@sveltejs/adapter-node`. Owns login/onboarding, Bank Profil chat, Resume Studio, Daily Picks, saved jobs/tracker, and settings. Nested layouts, auth guards, shared client state, form actions, and drawer/diff-card UI belong here rather than in Astro islands. Go API remains the system of record and auth/session owner. Built and verified with `bun run check && bun run build`; default adapter-node output is tested with Bun/Node in deployment work.
+
+### Motion
+See [`motion.md`](motion.md): expressive GSAP/ScrollTrigger on landing only; fast, purposeful 150–250ms micro-interactions in `app/`; `prefers-reduced-motion` mandatory.
+
+### Shared UI (future)
+`packages/ui` can hold Svelte 5 primitives and design tokens shared by `web/` and `app/` once both have real screens; avoid premature coupling before the first beta screens exist.
 
 ### Go API (`go/`)
 System of record for app auth/session and CRUD. Owns Google OAuth callback, magic-link verification, rate limits, user/profile/preferences, job read API, CV metadata, application tracker, and writes approved facts to `resume_facts`. Exposes `/healthz`.
