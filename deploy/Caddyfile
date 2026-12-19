@@ -16,7 +16,7 @@ loker.evanhfw.my.id {
 		-Server
 	}
 
-	@api path /api/* /v1/* /auth/*
+	@api path /v1/* /api/v1/* /auth/* /api/auth/*
 	handle @api {
 		reverse_proxy 127.0.0.1:18080
 	}
@@ -44,7 +44,7 @@ loker-staging.evanhfw.my.id {
 	header Referrer-Policy strict-origin-when-cross-origin
 	header -Server
 
-	@api path /api/* /v1/* /auth/*
+	@api path /v1/* /api/v1/* /auth/* /api/auth/*
 	handle @api {
 		reverse_proxy 127.0.0.1:28080
 	}
