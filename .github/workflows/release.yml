@@ -81,7 +81,7 @@ jobs:
             dockerfile: app/Dockerfile
             context: app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build image
         env:
@@ -125,7 +125,7 @@ jobs:
     needs: [build, qa-evals]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Join Tailscale
         uses: tailscale/github-action@v2
@@ -173,7 +173,7 @@ jobs:
       contents: read
       packages: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Validate production SHA
         env:
