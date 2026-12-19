@@ -321,9 +321,339 @@
       ],
       "title": "Source yield summary (funnel, picks, parse_ok)",
       "type": "table"
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Nightly last run age (hours)",
+      "description": "Umur run nightly terakhir; >26 jam berarti pipeline telat/mati. Target: <24 jam.",
+      "datasource": {
+        "type": "postgres",
+        "uid": "loker"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 6,
+        "x": 0,
+        "y": 27
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "loker"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT round(extract(epoch from (now() - max(started_at)))/3600.0, 1)::float8 AS value FROM ops.run WHERE kind = 'nightly'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "h",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 24
+              },
+              {
+                "color": "red",
+                "value": 26
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.0.0"
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Coverage snapshot age (hours)",
+      "description": "Snapshot coverage JD terakhir; diisi nightly setelah dbt build.",
+      "datasource": {
+        "type": "postgres",
+        "uid": "loker"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 6,
+        "x": 6,
+        "y": 27
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "loker"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT round(extract(epoch from (now() - max(captured_at)))/3600.0, 1)::float8 AS value FROM ops.jd_coverage_snapshot"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "h",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 24
+              },
+              {
+                "color": "red",
+                "value": 26
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.0.0"
+    },
+    {
+      "id": 9,
+      "type": "stat",
+      "title": "Latest nightly errors",
+      "description": "Jumlah error ingest/sweep pada run nightly terakhir (bukan exit code proses).",
+      "datasource": {
+        "type": "postgres",
+        "uid": "loker"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 6,
+        "x": 12,
+        "y": 27
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "loker"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT coalesce((SELECT errors FROM ops.run WHERE kind = 'nightly' ORDER BY started_at DESC LIMIT 1), 0)::float8 AS value"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.0.0"
+    },
+    {
+      "id": 10,
+      "type": "stat",
+      "title": "Nightly runs (24h)",
+      "description": "Jumlah run nightly dalam 24 jam terakhir; harus >= 1.",
+      "datasource": {
+        "type": "postgres",
+        "uid": "loker"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 6,
+        "x": 18,
+        "y": 27
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "loker"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*)::float8 AS value FROM ops.run WHERE kind = 'nightly' AND started_at >= now() - interval '24 hours'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.0.0"
+    },
+    {
+      "id": 11,
+      "type": "table",
+      "title": "Recent ELT runs",
+      "description": "Status, durasi, fetched/parsed/errors run ELT terakhir (langsung dari ops.run).",
+      "datasource": {
+        "type": "postgres",
+        "uid": "loker"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 34
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "loker"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT run_id, kind, status, to_char(started_at, 'MM-DD HH24:MI') AS started, round(extract(epoch from (coalesce(finished_at, now()) - started_at))/60.0, 1) AS dur_min, fetched, parsed, new_jobs, errors FROM ops.run ORDER BY started_at DESC LIMIT 12"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "displayMode": "auto",
+            "inspect": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "indexByName": {},
+            "renameByName": {}
+          }
+        }
+      ],
+      "pluginVersion": "11.0.0"
     }
   ],
-  "refresh": "5m",
+  "refresh": "1m",
   "schemaVersion": 40,
   "tags": [
     "loker",
@@ -341,6 +671,6 @@
   "timezone": "browser",
   "title": "Loker · Pipeline data quality",
   "uid": "loker-pipeline",
-  "version": 1,
+  "version": 2,
   "weekStart": ""
 }
