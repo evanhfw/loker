@@ -347,7 +347,7 @@ const retryHref = `/jobs/${encodeURIComponent(slug)}`;
                 target="_blank"
                 rel="noopener noreferrer nofollow"
                 class="inline-flex w-full items-center justify-center gap-1.5 rounded-[10px] bg-[#4F46E5] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#4338CA]"
-                aria-label={`Apply for ${job.title} at ${job.company} on ${sourceLabel(job.source)} (opens in a new tab)`}
+                aria-label={`Apply for ${job.title} at ${job.company} on ${sourceLabel(job.source)} (opens in a new tab): Apply on ${sourceLabel(job.source)}`}
               >
                 Apply on {sourceLabel(job.source)} ↗
               </a>
@@ -359,7 +359,7 @@ const retryHref = `/jobs/${encodeURIComponent(slug)}`;
                 <button
                   type="submit"
                   class="inline-flex w-full items-center justify-center rounded-[10px] border border-[#C7D2FE] bg-white px-4 py-2.5 text-sm font-semibold text-[#3730A3] transition hover:border-[#818CF8] hover:bg-[#EEF2FF]"
-                  aria-label={`Save ${job.title} at ${job.company} to your tracker`}
+                  aria-label={`Save ${job.title} at ${job.company} to your tracker: Save to tracker`}
                 >
                   Save to tracker
                 </button>

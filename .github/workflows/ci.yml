@@ -30,6 +30,8 @@ jobs:
       python: ${{ steps.filter.outputs.python }}
       elt: ${{ steps.filter.outputs.elt }}
       codeql: ${{ steps.filter.outputs.codeql }}
+      qa: ${{ steps.filter.outputs.qa }}
+      e2e: ${{ steps.filter.outputs.e2e }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,6 +79,8 @@ jobs:
             python=true
             elt=true
             codeql=true
+            qa=true
+            e2e=true
           else
             web=$(has '^web/')
             app=$(has '^app/')
@@ -84,6 +88,8 @@ jobs:
             python=$(has '^python/')
             elt=$(has '^elt/')
             codeql=$(has '^(web|app|go|python|elt)/')
+            qa=$(has '^(qa/|python/|docs/qa\.md$)')
+            e2e=$(has '^(qa/|web/|app/)')
           fi
 
           {
@@ -93,6 +99,8 @@ jobs:
             echo "python=$python"
             echo "elt=$elt"
             echo "codeql=$codeql"
+            echo "qa=$qa"
+            echo "e2e=$e2e"
           } >> "$GITHUB_OUTPUT"
 
   web:
@@ -125,6 +133,9 @@ jobs:
       - name: Astro check
         working-directory: web
         run: bunx astro check
+      - name: Bun unit tests
+        working-directory: web
+        run: bun test
       - name: Build
         working-directory: web
         run: bun run build
@@ -162,6 +173,9 @@ jobs:
       - name: SvelteKit check
         working-directory: app
         run: bun run check
+      - name: Bun unit tests
+        working-directory: app
+        run: bun test
       - name: Build (adapter-node)
         working-directory: app
         run: bun run build
@@ -250,6 +264,71 @@ jobs:
           else
             echo "No Python tests found; skipping pytest"
           fi
+
+  qa-evals:
+    name: qa (AI evals + verifier gates)
+    needs: changes
+    if: needs.changes.outputs.qa == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: python/uv.lock
+      - name: Install dependencies
+        working-directory: python
+        run: uv sync --frozen --python ${{ env.PYTHON_VERSION }}
+      - name: Verifier and prompt-injection gate tests
+        working-directory: python
+        run: uv run --frozen pytest -q tests/test_guardrails.py tests/test_evals.py
+      - name: Run AI eval harness (blocks on critical regression)
+        working-directory: python
+        run: |
+          set -euo pipefail
+          uv run --frozen python -m loker_ai.evals \
+            --json-out "$GITHUB_WORKSPACE/qa/reports/eval-report.ci.json" \
+            --markdown-out "$GITHUB_WORKSPACE/qa/reports/eval-report.ci.md" \
+            | tee /tmp/eval-summary.md
+          cat /tmp/eval-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+  qa-e2e:
+    name: qa (Playwright e2e + accessibility)
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Install web dependencies
+        working-directory: web
+        run: bun install --frozen-lockfile
+      - name: Install app dependencies
+        working-directory: app
+        run: bun install --frozen-lockfile
+      - name: Install QA e2e dependencies
+        working-directory: qa/e2e
+        run: bun install --frozen-lockfile
+      - name: Install Playwright Chromium
+        working-directory: qa/e2e
+        run: bunx playwright install --with-deps chromium
+      - name: Playwright e2e smoke + accessibility
+        working-directory: qa/e2e
+        run: bun run test:e2e
 
   elt:
     name: elt (Ruff + compile + pytest)

@@ -246,6 +246,129 @@ def verify_fact_references(output: str, allowed_fact_ids: set[str] | frozenset[s
     return payload
 
 
+_CLAIM_TOKEN_RE = re.compile(r"[a-z0-9][a-z0-9+#]*")
+_CLAIM_NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)?%?")
+_CLAIM_STOPWORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "by",
+        "for",
+        "from",
+        "has",
+        "have",
+        "in",
+        "into",
+        "is",
+        "of",
+        "on",
+        "or",
+        "the",
+        "to",
+        "with",
+    }
+)
+_FACT_SKIP_KEYS = frozenset(
+    {
+        "id",
+        "verified",
+        "version",
+        "source",
+        "source_cv_id",
+        "fact_bank_item_id",
+        "metadata",
+        "created_at",
+        "updated_at",
+        "verified_at",
+    }
+)
+
+
+def _fact_support_text(value: object) -> str:
+    parts: list[str] = []
+
+    def walk(item: object) -> None:
+        if isinstance(item, Mapping):
+            for key, child in item.items():
+                if str(key) in _FACT_SKIP_KEYS:
+                    continue
+                walk(child)
+        elif isinstance(item, (list, tuple)):
+            for child in item:
+                walk(child)
+        elif isinstance(item, bool) or item is None:
+            return
+        elif isinstance(item, (str, int, float)):
+            parts.append(str(item))
+
+    walk(value)
+    return " ".join(parts).casefold()
+
+
+def _claim_tokens(text: str) -> set[str]:
+    return {tok for tok in _CLAIM_TOKEN_RE.findall(text.casefold()) if tok not in _CLAIM_STOPWORDS}
+
+
+def verify_claim_support(
+    output: str | dict[str, object],
+    facts_by_id: Mapping[str, object],
+    *,
+    min_support_coverage: float = 0.85,
+    max_claim_chars: int = 1000,
+) -> dict[str, object]:
+    """Verify that every claim is grounded in its cited fact(s).
+
+    Output shape: ``{"claims": [{"text": "...", "fact_ids": ["fact-1"]}]}``.
+    Reuses ``verify_fact_references`` for tool-call, mutation, and fact-id checks,
+    then requires each claim to cite at least one known fact, include no numbers
+    absent from the cited facts, and cover at least ``min_support_coverage`` of
+    its content tokens from the cited facts.
+    """
+    if isinstance(output, Mapping):
+        raw = json.dumps(output, ensure_ascii=False)
+    elif isinstance(output, str):
+        raw = output
+    else:
+        raise GuardrailViolation("invalid_json_output")
+    payload = verify_fact_references(raw, set(facts_by_id))
+    claims = payload.get("claims")
+    if not isinstance(claims, list) or not claims or len(claims) > 50:
+        raise GuardrailViolation("invalid_claim_output")
+    threshold = max(0.0, min(float(min_support_coverage), 1.0))
+    for claim in claims:
+        if not isinstance(claim, dict):
+            raise GuardrailViolation("invalid_claim_output")
+        text = claim.get("text")
+        fact_ids = claim.get("fact_ids")
+        if not isinstance(text, str) or not text.strip() or len(text) > max_claim_chars:
+            raise GuardrailViolation("invalid_claim_output")
+        if (
+            not isinstance(fact_ids, list)
+            or not fact_ids
+            or any(not isinstance(fid, str) or not fid for fid in fact_ids)
+        ):
+            raise GuardrailViolation("missing_claim_reference")
+        cited_text = " ".join(
+            _fact_support_text(facts_by_id[fid]) for fid in fact_ids
+        )
+        for number in _CLAIM_NUMBER_RE.findall(text):
+            bare = number.rstrip("%").replace(",", "")
+            if number not in cited_text and bare not in cited_text:
+                raise GuardrailViolation("unsupported_claim")
+        tokens = _claim_tokens(text)
+        if not tokens:
+            raise GuardrailViolation("invalid_claim_output")
+        fact_tokens = set(_CLAIM_TOKEN_RE.findall(cited_text))
+        coverage = len(tokens & fact_tokens) / len(tokens)
+        if coverage < threshold:
+            raise GuardrailViolation("unsupported_claim")
+    return payload
+
+
 class SpendLedger(Protocol):
     def daily_spend_usd(self, day: date) -> float: ...
     def record(self, day: date, cost_usd: float) -> None: ...

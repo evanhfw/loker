@@ -16,6 +16,7 @@ from loker_ai.guardrails import (
     build_system_prompt,
     has_prompt_injection,
     scan_prompt_injection,
+    verify_claim_support,
     verify_fact_references,
     verify_model_output,
     wrap_untrusted,
@@ -113,6 +114,80 @@ def test_model_output_verifier_blocks_tool_calls_and_mutations():
         )
     with pytest.raises(GuardrailViolation, match="invalid_json_output"):
         verify_fact_references("not json", allowed)
+
+
+def test_claim_support_verifier_accepts_grounded_claims_and_rejects_planted_claims():
+    facts = {
+        "f-exp-1": {
+            "id": "f-exp-1",
+            "kind": "experience",
+            "organization": "Example Corp",
+            "title": "Senior Backend Engineer",
+            "location": "Jakarta",
+            "start_date": "2020-01-01",
+            "bullets": [
+                "Built Go and Python services for job matching.",
+                "Improved API latency by 40 percent.",
+            ],
+            "skills": ["Go", "Python", "PostgreSQL", "Docker"],
+            "verified": True,
+        }
+    }
+    supported = {
+        "content": "Tailored",
+        "claims": [
+            {
+                "text": "Improved API latency by 40 percent.",
+                "fact_ids": ["f-exp-1"],
+            }
+        ],
+    }
+    assert verify_claim_support(supported, facts) == supported
+
+    for bad in (
+        {
+            "claims": [
+                {"text": "Improved API latency by 85 percent.", "fact_ids": ["f-exp-1"]}
+            ]
+        },
+        {
+            "claims": [
+                {"text": "Senior Backend Engineer at Google.", "fact_ids": ["f-exp-1"]}
+            ]
+        },
+        {
+            "claims": [
+                {"text": "Built Go and Python services for job matching.", "fact_ids": ["missing"]}
+            ]
+        },
+        {
+            "claims": [
+                {"text": "Built Go and Python services for job matching.", "fact_ids": ["f-exp-1"]}
+            ],
+            "fact_bank_item": {"title": "Invented"},
+        },
+        {"claims": [{"text": "Built Go and Python services.", "fact_ids": []}]},
+        {"claims": [{"text": "   ", "fact_ids": ["f-exp-1"]}]},
+        {"claims": "not-a-list"},
+    ):
+        with pytest.raises(GuardrailViolation):
+            verify_claim_support(bad, facts)
+
+    with pytest.raises(GuardrailViolation, match="unknown_fact_reference"):
+        verify_claim_support(
+            {"claims": [{"text": "Built Go services.", "fact_ids": ["missing"]}]},
+            facts,
+        )
+    with pytest.raises(GuardrailViolation, match="fact_mutation_blocked"):
+        verify_claim_support(
+            {
+                "claims": [
+                    {"text": "Built Go services.", "fact_ids": ["f-exp-1"]}
+                ],
+                "writes": [{"op": "delete"}],
+            },
+            facts,
+        )
 
 
 def test_kill_switch_and_spend_cap_stop_calls_with_abuse_metrics():
