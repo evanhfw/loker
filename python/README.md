@@ -9,3 +9,5 @@ uv run python -m loker_ai.worker
 ```
 
 The skeleton exposes `GET /healthz`. Queue schema, Graph workflows and model-serving integration are tracked as GitHub issues. Secrets come from the host environment only; the worker/API database role uses `QUEUE_DATABASE_URL` against `loker_app` / `loker_app_staging` (see [`docs/database.md`](../docs/database.md)).
+
+For job consumers: public-safe job fields come from `gold.public_job`; raw JD text stays private in `gold.job_private` / `silver.job.description` and must never be copied into public fields. See [`docs/public-job-contract.md`](../docs/public-job-contract.md).

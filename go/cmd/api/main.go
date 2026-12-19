@@ -9,8 +9,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func healthcheck() int {
@@ -39,7 +42,21 @@ func main() {
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
+	var jobs publicJobStore
+	if dsn := strings.TrimSpace(os.Getenv("GOLD_DATABASE_URL")); dsn != "" {
+		pool, err := pgxpool.New(context.Background(), dsn)
+		if err != nil {
+			logger.Error("GOLD_DATABASE_URL is invalid; job endpoints disabled")
+		} else {
+			defer pool.Close()
+			jobs = &pgJobStore{pool: pool}
+		}
+	} else {
+		logger.Info("GOLD_DATABASE_URL not set; job endpoints disabled")
+	}
+
 	mux := http.NewServeMux()
+	registerJobRoutes(mux, jobs, logger)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "service": "loker-api"})
