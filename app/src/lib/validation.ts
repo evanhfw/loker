@@ -2,6 +2,8 @@ import type {
 	ApplicationStage,
 	BankProfileFactFields,
 	BankProfileProposal,
+	CoverLetter,
+	CoverLetterFactCheck,
 	CV,
 	EditableFact,
 	FactProposal,
@@ -20,6 +22,21 @@ const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingm
 const PLACEHOLDER_RE = /\[\s*(?:x+|n+|number|metric)\s*\]/i;
 const WORK_MODES: WorkSetup[] = ['remote', 'hybrid', 'onsite'];
 const LEVELS: PreferredLevel[] = ['internship', 'entry', 'mid', 'senior', 'lead'];
+
+export function normalizeCoverLetter(letter: CoverLetter): CoverLetter {
+	const raw = (letter.fact_check ?? {}) as Partial<CoverLetterFactCheck>;
+	const factCheck: CoverLetterFactCheck = {
+		ok: Boolean(raw.ok),
+		checked_facts: typeof raw.checked_facts === 'number' ? raw.checked_facts : 0,
+		flagged_claims: Array.isArray(raw.flagged_claims) ? raw.flagged_claims : [],
+		claims: Array.isArray(raw.claims) ? raw.claims : [],
+	};
+	return {
+		...letter,
+		claims: Array.isArray(letter.claims) ? letter.claims : [],
+		fact_check: factCheck,
+	};
+}
 
 export function validateCvFile(file: { name: string; size: number }): string | null {
 	if (!file || !file.name.trim()) return 'Choose a PDF or DOCX file.';

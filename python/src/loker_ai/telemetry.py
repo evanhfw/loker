@@ -43,6 +43,7 @@ SAFE_LOG_FIELDS = (
     "worker_status",
     "attempts",
     "proposal_count",
+    "claims_flagged",
     "outcome",
     "template",
     "provider",

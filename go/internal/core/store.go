@@ -65,7 +65,13 @@ const (
 		shared_at, exported_at, version, created_at, updated_at`
 
 	coverLetterColumns = `id::text, job_key, job_snapshot::text, custom_jd,
-		title, content, status, approved_at, version, created_at, updated_at`
+		tailored_resume_id::text, title, content, tone, user_notes,
+		claims::text, fact_check::text, model, instructions, status,
+		approved_at, generated_at, version, created_at, updated_at`
+
+	coverLetterVersionColumns = `id::text, cover_letter_id::text, version,
+		title, content, tone, claims::text, fact_check::text,
+		instructions, model, created_at`
 
 	applicationEventColumns = `id::text, application_id::text, kind, from_stage,
 		to_stage, note, metadata::text, created_at`
@@ -458,28 +464,6 @@ func scanApplicationEvent(sc rowScanner) (ApplicationEvent, error) {
 	return e, nil
 }
 
-func scanCoverLetter(sc rowScanner) (CoverLetter, error) {
-	var (
-		c                     CoverLetter
-		jobKey                sql.NullInt64
-		snap, customJD, title sql.NullString
-		approvedAt            sql.NullTime
-	)
-	err := sc.Scan(
-		&c.ID, &jobKey, &snap, &customJD, &title, &c.Content,
-		&c.Status, &approvedAt, &c.Version, &c.CreatedAt, &c.UpdatedAt,
-	)
-	if err != nil {
-		return CoverLetter{}, err
-	}
-	c.JobKey = int64Ptr(jobKey)
-	c.JobSnapshot = decodeJSON(snap)
-	c.CustomJD = strPtr(customJD)
-	c.Title = strPtr(title)
-	c.ApprovedAt = timePtr(approvedAt)
-	return c, nil
-}
-
 func scanTailoredResume(sc rowScanner) (TailoredResume, error) {
 	var (
 		r                        TailoredResume
@@ -511,6 +495,67 @@ func scanTailoredResume(sc rowScanner) (TailoredResume, error) {
 	r.SharedAt = timePtr(sharedAt)
 	r.ExportedAt = timePtr(exportedAt)
 	return r, nil
+}
+
+func scanCoverLetter(sc rowScanner) (CoverLetter, error) {
+	var (
+		c                                       CoverLetter
+		jobKey                                  sql.NullInt64
+		snapshot, customJD, resumeID, title     sql.NullString
+		content, tone, notes, claims, factCheck sql.NullString
+		model, instructions, status             sql.NullString
+		approvedAt, generatedAt                 sql.NullTime
+	)
+	err := sc.Scan(
+		&c.ID, &jobKey, &snapshot, &customJD, &resumeID, &title,
+		&content, &tone, &notes, &claims, &factCheck, &model,
+		&instructions, &status, &approvedAt, &generatedAt,
+		&c.Version, &c.CreatedAt, &c.UpdatedAt,
+	)
+	if err != nil {
+		return CoverLetter{}, err
+	}
+	c.JobKey = int64Ptr(jobKey)
+	c.JobSnapshot = decodeJSON(snapshot)
+	c.CustomJD = strPtr(customJD)
+	c.TailoredResumeID = strPtr(resumeID)
+	c.Title = strPtr(title)
+	c.Content = content.String
+	c.Tone = tone.String
+	if c.Tone == "" {
+		c.Tone = "professional"
+	}
+	c.UserNotes = strPtr(notes)
+	c.Claims = decodeJSON(claims)
+	c.FactCheck = decodeJSON(factCheck)
+	c.Model = strPtr(model)
+	c.Instructions = strPtr(instructions)
+	c.Status = status.String
+	c.ApprovedAt = timePtr(approvedAt)
+	c.GeneratedAt = timePtr(generatedAt)
+	return c, nil
+}
+
+func scanCoverLetterVersion(sc rowScanner) (CoverLetterVersion, error) {
+	var (
+		v                        CoverLetterVersion
+		title, claims, factCheck sql.NullString
+		instructions, model      sql.NullString
+	)
+	err := sc.Scan(
+		&v.ID, &v.CoverLetterID, &v.Version, &title, &v.Content,
+		&v.Tone, &claims, &factCheck, &instructions, &model,
+		&v.CreatedAt,
+	)
+	if err != nil {
+		return CoverLetterVersion{}, err
+	}
+	v.Title = strPtr(title)
+	v.Claims = decodeJSON(claims)
+	v.FactCheck = decodeJSON(factCheck)
+	v.Instructions = strPtr(instructions)
+	v.Model = strPtr(model)
+	return v, nil
 }
 
 func scanCloseReport(sc rowScanner) (CloseReport, error) {
@@ -2156,16 +2201,17 @@ func (s *Store) UpsertCloseReport(ctx context.Context, userID string, jobKey int
 
 // ExportBundle is all user-owned records returned by data export.
 type ExportBundle struct {
-	Profile           Profile
-	Preferences       Preferences
-	Facts             []Fact
-	CVs               []CV
-	SavedJobs         []SavedJob
-	Applications      []Application
-	ApplicationEvents []ApplicationEvent
-	TailoredResumes   []TailoredResume
-	CoverLetters      []CoverLetter
-	CloseReports      []CloseReport
+	Profile             Profile
+	Preferences         Preferences
+	Facts               []Fact
+	CVs                 []CV
+	SavedJobs           []SavedJob
+	Applications        []Application
+	ApplicationEvents   []ApplicationEvent
+	TailoredResumes     []TailoredResume
+	CoverLetters        []CoverLetter
+	CoverLetterVersions []CoverLetterVersion
+	CloseReports        []CloseReport
 }
 
 func scanAll[T any](ctx context.Context, db *sql.DB, scan func(rowScanner) (T, error), query string, args ...any) ([]T, error) {
@@ -2186,6 +2232,391 @@ func scanAll[T any](ctx context.Context, db *sql.DB, scan func(rowScanner) (T, e
 		return nil, err
 	}
 	return items, nil
+}
+
+type coverLetterRevision struct {
+	Title        *string
+	Content      string
+	Tone         string
+	Notes        *string
+	Claims       json.RawMessage
+	FactCheck    json.RawMessage
+	Model        *string
+	Instructions *string
+	Status       string
+	ApprovedAt   *time.Time
+	GeneratedAt  *time.Time
+}
+
+func (s *Store) insertCoverLetterVersion(ctx context.Context, tx *sql.Tx, userID string, cl CoverLetter) error {
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO app.cover_letter_version (
+			cover_letter_id, user_id, version, title, content, tone,
+			claims, fact_check, instructions, model
+		) VALUES (
+			$1::uuid, $2::uuid, $3, $4, $5, $6,
+			$7::jsonb, $8::jsonb, $9, $10
+		)`,
+		cl.ID, userID, cl.Version, nullableString(cl.Title), cl.Content, cl.Tone,
+		string(cl.Claims), string(cl.FactCheck), nullableString(cl.Instructions), nullableString(cl.Model))
+	return err
+}
+
+// CreateCoverLetter inserts a private draft and its first version snapshot.
+func (s *Store) CreateCoverLetter(ctx context.Context, userID string, in coverLetterCreate) (CoverLetter, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return CoverLetter{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if in.TailoredResumeID != nil {
+		var one int
+		err := tx.QueryRowContext(ctx,
+			`SELECT 1 FROM app.tailored_resume WHERE id = $1::uuid AND user_id = $2::uuid`,
+			*in.TailoredResumeID, userID).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
+			return CoverLetter{}, ErrReferenceNotFound
+		}
+		if err != nil {
+			return CoverLetter{}, err
+		}
+	}
+	snapshot := in.JobSnapshot
+	if len(snapshot) == 0 {
+		snapshot = json.RawMessage(`{}`)
+	}
+	claims := in.Claims
+	if len(claims) == 0 {
+		claims = json.RawMessage(`[]`)
+	}
+	factCheck := in.FactCheck
+	if len(factCheck) == 0 {
+		factCheck = json.RawMessage(`{}`)
+	}
+	cl, err := scanCoverLetter(tx.QueryRowContext(ctx, `
+		INSERT INTO app.cover_letter (
+			user_id, job_key, job_snapshot, custom_jd, tailored_resume_id,
+			title, content, tone, user_notes, claims, fact_check, model,
+			instructions, status, generated_at, version
+		) VALUES (
+			$1::uuid, $2, $3::jsonb, $4, $5::uuid,
+			$6, $7, $8, $9, $10::jsonb, $11::jsonb, $12,
+			$13, 'draft', $14, 1
+		) RETURNING `+coverLetterColumns,
+		userID, nullableInt64(in.JobKey), string(snapshot), nullableString(in.CustomJD),
+		nullableString(in.TailoredResumeID), nullableString(in.Title), in.Content,
+		in.Tone, nullableString(in.Notes), string(claims), string(factCheck),
+		nullableString(in.Model), nullableString(in.Instructions), nullableTime(in.GeneratedAt)))
+	if err != nil {
+		if isForeignKeyViolation(err) {
+			return CoverLetter{}, ErrReferenceNotFound
+		}
+		return CoverLetter{}, err
+	}
+	if err := s.insertCoverLetterVersion(ctx, tx, userID, cl); err != nil {
+		return CoverLetter{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return CoverLetter{}, err
+	}
+	return cl, nil
+}
+
+// ListCoverLetters lists a user's cover letters, optionally filtered by job.
+func (s *Store) ListCoverLetters(ctx context.Context, userID string, limit, offset int, jobKey *int64) ([]CoverLetter, int, error) {
+	where := []string{"user_id = $1::uuid"}
+	args := []any{userID}
+	if jobKey != nil {
+		args = append(args, *jobKey)
+		where = append(where, fmt.Sprintf("job_key = $%d", len(args)))
+	}
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT count(*) FROM app.cover_letter WHERE `+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	queryArgs := append(append([]any{}, args...), limit, offset)
+	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
+		SELECT %s FROM app.cover_letter
+		WHERE %s
+		ORDER BY updated_at DESC, created_at DESC, id DESC
+		LIMIT $%d OFFSET $%d`, coverLetterColumns, whereSQL, len(args)+1, len(args)+2), queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	items := make([]CoverLetter, 0)
+	for rows.Next() {
+		cl, err := scanCoverLetter(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, cl)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return items, total, nil
+}
+
+// UpdateCoverLetter persists a new content/version revision atomically.
+func (s *Store) UpdateCoverLetter(
+	ctx context.Context,
+	userID, id string,
+	expectedVersion int,
+	next coverLetterRevision,
+) (CoverLetter, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return CoverLetter{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var currentVersion int
+	err = tx.QueryRowContext(ctx, `
+		SELECT version FROM app.cover_letter
+		WHERE id = $1::uuid AND user_id = $2::uuid FOR UPDATE`, id, userID).Scan(&currentVersion)
+	if errors.Is(err, sql.ErrNoRows) {
+		return CoverLetter{}, ErrNotFound
+	}
+	if err != nil {
+		return CoverLetter{}, err
+	}
+	if currentVersion != expectedVersion {
+		return CoverLetter{}, ErrVersionConflict
+	}
+	newVersion := currentVersion + 1
+	claims := next.Claims
+	if len(claims) == 0 {
+		claims = json.RawMessage(`[]`)
+	}
+	factCheck := next.FactCheck
+	if len(factCheck) == 0 {
+		factCheck = json.RawMessage(`{}`)
+	}
+	cl, err := scanCoverLetter(tx.QueryRowContext(ctx, `
+		UPDATE app.cover_letter
+		SET title = $3, content = $4, tone = $5, user_notes = $6,
+		    claims = $7::jsonb, fact_check = $8::jsonb, model = $9,
+		    instructions = $10, status = $11, approved_at = $12,
+		    generated_at = COALESCE($13, generated_at),
+		    version = $14, updated_at = now()
+		WHERE id = $1::uuid AND user_id = $2::uuid
+		RETURNING `+coverLetterColumns,
+		id, userID, nullableString(next.Title), next.Content, next.Tone,
+		nullableString(next.Notes), string(claims), string(factCheck),
+		nullableString(next.Model), nullableString(next.Instructions), next.Status,
+		nullableTime(next.ApprovedAt), nullableTime(next.GeneratedAt), newVersion))
+	if err != nil {
+		return CoverLetter{}, err
+	}
+	if err := s.insertCoverLetterVersion(ctx, tx, userID, cl); err != nil {
+		return CoverLetter{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return CoverLetter{}, err
+	}
+	return cl, nil
+}
+
+// ApproveCoverLetter marks the current verified content approved.
+func (s *Store) ApproveCoverLetter(
+	ctx context.Context,
+	userID, id string,
+	expectedVersion int,
+	claims, factCheck json.RawMessage,
+) (CoverLetter, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return CoverLetter{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var currentVersion int
+	err = tx.QueryRowContext(ctx, `
+		SELECT version FROM app.cover_letter
+		WHERE id = $1::uuid AND user_id = $2::uuid FOR UPDATE`, id, userID).Scan(&currentVersion)
+	if errors.Is(err, sql.ErrNoRows) {
+		return CoverLetter{}, ErrNotFound
+	}
+	if err != nil {
+		return CoverLetter{}, err
+	}
+	if currentVersion != expectedVersion {
+		return CoverLetter{}, ErrVersionConflict
+	}
+	if len(claims) == 0 {
+		claims = json.RawMessage(`[]`)
+	}
+	if len(factCheck) == 0 {
+		factCheck = json.RawMessage(`{}`)
+	}
+	cl, err := scanCoverLetter(tx.QueryRowContext(ctx, `
+		UPDATE app.cover_letter
+		SET status = 'approved', approved_at = now(),
+		    claims = $3::jsonb, fact_check = $4::jsonb, updated_at = now()
+		WHERE id = $1::uuid AND user_id = $2::uuid
+		RETURNING `+coverLetterColumns,
+		id, userID, string(claims), string(factCheck)))
+	if err != nil {
+		return CoverLetter{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return CoverLetter{}, err
+	}
+	return cl, nil
+}
+
+// MarkCoverLetterExported records the exported status without losing content.
+func (s *Store) MarkCoverLetterExported(ctx context.Context, userID, id string) (CoverLetter, error) {
+	cl, err := scanCoverLetter(s.db.QueryRowContext(ctx, `
+		UPDATE app.cover_letter
+		SET status = CASE WHEN status = 'archived' THEN 'archived' ELSE 'exported' END,
+		    updated_at = now()
+		WHERE id = $1::uuid AND user_id = $2::uuid
+		RETURNING `+coverLetterColumns, id, userID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return CoverLetter{}, ErrNotFound
+	}
+	return cl, err
+}
+
+// ListCoverLetterVersions returns immutable revision snapshots for one letter.
+func (s *Store) ListCoverLetterVersions(
+	ctx context.Context,
+	userID, coverLetterID string,
+	limit, offset int,
+) ([]CoverLetterVersion, int, error) {
+	var total int
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT count(*)
+		FROM app.cover_letter_version v
+		WHERE v.cover_letter_id = $1::uuid
+		  AND EXISTS (
+		    SELECT 1 FROM app.cover_letter c
+		    WHERE c.id = $1::uuid AND c.user_id = $2::uuid
+		  )`,
+		coverLetterID, userID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+coverLetterVersionColumns+`
+		FROM app.cover_letter_version
+		WHERE cover_letter_id = $1::uuid
+		  AND EXISTS (
+		    SELECT 1 FROM app.cover_letter c
+		    WHERE c.id = $1::uuid AND c.user_id = $2::uuid
+		  )
+		ORDER BY version DESC
+		LIMIT $3 OFFSET $4`, coverLetterID, userID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	items := make([]CoverLetterVersion, 0)
+	for rows.Next() {
+		version, err := scanCoverLetterVersion(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, version)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return items, total, nil
+}
+
+// RestoreCoverLetterVersion copies an older snapshot into a new draft revision.
+func (s *Store) RestoreCoverLetterVersion(
+	ctx context.Context,
+	userID, coverLetterID string,
+	sourceVersion int,
+) (CoverLetter, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return CoverLetter{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var currentVersion int
+	err = tx.QueryRowContext(ctx, `
+		SELECT version FROM app.cover_letter
+		WHERE id = $1::uuid AND user_id = $2::uuid FOR UPDATE`,
+		coverLetterID, userID).Scan(&currentVersion)
+	if errors.Is(err, sql.ErrNoRows) {
+		return CoverLetter{}, ErrNotFound
+	}
+	if err != nil {
+		return CoverLetter{}, err
+	}
+	version, err := scanCoverLetterVersion(tx.QueryRowContext(ctx, `
+		SELECT `+coverLetterVersionColumns+`
+		FROM app.cover_letter_version
+		WHERE cover_letter_id = $1::uuid AND version = $2
+		  AND EXISTS (
+		    SELECT 1 FROM app.cover_letter c
+		    WHERE c.id = $1::uuid AND c.user_id = $3::uuid
+		  )`,
+		coverLetterID, sourceVersion, userID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return CoverLetter{}, ErrNotFound
+	}
+	if err != nil {
+		return CoverLetter{}, err
+	}
+	newVersion := currentVersion + 1
+	cl, err := scanCoverLetter(tx.QueryRowContext(ctx, `
+		UPDATE app.cover_letter
+		SET title = $3, content = $4, tone = $5, claims = $6::jsonb,
+		    fact_check = $7::jsonb, instructions = $8, model = $9,
+		    status = 'draft', approved_at = NULL, version = $10, updated_at = now()
+		WHERE id = $1::uuid AND user_id = $2::uuid
+		RETURNING `+coverLetterColumns,
+		coverLetterID, userID, nullableString(version.Title), version.Content,
+		version.Tone, string(version.Claims), string(version.FactCheck),
+		nullableString(version.Instructions), nullableString(version.Model), newVersion))
+	if err != nil {
+		return CoverLetter{}, err
+	}
+	if err := s.insertCoverLetterVersion(ctx, tx, userID, cl); err != nil {
+		return CoverLetter{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return CoverLetter{}, err
+	}
+	return cl, nil
+}
+
+// DeleteCoverLetter removes a cover letter and its version snapshots.
+func (s *Store) DeleteCoverLetter(ctx context.Context, userID, id string, expectedVersion *int) error {
+	var versionArg any
+	if expectedVersion != nil {
+		versionArg = *expectedVersion
+	}
+	res, err := s.db.ExecContext(ctx, `
+		DELETE FROM app.cover_letter
+		WHERE id = $1::uuid AND user_id = $2::uuid
+		  AND ($3::int IS NULL OR version = $3::int)`, id, userID, versionArg)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	var version int
+	err = s.db.QueryRowContext(ctx, `
+		SELECT version FROM app.cover_letter
+		WHERE id = $1::uuid AND user_id = $2::uuid`, id, userID).Scan(&version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	return ErrVersionConflict
 }
 
 // Export returns all user-owned records (CV metadata only, never file bytes).
@@ -2223,6 +2654,11 @@ func (s *Store) Export(ctx context.Context, userID string) (ExportBundle, error)
 	if out.CoverLetters, err = scanAll(ctx, s.db, scanCoverLetter, `
 		SELECT `+coverLetterColumns+` FROM app.cover_letter
 		WHERE user_id = $1::uuid ORDER BY created_at DESC, id DESC`, userID); err != nil {
+		return ExportBundle{}, err
+	}
+	if out.CoverLetterVersions, err = scanAll(ctx, s.db, scanCoverLetterVersion, `
+		SELECT `+coverLetterVersionColumns+` FROM app.cover_letter_version
+		WHERE user_id = $1::uuid ORDER BY cover_letter_id, version DESC`, userID); err != nil {
 		return ExportBundle{}, err
 	}
 	if out.CloseReports, err = scanAll(ctx, s.db, scanCloseReport, `

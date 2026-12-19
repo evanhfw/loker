@@ -12,7 +12,25 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .bank_profile_service import BankProfileChatService, BankProfileError
 from .config import llm_spend_cap_usd
-from .guardrails import GuardConfig, LLMGuard
+from .cover_letter import (
+    CoverLetterError,
+    CoverLetterPdfRequest,
+    CoverLetterRequest,
+    CoverLetterService,
+    CoverLetterVerificationError,
+    CoverLetterVerifyRequest,
+    LLMConfig,
+    PostgresUsageStore,
+    InMemoryUsageStore,
+)
+from .guardrails import (
+    GuardConfig,
+    GuardrailBlocked,
+    GuardrailViolation,
+    InMemorySpendLedger,
+    LLMGuard,
+    PostgresSpendLedger,
+)
 from .metrics import Metrics
 from .middleware import RequestMetricsMiddleware
 from .resume_api import router as resume_router
@@ -100,6 +118,8 @@ def create_app(
     resume_workflow: ResumeTailorWorkflow | None = None,
     *,
     bank_profile_service: BankProfileChatService | None = None,
+    llm_guard: LLMGuard | None = None,
+    cover_letter_service: CoverLetterService | None = None,
 ) -> FastAPI:
     state = telemetry_state or setup_telemetry("loker-ai")
     app_metrics = metrics or Metrics(state.config.service, state.config.env, state.config.version)
@@ -124,10 +144,25 @@ def create_app(
     app = FastAPI(title="Loker AI", version=state.config.version, lifespan=lifespan)
     app.state.telemetry = state
     app.state.metrics = app_metrics
-    app.state.llm_guard = LLMGuard(
-        GuardConfig.from_env(),
+    db_dsn = (os.getenv("QUEUE_DATABASE_URL") or os.getenv("DATABASE_URL") or "").strip()
+    if llm_guard is None:
+        ledger = PostgresSpendLedger(db_dsn) if db_dsn else InMemorySpendLedger()
+        llm_guard = LLMGuard(
+            GuardConfig.from_env(),
+            ledger=ledger,
+            metrics=app_metrics,
+            logger=logger,
+        )
+    app.state.llm_guard = llm_guard
+    app.state.cover_letter_service = cover_letter_service or CoverLetterService(
+        llm_guard,
         metrics=app_metrics,
+        tracer=state.tracer,
         logger=logger,
+        llm_config=LLMConfig.from_env(),
+        usage_store=(
+            PostgresUsageStore(db_dsn, logger=logger) if db_dsn else InMemoryUsageStore()
+        ),
     )
     app.state.bank_profile_chat = chat_service
     app.state.resume_workflow = resume_workflow or build_resume_workflow(state.tracer)
@@ -191,6 +226,67 @@ def create_app(
             return _bank_error(exc)
         except Exception as exc:  # noqa: BLE001
             return _unexpected_chat_error(exc)
+
+    def cover_letter_error(exc: Exception) -> JSONResponse:
+        if isinstance(exc, CoverLetterVerificationError):
+            logger.warning(
+                "cover letter flagged",
+                extra={
+                    "outcome": "unsupported_claims",
+                    "claims_flagged": len(exc.fact_check.get("flagged_claims", [])),
+                },
+            )
+            return JSONResponse(
+                status_code=422,
+                content={"error": "unsupported_claims", "fact_check": exc.fact_check},
+            )
+        if isinstance(exc, GuardrailBlocked):
+            headers = {"Retry-After": "3600"} if exc.status_code == 429 else None
+            return JSONResponse(
+                status_code=exc.status_code,
+                content={"error": exc.code},
+                headers=headers,
+            )
+        if isinstance(exc, CoverLetterError):
+            return JSONResponse(status_code=exc.status_code, content={"error": exc.code})
+        if isinstance(exc, GuardrailViolation):
+            return JSONResponse(status_code=422, content={"error": exc.code})
+        logger.error(
+            "cover letter request failed",
+            extra={"error_type": type(exc).__name__},
+        )
+        return JSONResponse(status_code=500, content={"error": "internal_error"})
+
+    @app.post("/api/v1/ai/cover-letters/generate")
+    def generate_cover_letter(request: CoverLetterRequest) -> JSONResponse:
+        try:
+            result = app.state.cover_letter_service.generate(request)
+        except Exception as exc:  # noqa: BLE001 - map to safe error response
+            return cover_letter_error(exc)
+        return JSONResponse(status_code=200, content=result)
+
+    @app.post("/api/v1/ai/cover-letters/verify")
+    def verify_cover_letter(request: CoverLetterVerifyRequest) -> JSONResponse:
+        try:
+            result = app.state.cover_letter_service.verify(request)
+        except Exception as exc:  # noqa: BLE001 - map to safe error response
+            return cover_letter_error(exc)
+        return JSONResponse(status_code=200, content=result)
+
+    @app.post("/api/v1/ai/cover-letters/pdf")
+    def cover_letter_pdf(request: CoverLetterPdfRequest) -> Response:
+        try:
+            pdf = app.state.cover_letter_service.render_pdf(request)
+        except Exception as exc:  # noqa: BLE001 - map to safe error response
+            return cover_letter_error(exc)
+        return Response(
+            content=pdf,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": 'attachment; filename="cover-letter.pdf"',
+                "Cache-Control": "no-store",
+            },
+        )
 
     @app.get("/metrics")
     def metrics_endpoint() -> Response:

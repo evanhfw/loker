@@ -62,6 +62,14 @@ def _int_env(env: Mapping[str, str], name: str, default: int, *, minimum: int = 
     return value if value >= minimum else default
 
 
+def _first_cost_rate(env: Mapping[str, str], *names: str) -> float:
+    for name in names:
+        raw = (env.get(name) or "").strip()
+        if raw:
+            return _float_env(env, name, 0.0, minimum=0.0)
+    return 0.0
+
+
 def env_bool(env: Mapping[str, str], name: str, default: bool) -> bool:
     raw = (env.get(name) or "").strip().lower()
     if not raw:
@@ -234,12 +242,29 @@ def llm_kill_switch(env: Mapping[str, str] | None = None) -> bool:
     )
 
 
+def llm_model_config(env: Mapping[str, str] | None = None) -> dict[str, object]:
+    """Non-secret LLM client settings for OpenAI-compatible chat completions."""
+    source = os.environ if env is None else env
+    return {
+        "api_key": (source.get("LLM_API_KEY") or "").strip(),
+        "base_url": (source.get("LLM_BASE_URL") or "https://api.openai.com/v1").strip().rstrip("/"),
+        "model": (source.get("LLM_MODEL") or "gpt-4o-mini").strip(),
+        "input_cost_per_million": _first_cost_rate(
+            source, "LLM_INPUT_COST_PER_MILLION", "LLM_INPUT_COST_PER_MILLION_USD"
+        ),
+        "output_cost_per_million": _first_cost_rate(
+            source, "LLM_OUTPUT_COST_PER_MILLION", "LLM_OUTPUT_COST_PER_MILLION_USD"
+        ),
+    }
+
+
 def llm_user_quotas(env: Mapping[str, str] | None = None) -> dict[str, int]:
-    """Per-user daily quotas for chat/tailor/CV parse actions (0 disables an action)."""
+    """Per-user daily quotas for chat/tailor/cover letter/CV parse actions."""
     source = os.environ if env is None else env
     return {
         "chat": _int_env(source, "CHAT_LIMIT", 60, minimum=1),
         "tailor": _int_env(source, "TAILOR_LIMIT", 20, minimum=1),
+        "cover_letter": _int_env(source, "COVER_LETTER_LIMIT", 20, minimum=1),
         "cv_parse": _int_env(source, "CV_PARSE_LIMIT", 10, minimum=1),
     }
 

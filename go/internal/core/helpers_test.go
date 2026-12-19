@@ -67,6 +67,7 @@ type testOptions struct {
 	storage        ObjectStorage
 	disableStorage bool
 	ai             AIProxy
+	coverLetterAI  CoverLetterAI
 	parserVersion  string
 	tailorAI       TailorAI
 	tailorCap      func(context.Context) (bool, error)
@@ -274,6 +275,7 @@ func newTestEnv(t *testing.T, opts ...func(*testOptions)) *testEnv {
 		Store:         store,
 		Jobs:          o.resolver,
 		AI:            o.ai,
+		CoverLetterAI: o.coverLetterAI,
 		Storage:       coreStorage,
 		ParserVersion: o.parserVersion,
 		AppBaseURL:    "https://app.example.test",

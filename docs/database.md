@@ -102,6 +102,8 @@ Migration `0011_bank_profile_chat.sql` runs after `0010_saved_jobs_tracker.sql`.
 
 Migration `0012_resume_studio.sql` (issue #20, runs after `0011_bank_profile_chat.sql`) extends `app.tailored_resume` with `plan`, `plan_approved_at`, `share_token_hash` (SHA-256 hex, unique partial index; raw share tokens are never stored), `shared_at`, `share_revoked_at`, `exported_at`, `discarded_at`, and a `discarded` status. `loker_ai*` keeps its existing `SELECT/INSERT/UPDATE` grant on `tailored_resume`/`llm_usage`; Go API owns approval/export/share lifecycle. See [`resume-studio.md`](resume-studio.md).
 
+Migration `0013_cover_letter.sql` (issue #22, runs after `0012_resume_studio.sql`) adds cover letter link/tone/claims/fact-check/model/instructions/generation columns to `app.cover_letter` (`version` already exists from `0010_saved_jobs_tracker.sql`) and creates `app.cover_letter_version` for immutable restore history (backfilling existing rows as version 1). `loker_api*` owns cover letter/version CRUD; `loker_ai*` and `loker_web_ro*` have read-only access to versions. Cover letters cascade on user deletion and are included in user export. See [`cover-letter.md`](cover-letter.md).
+
 ## Backups and restore smoke test
 
 `pg-shared-backup.timer` runs the host-local backup script under `~/docker/pg-shared/backup/` (outside this repo). Encrypted offsite copies are uploaded to private R2 by `loker-r2-backup.timer` (see [`runbooks/backup-restore.md`](runbooks/backup-restore.md) and [`object-storage.md`](object-storage.md)). Add both new databases to its database list so the next run includes them:

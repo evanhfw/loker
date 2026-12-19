@@ -12,6 +12,7 @@ const (
 	actionCVUpload        = "cv_upload"
 	actionCVParse         = "cv_parse"
 	actionTailor          = "tailor"
+	actionCoverLetter     = "cover_letter"
 	actionChat            = "chat"
 	actionReport          = "report"
 	actionBankProfileChat = "bank_profile_chat"
@@ -23,6 +24,7 @@ type Limits struct {
 	CVUploadLimit        int
 	CVParseLimit         int
 	TailorLimit          int
+	CoverLetterLimit     int
 	ChatLimit            int
 	TailorDailyLimit     int
 	TailorDailyWindow    time.Duration
@@ -40,6 +42,7 @@ func DefaultLimits() Limits {
 		CVUploadLimit:        10,
 		CVParseLimit:         10,
 		TailorLimit:          20,
+		CoverLetterLimit:     20,
 		ChatLimit:            60,
 		TailorDailyLimit:     5,
 		TailorDailyWindow:    24 * time.Hour,
@@ -71,6 +74,11 @@ func LoadLimits() Limits {
 	if raw := strings.TrimSpace(os.Getenv("TAILOR_LIMIT")); raw != "" {
 		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
 			limits.TailorLimit = n
+		}
+	}
+	if raw := strings.TrimSpace(os.Getenv("COVER_LETTER_LIMIT")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limits.CoverLetterLimit = n
 		}
 	}
 	if raw := strings.TrimSpace(os.Getenv("CHAT_LIMIT")); raw != "" {
@@ -125,6 +133,9 @@ func (l Limits) withDefaults() Limits {
 	if l.TailorLimit <= 0 {
 		l.TailorLimit = defaults.TailorLimit
 	}
+	if l.CoverLetterLimit <= 0 {
+		l.CoverLetterLimit = defaults.CoverLetterLimit
+	}
 	if l.ChatLimit <= 0 {
 		l.ChatLimit = defaults.ChatLimit
 	}
@@ -172,6 +183,7 @@ func NewLimiter(limits Limits) *Limiter {
 			actionCVUpload:        limits.CVUploadLimit,
 			actionCVParse:         limits.CVParseLimit,
 			actionTailor:          limits.TailorLimit,
+			actionCoverLetter:     limits.CoverLetterLimit,
 			actionChat:            limits.ChatLimit,
 			actionReport:          limits.ReportLimit,
 			actionBankProfileChat: limits.BankProfileChatLimit,
@@ -218,6 +230,11 @@ func (l *Limiter) RetryAfter() int {
 // AllowTailor is the hook used by tailoring endpoints (wired with the AI workflow issue).
 func (l *Limiter) AllowTailor(userID string, now time.Time) bool {
 	return l.Allow(userID, actionTailor, now)
+}
+
+// AllowCoverLetter is the hook used by cover letter generation/regeneration routes.
+func (l *Limiter) AllowCoverLetter(userID string, now time.Time) bool {
+	return l.Allow(userID, actionCoverLetter, now)
 }
 
 // AllowParse is the hook used by CV parse enqueue/upload routes.

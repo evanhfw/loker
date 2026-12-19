@@ -54,7 +54,7 @@ JSON logs so Loki can be filtered by trace ID.
  | `WORKER_POLL_INTERVAL_SECONDS` | Python worker | Heartbeat/queue probe interval, default `30` |
  | `CV_PARSER_VERSION`, `CV_DELETE_RAW_AFTER_PARSE`, `WORKER_LEASE_SECONDS`, `WORKER_RETRY_BASE_SECONDS`, `WORKER_RETRY_MAX_SECONDS`, `WORKER_MAX_JOBS_PER_TICK`, `WORKER_ALERT_WEBHOOK_URL` | Python worker | CV parse/retention/retry/dead-letter alert config ([`cv-parsing.md`](cv-parsing.md), [`env-inventory.md`](env-inventory.md)) |
  | `LLM_SPEND_CAP_USD` | Python AI/worker | Daily `app.llm_usage` spend cap and 80% alert threshold; `0`/unset disables cap and enforcement |
-| `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, `LLM_TIMEOUT_SECONDS`, `LLM_MAX_RETRIES`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_INPUT_COST_PER_MILLION_USD`, `LLM_OUTPUT_COST_PER_MILLION_USD` | Python AI API (#21) | Bank Profile chat LLM provider/config, bounds and cost rates; host env only; see [`bank-profile-chat.md`](bank-profile-chat.md) and [`env-inventory.md`](env-inventory.md) |
+| `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, `LLM_TIMEOUT_SECONDS`, `LLM_MAX_RETRIES`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_INPUT_COST_PER_MILLION_USD`, `LLM_OUTPUT_COST_PER_MILLION_USD` | Python AI API (#21/#22) | Bank Profile chat and cover letter LLM provider/config, bounds and cost rates (`LLM_INPUT_COST_PER_MILLION`/`LLM_OUTPUT_COST_PER_MILLION` accepted as cover letter aliases); host env only; see [`bank-profile-chat.md`](bank-profile-chat.md), [`cover-letter.md`](cover-letter.md), and [`env-inventory.md`](env-inventory.md) |
 | `BANK_PROFILE_MAX_*`, `BANK_PROFILE_HISTORY_LIMIT` | Python AI API (#21) | Bank Profile chat input/context/proposal/interrupt/history guardrail bounds; see [`bank-profile-chat.md`](bank-profile-chat.md) |
  | `EMAIL_*` (`EMAIL_PROVIDER`, `EMAIL_LIVE_SEND`, `EMAIL_FROM`, `EMAIL_PROVIDER_API_KEY`, `EMAIL_TEST_RECIPIENT`, `EMAIL_CAPTURE_DIR`, `EMAIL_RATE_LIMIT_PER_MINUTE`, `EMAIL_MAX_PER_TICK`, `EMAIL_RETRY_*`, `EMAIL_UNSUBSCRIBE_*`, `EMAIL_WEBHOOK_SECRET`) | Python worker + Go API email routes | Provider/capture/retry/unsubscribe/webhook configuration; see [`email.md`](email.md) and [`env-inventory.md`](env-inventory.md) |
 
@@ -97,8 +97,9 @@ JSON logs continue to work and no network export is attempted.
     `loker_bank_profile_chat_turns_total{status}` (Python AI; status includes `interrupted`,
     `completed`, `canceled`, `capped`; guardrail outcomes `blocked`/`asked`)
   - `loker_abuse_events_total{guardrail,outcome}` (Go API + Python AI; safe labels
-    such as `cv_upload`/`rate_limited`, `llm_kill_switch`/`blocked`,
-    `llm_spend_cap`/`exceeded`, `llm_user_quota`/`quota_exceeded`; never PII)
+    such as `cv_upload`/`rate_limited`, `cover_letter`/`rate_limited`,
+    `llm_kill_switch`/`blocked`, `llm_spend_cap`/`exceeded`,
+    `llm_user_quota`/`quota_exceeded`; never PII)
   - ELT freshness (`loker-pipeline metrics`, optional textfile via `LOKER_ELT_METRICS_PATH`):
     `loker_elt_jobs_total{status}`, `loker_elt_closed_total`, `loker_elt_stale_ratio`,
     `loker_elt_public_active`, `loker_elt_expired_active`, `loker_elt_sweep_closed_total`,
@@ -122,7 +123,10 @@ JSON logs continue to work and no network export is attempted.
   [`bank-profile-chat.md`](bank-profile-chat.md).
 - **Log fields**: `time`, `level`, `msg`, `service`, `env`, `version`,
   `trace_id`, `span_id`, plus allowlisted safe fields (method, route, status,
-  duration, error type, safe identifiers, `guardrail`/`outcome`).
+  duration, error type, safe identifiers, `claims_flagged`, `guardrail`/`outcome`).
+  Cover letter endpoints (`/api/v1/ai/cover-letters/*`) emit `llm.call` spans and
+  LLM usage metrics with model/token/cost only; raw JD, notes, prompts, letter
+  content, and claims are never logged or added to spans.
 - **Redaction helpers**: Go `go/internal/telemetry/redact.go`, Python
   `python/src/loker_ai/redaction.py`, web `web/src/lib/server/redaction.ts`,
   and app `app/src/lib/server/redaction.ts` drop sensitive keys and redact

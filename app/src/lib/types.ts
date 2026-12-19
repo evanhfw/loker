@@ -276,6 +276,63 @@ export interface EditableFact {
 	skills: string[];
 }
 
+export type CoverLetterTone = 'professional' | 'friendly' | 'concise';
+export type CoverLetterStatus = 'draft' | 'approved' | 'exported' | 'archived';
+
+export interface CoverLetterClaim {
+	text: string;
+	fact_ids: string[];
+}
+
+export interface CoverLetterFlaggedClaim {
+	text: string;
+	reason: string;
+	fact_ids: string[];
+}
+
+export interface CoverLetterFactCheck {
+	ok: boolean;
+	checked_facts: number;
+	flagged_claims: CoverLetterFlaggedClaim[];
+	claims: CoverLetterClaim[];
+}
+
+export interface CoverLetter {
+	id: string;
+	job_key: number | null;
+	job_snapshot: Record<string, unknown>;
+	custom_jd: string | null;
+	tailored_resume_id: string | null;
+	title: string | null;
+	content: string;
+	tone: CoverLetterTone;
+	user_notes: string | null;
+	claims: CoverLetterClaim[];
+	fact_check: CoverLetterFactCheck;
+	model: string | null;
+	instructions: string | null;
+	status: CoverLetterStatus;
+	approved_at: string | null;
+	generated_at: string | null;
+	version: number;
+	created_at: string;
+	updated_at: string;
+}
+
+export interface CoverLetterVersion {
+	id: string;
+	cover_letter_id: string;
+	version: number;
+	title: string | null;
+	content: string;
+	tone: CoverLetterTone;
+	claims: CoverLetterClaim[];
+	fact_check: CoverLetterFactCheck;
+	instructions: string | null;
+	model: string | null;
+	created_at: string;
+}
+
 export interface PreferencesDraft {
 	targetRoles: string[];
 	workModes: WorkSetup[];
@@ -346,20 +403,6 @@ export interface TailoredResume {
 	target_title: string | null;
 	content: unknown;
 	fact_check: unknown;
-	status: string;
-	approved_at: string | null;
-	version: number;
-	created_at: string;
-	updated_at: string;
-}
-
-export interface CoverLetter {
-	id: string;
-	job_key: number | null;
-	job_snapshot: Record<string, unknown>;
-	custom_jd: string | null;
-	title: string | null;
-	content: string;
 	status: string;
 	approved_at: string | null;
 	version: number;

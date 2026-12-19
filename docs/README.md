@@ -10,6 +10,7 @@
 - [`source-evaluation.md`](source-evaluation.md) — seasonal/blocked source evaluation and HN Who's Hiring adapter rationale.
 - [`embeddings.md`](embeddings.md) — OVMS embeddings on z6, batch sync/auth to sumo Postgres (`loker_vectors`), canonical text/cache, schedule, fallback, monitoring and benchmark.
 - [`cv-parsing.md`](cv-parsing.md) — Postgres CV parse queue contract, R2 fetch/retention, deterministic PDF/DOCX fact proposals, retries/dead-letter, metrics/traces and staging smoke test.
+- [`cover-letter.md`](cover-letter.md) — grounded cover letter generation, fact verifier, versioning/restore, selectable-text PDF export, privacy/guardrails and API/UI contract.
 - [`email.md`](email.md) — transactional email provider decision (Resend), sending-domain SPF/DKIM/DMARC setup, outbox/unsubscribe/suppression contract, staging capture mode, metrics/logs and live verification runbook.
 - [`deployment.md`](deployment.md) — staging/production Compose deploy, promotion, rollback, routing and resource budget.
 - [`observability.md`](observability.md) — OTLP endpoints, telemetry env vars, metrics/log/alert catalog, dashboard provisioning, local disable.

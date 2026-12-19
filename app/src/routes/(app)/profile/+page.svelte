@@ -321,7 +321,7 @@
 		<h2 id="export-heading" class="text-lg font-semibold text-slate-900">Export your data</h2>
 		<p class="mt-1 text-sm text-slate-600">
 			Download your profile, preferences, facts, CV metadata, applications, tailored
-			documents, and reports as JSON. Raw CV files are never included in the export.
+			documents, cover letters, and reports as JSON. Raw CV files are never included in the export.
 		</p>
 		<StatusToast message={exportError} tone="error" className="mt-3" />
 		<button

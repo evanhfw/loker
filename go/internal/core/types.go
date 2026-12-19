@@ -232,21 +232,6 @@ type ApplicationEvent struct {
 	CreatedAt     time.Time       `json:"created_at"`
 }
 
-// CoverLetter is exported with the user's data.
-type CoverLetter struct {
-	ID          string          `json:"id"`
-	JobKey      *int64          `json:"job_key"`
-	JobSnapshot json.RawMessage `json:"job_snapshot"`
-	CustomJD    *string         `json:"custom_jd"`
-	Title       *string         `json:"title"`
-	Content     string          `json:"content"`
-	Status      string          `json:"status"`
-	ApprovedAt  *time.Time      `json:"approved_at"`
-	Version     int             `json:"version"`
-	CreatedAt   time.Time       `json:"created_at"`
-	UpdatedAt   time.Time       `json:"updated_at"`
-}
-
 // TailoredResume is exported with the user's data and returned by Resume Studio.
 type TailoredResume struct {
 	ID             string          `json:"id"`
@@ -268,6 +253,44 @@ type TailoredResume struct {
 	UpdatedAt      time.Time       `json:"updated_at"`
 }
 
+// CoverLetter is a generated/edited application letter linked to a user/job.
+type CoverLetter struct {
+	ID               string          `json:"id"`
+	JobKey           *int64          `json:"job_key"`
+	JobSnapshot      json.RawMessage `json:"job_snapshot"`
+	CustomJD         *string         `json:"custom_jd"`
+	TailoredResumeID *string         `json:"tailored_resume_id"`
+	Title            *string         `json:"title"`
+	Content          string          `json:"content"`
+	Tone             string          `json:"tone"`
+	UserNotes        *string         `json:"user_notes"`
+	Claims           json.RawMessage `json:"claims"`
+	FactCheck        json.RawMessage `json:"fact_check"`
+	Model            *string         `json:"model"`
+	Instructions     *string         `json:"instructions"`
+	Status           string          `json:"status"`
+	ApprovedAt       *time.Time      `json:"approved_at"`
+	GeneratedAt      *time.Time      `json:"generated_at"`
+	Version          int             `json:"version"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
+}
+
+// CoverLetterVersion is one immutable snapshot used for restore/history.
+type CoverLetterVersion struct {
+	ID            string          `json:"id"`
+	CoverLetterID string          `json:"cover_letter_id"`
+	Version       int             `json:"version"`
+	Title         *string         `json:"title"`
+	Content       string          `json:"content"`
+	Tone          string          `json:"tone"`
+	Claims        json.RawMessage `json:"claims"`
+	FactCheck     json.RawMessage `json:"fact_check"`
+	Instructions  *string         `json:"instructions"`
+	Model         *string         `json:"model"`
+	CreatedAt     time.Time       `json:"created_at"`
+}
+
 // CloseReport is a user report that a public job listing is closed.
 type CloseReport struct {
 	ID         string     `json:"id"`
@@ -281,18 +304,19 @@ type CloseReport struct {
 
 // ExportResponse contains all user-owned records for data export.
 type ExportResponse struct {
-	User              auth.User          `json:"user"`
-	Profile           Profile            `json:"profile"`
-	Preferences       Preferences        `json:"preferences"`
-	Facts             []Fact             `json:"facts"`
-	CVs               []CV               `json:"cvs"`
-	SavedJobs         []SavedJob         `json:"saved_jobs"`
-	Applications      []Application      `json:"applications"`
-	ApplicationEvents []ApplicationEvent `json:"application_events"`
-	TailoredResumes   []TailoredResume   `json:"tailored_resumes"`
-	CoverLetters      []CoverLetter      `json:"cover_letters"`
-	CloseReports      []CloseReport      `json:"close_reports"`
-	ExportedAt        time.Time          `json:"exported_at"`
+	User                auth.User            `json:"user"`
+	Profile             Profile              `json:"profile"`
+	Preferences         Preferences          `json:"preferences"`
+	Facts               []Fact               `json:"facts"`
+	CVs                 []CV                 `json:"cvs"`
+	SavedJobs           []SavedJob           `json:"saved_jobs"`
+	Applications        []Application        `json:"applications"`
+	ApplicationEvents   []ApplicationEvent   `json:"application_events"`
+	TailoredResumes     []TailoredResume     `json:"tailored_resumes"`
+	CoverLetters        []CoverLetter        `json:"cover_letters"`
+	CoverLetterVersions []CoverLetterVersion `json:"cover_letter_versions"`
+	CloseReports        []CloseReport        `json:"close_reports"`
+	ExportedAt          time.Time            `json:"exported_at"`
 }
 
 // ListResponse is the consistent paginated list envelope.

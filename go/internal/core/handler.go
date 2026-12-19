@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/evanhfw/loker/go/internal/aiclient"
 	"github.com/evanhfw/loker/go/internal/auth"
 	"github.com/evanhfw/loker/go/internal/storage"
 	"github.com/evanhfw/loker/go/internal/telemetry"
@@ -27,6 +28,13 @@ import (
 // JobResolver resolves a public job slug to its numeric job_key.
 type JobResolver interface {
 	JobKeyBySlug(ctx context.Context, slug string) (int64, error)
+}
+
+// CoverLetterAI is the Python AI boundary for grounded cover letters.
+type CoverLetterAI interface {
+	GenerateCoverLetter(ctx context.Context, req aiclient.CoverLetterGenerateRequest) (aiclient.CoverLetterDraft, error)
+	VerifyCoverLetter(ctx context.Context, req aiclient.CoverLetterVerifyRequest) (aiclient.CoverLetterVerifyResponse, error)
+	RenderCoverLetterPDF(ctx context.Context, req aiclient.CoverLetterPDFRequest) ([]byte, error)
 }
 
 // ObjectStorage is the private object storage boundary used by CV routes.
@@ -48,6 +56,7 @@ type Deps struct {
 	Store         *Store
 	Jobs          JobResolver
 	AI            AIProxy
+	CoverLetterAI CoverLetterAI
 	Storage       ObjectStorage
 	ParserVersion string
 	AppBaseURL    string
@@ -72,6 +81,7 @@ type Handler struct {
 	store         *Store
 	jobs          JobResolver
 	ai            AIProxy
+	coverLetterAI CoverLetterAI
 	storage       ObjectStorage
 	parserVersion string
 	logger        *slog.Logger
@@ -108,6 +118,7 @@ func NewHandler(deps Deps) *Handler {
 		store:         deps.Store,
 		jobs:          deps.Jobs,
 		ai:            deps.AI,
+		coverLetterAI: deps.CoverLetterAI,
 		storage:       deps.Storage,
 		parserVersion: parserVersion,
 		logger:        logger,
@@ -182,7 +193,17 @@ var routes = []routeSpec{
 	{http.MethodPatch, "/v1/me/applications/{id}", true, (*Handler).handlePatchApplication},
 	{http.MethodDelete, "/v1/me/applications/{id}", true, (*Handler).handleDeleteApplication},
 	{http.MethodGet, "/v1/me/applications/{id}/events", false, (*Handler).handleListApplicationEvents},
+	{http.MethodGet, "/v1/me/cover-letters", false, (*Handler).handleListCoverLetters},
+	{http.MethodPost, "/v1/me/cover-letters", true, (*Handler).handleCreateCoverLetter},
+	{http.MethodPost, "/v1/me/cover-letters/generate", true, (*Handler).handleGenerateCoverLetter},
 	{http.MethodGet, "/v1/me/cover-letters/{id}", false, (*Handler).handleGetCoverLetter},
+	{http.MethodPatch, "/v1/me/cover-letters/{id}", true, (*Handler).handlePatchCoverLetter},
+	{http.MethodDelete, "/v1/me/cover-letters/{id}", true, (*Handler).handleDeleteCoverLetter},
+	{http.MethodPost, "/v1/me/cover-letters/{id}/regenerate", true, (*Handler).handleRegenerateCoverLetter},
+	{http.MethodPost, "/v1/me/cover-letters/{id}/approve", true, (*Handler).handleApproveCoverLetter},
+	{http.MethodPost, "/v1/me/cover-letters/{id}/restore", true, (*Handler).handleRestoreCoverLetter},
+	{http.MethodGet, "/v1/me/cover-letters/{id}/versions", false, (*Handler).handleListCoverLetterVersions},
+	{http.MethodGet, "/v1/me/cover-letters/{id}/export", false, (*Handler).handleExportCoverLetter},
 	{http.MethodGet, "/v1/me/export", false, (*Handler).handleExport},
 	{http.MethodGet, "/v1/me/tailored-resumes", false, (*Handler).handleListTailoredResumes},
 	{http.MethodPost, "/v1/me/tailored-resumes/plan", true, (*Handler).handlePlanTailoredResume},
@@ -1345,18 +1366,19 @@ func (h *Handler) handleExport(w http.ResponseWriter, r *http.Request, user auth
 		return
 	}
 	writeJSON(w, http.StatusOK, ExportResponse{
-		User:              user,
-		Profile:           bundle.Profile,
-		Preferences:       bundle.Preferences,
-		Facts:             bundle.Facts,
-		CVs:               bundle.CVs,
-		SavedJobs:         bundle.SavedJobs,
-		Applications:      bundle.Applications,
-		ApplicationEvents: bundle.ApplicationEvents,
-		TailoredResumes:   bundle.TailoredResumes,
-		CoverLetters:      bundle.CoverLetters,
-		CloseReports:      bundle.CloseReports,
-		ExportedAt:        h.now().UTC(),
+		User:                user,
+		Profile:             bundle.Profile,
+		Preferences:         bundle.Preferences,
+		Facts:               bundle.Facts,
+		CVs:                 bundle.CVs,
+		SavedJobs:           bundle.SavedJobs,
+		Applications:        bundle.Applications,
+		ApplicationEvents:   bundle.ApplicationEvents,
+		TailoredResumes:     bundle.TailoredResumes,
+		CoverLetters:        bundle.CoverLetters,
+		CoverLetterVersions: bundle.CoverLetterVersions,
+		CloseReports:        bundle.CloseReports,
+		ExportedAt:          h.now().UTC(),
 	})
 }
 
@@ -1406,4 +1428,740 @@ func (h *Handler) handleReportClosed(w http.ResponseWriter, r *http.Request, use
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "report": report})
+}
+
+// ------------------------------------------------------------------ cover letters
+
+var errAIServiceUnavailable = errors.New("ai service unavailable")
+
+func derefString(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}
+
+func parseCoverLetterClaims(raw json.RawMessage) []aiclient.CoverLetterClaim {
+	claims := make([]aiclient.CoverLetterClaim, 0)
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return claims
+	}
+	if err := json.Unmarshal(raw, &claims); err != nil {
+		return make([]aiclient.CoverLetterClaim, 0)
+	}
+	if claims == nil {
+		claims = make([]aiclient.CoverLetterClaim, 0)
+	}
+	return claims
+}
+
+func coverLetterJobFromSnapshot(
+	jobKey *int64,
+	snapshot json.RawMessage,
+	customJD *string,
+) aiclient.CoverLetterJob {
+	job := aiclient.CoverLetterJob{JobKey: jobKey}
+	if len(bytes.TrimSpace(snapshot)) > 0 {
+		var raw struct {
+			Title       string   `json:"title"`
+			Company     string   `json:"company"`
+			Location    string   `json:"location"`
+			Summary     string   `json:"summary"`
+			Description string   `json:"description"`
+			Skills      []string `json:"skills"`
+			SkillTags   []string `json:"skill_tags"`
+		}
+		if err := json.Unmarshal(snapshot, &raw); err == nil {
+			job.Title = raw.Title
+			job.Company = raw.Company
+			job.Location = raw.Location
+			job.Summary = raw.Summary
+			job.Description = raw.Description
+			job.Skills = raw.Skills
+			if len(job.Skills) == 0 {
+				job.Skills = raw.SkillTags
+			}
+		}
+	}
+	return job
+}
+
+func (h *Handler) coverLetterContext(ctx context.Context, userID string) (aiclient.CoverLetterProfile, []aiclient.CoverLetterFact, error) {
+	profile, err := h.store.GetMe(ctx, userID)
+	if err != nil {
+		return aiclient.CoverLetterProfile{}, nil, err
+	}
+	verified := true
+	facts, _, err := h.store.ListFacts(ctx, userID, 100, 0, nil, &verified)
+	if err != nil {
+		return aiclient.CoverLetterProfile{}, nil, err
+	}
+	aiFacts := make([]aiclient.CoverLetterFact, 0, len(facts))
+	for _, fact := range facts {
+		if !fact.Verified {
+			continue
+		}
+		aiFacts = append(aiFacts, aiclient.CoverLetterFact{
+			ID:           fact.ID,
+			Kind:         fact.Kind,
+			Title:        fact.Title,
+			Organization: fact.Organization,
+			Location:     fact.Location,
+			StartDate:    fact.StartDate,
+			EndDate:      fact.EndDate,
+			IsCurrent:    fact.IsCurrent,
+			Bullets:      fact.Bullets,
+			Skills:       fact.Skills,
+			Verified:     true,
+		})
+	}
+	return aiclient.CoverLetterProfile{
+		FullName:        profile.FullName,
+		Headline:        profile.Headline,
+		Summary:         profile.Summary,
+		Skills:          profile.Skills,
+		YearsExperience: profile.YearsExperience,
+	}, aiFacts, nil
+}
+
+func coverLetterAIMessage(code string, status int) string {
+	switch code {
+	case "unsupported_claims":
+		return "unsupported claims flagged"
+	case "facts_required":
+		return "approved facts required"
+	case "target_job_required":
+		return "target job or job description is required"
+	case "input_too_long":
+		return "input too long"
+	case "invalid_tone":
+		return "tone is invalid"
+	case "llm_kill_switch":
+		return "AI service disabled"
+	case "llm_spend_cap":
+		return "AI spend cap reached"
+	case "llm_user_quota":
+		return "quota exceeded"
+	case "llm_unavailable":
+		return "AI service unavailable"
+	case "invalid_model_output":
+		return "cover letter generation failed"
+	}
+	if status == http.StatusTooManyRequests {
+		return "quota exceeded"
+	}
+	if status >= 500 {
+		return "AI service unavailable"
+	}
+	return "invalid AI request"
+}
+
+func (h *Handler) writeAIError(w http.ResponseWriter, r *http.Request, err error) {
+	var apiErr *aiclient.APIError
+	if errors.As(err, &apiErr) && apiErr != nil {
+		status := apiErr.StatusCode
+		if status < 400 || status > 599 {
+			status = http.StatusBadGateway
+		}
+		if apiErr.Code == "llm_kill_switch" || apiErr.Code == "llm_spend_cap" {
+			status = http.StatusServiceUnavailable
+		}
+		if apiErr.Code == "llm_user_quota" {
+			status = http.StatusTooManyRequests
+		}
+		message := coverLetterAIMessage(apiErr.Code, status)
+		if len(bytes.TrimSpace(apiErr.FactCheck)) > 0 {
+			writeJSON(w, status, map[string]any{
+				"error":      message,
+				"fact_check": apiErr.FactCheck,
+			})
+			return
+		}
+		writeError(w, status, message)
+		return
+	}
+	h.logger.WarnContext(r.Context(), "ai service request failed",
+		"error_type", fmt.Sprintf("%T", err))
+	writeError(w, http.StatusServiceUnavailable, "AI service unavailable")
+}
+
+func writeFlaggedCoverLetter(w http.ResponseWriter, factCheck json.RawMessage) {
+	if len(bytes.TrimSpace(factCheck)) == 0 {
+		factCheck = json.RawMessage(`{}`)
+	}
+	writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+		"error":      "unsupported claims flagged",
+		"fact_check": factCheck,
+	})
+}
+
+func (h *Handler) verifyCoverLetterContent(
+	ctx context.Context,
+	userID string,
+	job aiclient.CoverLetterJob,
+	content string,
+	existingClaims json.RawMessage,
+) (json.RawMessage, json.RawMessage, bool, error) {
+	if h.coverLetterAI == nil {
+		return nil, nil, false, errAIServiceUnavailable
+	}
+	profile, facts, err := h.coverLetterContext(ctx, userID)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	if len(facts) == 0 {
+		return nil, nil, false, validationErr("approved facts required")
+	}
+	response, err := h.coverLetterAI.VerifyCoverLetter(ctx, aiclient.CoverLetterVerifyRequest{
+		Facts:   facts,
+		Job:     job,
+		Profile: profile,
+		Content: content,
+		Claims:  parseCoverLetterClaims(existingClaims),
+	})
+	if err != nil {
+		return nil, nil, false, err
+	}
+	claims := response.Claims
+	if len(claims) == 0 {
+		claims = response.FactCheck.Claims
+	}
+	if claims == nil {
+		claims = make([]aiclient.CoverLetterClaim, 0)
+	}
+	claimsJSON, err := json.Marshal(claims)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	factCheckJSON, err := json.Marshal(response.FactCheck)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	return claimsJSON, factCheckJSON, response.FactCheck.OK, nil
+}
+
+func (h *Handler) handleListCoverLetters(w http.ResponseWriter, r *http.Request, user auth.User) {
+	limit, offset, err := parsePagination(r)
+	if err != nil {
+		writeValidation(w, err)
+		return
+	}
+	var jobKey *int64
+	if raw := r.URL.Query().Get("job_key"); raw != "" {
+		parsed, ok := parseJobKey(raw)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "invalid job_key")
+			return
+		}
+		jobKey = &parsed
+	}
+	items, total, err := h.store.ListCoverLetters(r.Context(), user.ID, limit, offset, jobKey)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page(items, limit, offset, total))
+}
+
+func (h *Handler) handleCreateCoverLetter(w http.ResponseWriter, r *http.Request, user auth.User) {
+	var in coverLetterInput
+	if err := readJSONBody(w, r, &in); err != nil {
+		writeValidation(w, err)
+		return
+	}
+	create, err := validateCoverLetterInput(in, true)
+	if err != nil {
+		writeValidation(w, err)
+		return
+	}
+	cl, err := h.store.CreateCoverLetter(r.Context(), user.ID, create)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, cl)
+}
+
+func (h *Handler) handleGenerateCoverLetter(w http.ResponseWriter, r *http.Request, user auth.User) {
+	var in coverLetterInput
+	if err := readJSONBody(w, r, &in); err != nil {
+		writeValidation(w, err)
+		return
+	}
+	create, err := validateCoverLetterInput(in, false)
+	if err != nil {
+		writeValidation(w, err)
+		return
+	}
+	if h.coverLetterAI == nil {
+		writeError(w, http.StatusServiceUnavailable, "AI service unavailable")
+		return
+	}
+	if !h.limiter.AllowCoverLetter(user.ID, h.now()) {
+		h.logAbuse(r, "cover_letter", "rate_limited")
+		w.Header().Set("Retry-After", strconv.Itoa(h.limiter.RetryAfter()))
+		writeError(w, http.StatusTooManyRequests, "rate limit exceeded")
+		return
+	}
+	if create.TailoredResumeID != nil {
+		if _, err := h.store.GetTailoredResume(r.Context(), user.ID, *create.TailoredResumeID); err != nil {
+			if errors.Is(err, ErrNotFound) {
+				writeError(w, http.StatusBadRequest, "referenced resource not found")
+				return
+			}
+			h.writeStoreError(w, r, err)
+			return
+		}
+	}
+	profile, facts, err := h.coverLetterContext(r.Context(), user.ID)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	if len(facts) == 0 {
+		writeError(w, http.StatusBadRequest, "approved facts required")
+		return
+	}
+	draft, err := h.coverLetterAI.GenerateCoverLetter(r.Context(), aiclient.CoverLetterGenerateRequest{
+		UserID:       user.ID,
+		Job:          coverLetterJobFromSnapshot(create.JobKey, create.JobSnapshot, create.CustomJD),
+		JDText:       derefString(create.CustomJD),
+		Facts:        facts,
+		Profile:      profile,
+		Notes:        derefString(create.Notes),
+		Tone:         create.Tone,
+		Instructions: derefString(create.Instructions),
+		Title:        derefString(create.Title),
+	})
+	if err != nil {
+		h.writeAIError(w, r, err)
+		return
+	}
+	factCheckJSON, err := json.Marshal(draft.FactCheck)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	if !draft.FactCheck.OK {
+		writeFlaggedCoverLetter(w, factCheckJSON)
+		return
+	}
+	claims := draft.Claims
+	if len(claims) == 0 {
+		claims = draft.FactCheck.Claims
+	}
+	if claims == nil {
+		claims = make([]aiclient.CoverLetterClaim, 0)
+	}
+	claimsJSON, err := json.Marshal(claims)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	title := draft.Title
+	if title == "" {
+		title = derefString(create.Title)
+	}
+	tone := draft.Tone
+	if tone == "" {
+		tone = create.Tone
+	}
+	var model *string
+	if draft.Model != "" {
+		value := draft.Model
+		model = &value
+	}
+	generatedAt := h.now().UTC()
+	cl, err := h.store.CreateCoverLetter(r.Context(), user.ID, coverLetterCreate{
+		JobKey:           create.JobKey,
+		JobSnapshot:      create.JobSnapshot,
+		CustomJD:         create.CustomJD,
+		TailoredResumeID: create.TailoredResumeID,
+		Title:            &title,
+		Content:          draft.Content,
+		Tone:             tone,
+		Notes:            create.Notes,
+		Instructions:     create.Instructions,
+		Claims:           claimsJSON,
+		FactCheck:        factCheckJSON,
+		Model:            model,
+		GeneratedAt:      &generatedAt,
+	})
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, cl)
+}
+
+func (h *Handler) handlePatchCoverLetter(w http.ResponseWriter, r *http.Request, user auth.User) {
+	id, ok := validatePathID(w, r)
+	if !ok {
+		return
+	}
+	var in coverLetterPatchInput
+	if err := readJSONBody(w, r, &in); err != nil {
+		writeValidation(w, err)
+		return
+	}
+	patch, err := validateCoverLetterPatch(in)
+	if err != nil {
+		writeValidation(w, err)
+		return
+	}
+	current, err := h.store.GetCoverLetter(r.Context(), user.ID, id)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	if patch.ExpectedVersion != nil && *patch.ExpectedVersion != current.Version {
+		writeError(w, http.StatusConflict, "version conflict")
+		return
+	}
+	title := current.Title
+	if patch.Title.Set {
+		title = patch.Title.Value
+	}
+	content := current.Content
+	if patch.Content.Set {
+		content = *patch.Content.Value
+	}
+	tone := current.Tone
+	if patch.Tone.Set {
+		tone = *patch.Tone.Value
+	}
+	notes := current.UserNotes
+	if patch.Notes.Set {
+		notes = patch.Notes.Value
+	}
+	claims := current.Claims
+	factCheck := current.FactCheck
+	status := current.Status
+	approvedAt := current.ApprovedAt
+	contentChanged := patch.Content.Set && content != current.Content
+	if contentChanged {
+		job := coverLetterJobFromSnapshot(current.JobKey, current.JobSnapshot, current.CustomJD)
+		verifiedClaims, verifiedFactCheck, _, err := h.verifyCoverLetterContent(
+			r.Context(), user.ID, job, content, nil,
+		)
+		if err != nil {
+			if errors.Is(err, errAIServiceUnavailable) {
+				writeError(w, http.StatusServiceUnavailable, "AI service unavailable")
+				return
+			}
+			if writeValidation(w, err) {
+				return
+			}
+			var apiErr *aiclient.APIError
+			if errors.As(err, &apiErr) {
+				h.writeAIError(w, r, err)
+				return
+			}
+			h.writeStoreError(w, r, err)
+			return
+		}
+		claims = verifiedClaims
+		factCheck = verifiedFactCheck
+		status = "draft"
+		approvedAt = nil
+	}
+	updated, err := h.store.UpdateCoverLetter(r.Context(), user.ID, current.ID, current.Version, coverLetterRevision{
+		Title:        title,
+		Content:      content,
+		Tone:         tone,
+		Notes:        notes,
+		Claims:       claims,
+		FactCheck:    factCheck,
+		Model:        current.Model,
+		Instructions: current.Instructions,
+		Status:       status,
+		ApprovedAt:   approvedAt,
+	})
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+func (h *Handler) handleDeleteCoverLetter(w http.ResponseWriter, r *http.Request, user auth.User) {
+	id, ok := validatePathID(w, r)
+	if !ok {
+		return
+	}
+	version, err := parseOptionalVersionQuery(r)
+	if err != nil {
+		writeValidation(w, err)
+		return
+	}
+	if err := h.store.DeleteCoverLetter(r.Context(), user.ID, id, version); err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) handleRegenerateCoverLetter(w http.ResponseWriter, r *http.Request, user auth.User) {
+	id, ok := validatePathID(w, r)
+	if !ok {
+		return
+	}
+	var in coverLetterRegenerateInput
+	if err := readJSONBody(w, r, &in); err != nil {
+		writeValidation(w, err)
+		return
+	}
+	regen, err := validateCoverLetterRegenerate(in)
+	if err != nil {
+		writeValidation(w, err)
+		return
+	}
+	current, err := h.store.GetCoverLetter(r.Context(), user.ID, id)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	if regen.ExpectedVersion != nil && *regen.ExpectedVersion != current.Version {
+		writeError(w, http.StatusConflict, "version conflict")
+		return
+	}
+	if h.coverLetterAI == nil {
+		writeError(w, http.StatusServiceUnavailable, "AI service unavailable")
+		return
+	}
+	if !h.limiter.AllowCoverLetter(user.ID, h.now()) {
+		h.logAbuse(r, "cover_letter", "rate_limited")
+		w.Header().Set("Retry-After", strconv.Itoa(h.limiter.RetryAfter()))
+		writeError(w, http.StatusTooManyRequests, "rate limit exceeded")
+		return
+	}
+	profile, facts, err := h.coverLetterContext(r.Context(), user.ID)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	if len(facts) == 0 {
+		writeError(w, http.StatusBadRequest, "approved facts required")
+		return
+	}
+	tone := current.Tone
+	if regen.Tone.Set {
+		tone = *regen.Tone.Value
+	}
+	notes := current.UserNotes
+	if regen.Notes.Set {
+		notes = regen.Notes.Value
+	}
+	draft, err := h.coverLetterAI.GenerateCoverLetter(r.Context(), aiclient.CoverLetterGenerateRequest{
+		UserID:          user.ID,
+		Job:             coverLetterJobFromSnapshot(current.JobKey, current.JobSnapshot, current.CustomJD),
+		JDText:          derefString(current.CustomJD),
+		Facts:           facts,
+		Profile:         profile,
+		Notes:           derefString(notes),
+		Tone:            tone,
+		Instructions:    regen.Instructions,
+		PreviousContent: current.Content,
+		Title:           derefString(current.Title),
+	})
+	if err != nil {
+		h.writeAIError(w, r, err)
+		return
+	}
+	factCheckJSON, err := json.Marshal(draft.FactCheck)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	if !draft.FactCheck.OK {
+		writeFlaggedCoverLetter(w, factCheckJSON)
+		return
+	}
+	claims := draft.Claims
+	if len(claims) == 0 {
+		claims = draft.FactCheck.Claims
+	}
+	if claims == nil {
+		claims = make([]aiclient.CoverLetterClaim, 0)
+	}
+	claimsJSON, err := json.Marshal(claims)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	title := current.Title
+	if draft.Title != "" {
+		value := draft.Title
+		title = &value
+	}
+	if draft.Tone != "" {
+		tone = draft.Tone
+	}
+	var model *string
+	if draft.Model != "" {
+		value := draft.Model
+		model = &value
+	} else {
+		model = current.Model
+	}
+	generatedAt := h.now().UTC()
+	updated, err := h.store.UpdateCoverLetter(r.Context(), user.ID, current.ID, current.Version, coverLetterRevision{
+		Title:        title,
+		Content:      draft.Content,
+		Tone:         tone,
+		Notes:        notes,
+		Claims:       claimsJSON,
+		FactCheck:    factCheckJSON,
+		Model:        model,
+		Instructions: &regen.Instructions,
+		Status:       "draft",
+		ApprovedAt:   nil,
+		GeneratedAt:  &generatedAt,
+	})
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+func (h *Handler) handleApproveCoverLetter(w http.ResponseWriter, r *http.Request, user auth.User) {
+	id, ok := validatePathID(w, r)
+	if !ok {
+		return
+	}
+	var in coverLetterApproveInput
+	if err := readOptionalJSONBody(w, r, &in); err != nil {
+		writeValidation(w, err)
+		return
+	}
+	expectedVersion, err := validateCoverLetterApprove(in)
+	if err != nil {
+		writeValidation(w, err)
+		return
+	}
+	current, err := h.store.GetCoverLetter(r.Context(), user.ID, id)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	if expectedVersion != nil && *expectedVersion != current.Version {
+		writeError(w, http.StatusConflict, "version conflict")
+		return
+	}
+	job := coverLetterJobFromSnapshot(current.JobKey, current.JobSnapshot, current.CustomJD)
+	claims, factCheck, verified, err := h.verifyCoverLetterContent(
+		r.Context(), user.ID, job, current.Content, current.Claims,
+	)
+	if err != nil {
+		if errors.Is(err, errAIServiceUnavailable) {
+			writeError(w, http.StatusServiceUnavailable, "AI service unavailable")
+			return
+		}
+		if writeValidation(w, err) {
+			return
+		}
+		var apiErr *aiclient.APIError
+		if errors.As(err, &apiErr) {
+			h.writeAIError(w, r, err)
+			return
+		}
+		h.writeStoreError(w, r, err)
+		return
+	}
+	if !verified {
+		writeFlaggedCoverLetter(w, factCheck)
+		return
+	}
+	approved, err := h.store.ApproveCoverLetter(
+		r.Context(), user.ID, current.ID, current.Version, claims, factCheck,
+	)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, approved)
+}
+
+func (h *Handler) handleRestoreCoverLetter(w http.ResponseWriter, r *http.Request, user auth.User) {
+	id, ok := validatePathID(w, r)
+	if !ok {
+		return
+	}
+	var in coverLetterRestoreInput
+	if err := readJSONBody(w, r, &in); err != nil {
+		writeValidation(w, err)
+		return
+	}
+	sourceVersion, err := validateCoverLetterRestore(in)
+	if err != nil {
+		writeValidation(w, err)
+		return
+	}
+	restored, err := h.store.RestoreCoverLetterVersion(r.Context(), user.ID, id, sourceVersion)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, restored)
+}
+
+func (h *Handler) handleListCoverLetterVersions(w http.ResponseWriter, r *http.Request, user auth.User) {
+	id, ok := validatePathID(w, r)
+	if !ok {
+		return
+	}
+	limit, offset, err := parsePagination(r)
+	if err != nil {
+		writeValidation(w, err)
+		return
+	}
+	if _, err := h.store.GetCoverLetter(r.Context(), user.ID, id); err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	items, total, err := h.store.ListCoverLetterVersions(r.Context(), user.ID, id, limit, offset)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page(items, limit, offset, total))
+}
+
+func (h *Handler) handleExportCoverLetter(w http.ResponseWriter, r *http.Request, user auth.User) {
+	id, ok := validatePathID(w, r)
+	if !ok {
+		return
+	}
+	current, err := h.store.GetCoverLetter(r.Context(), user.ID, id)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	if h.coverLetterAI == nil {
+		writeError(w, http.StatusServiceUnavailable, "AI service unavailable")
+		return
+	}
+	title := derefString(current.Title)
+	if title == "" {
+		title = "Cover letter"
+	}
+	pdf, err := h.coverLetterAI.RenderCoverLetterPDF(r.Context(), aiclient.CoverLetterPDFRequest{
+		Title:   title,
+		Content: current.Content,
+	})
+	if err != nil {
+		h.writeAIError(w, r, err)
+		return
+	}
+	if _, err := h.store.MarkCoverLetterExported(r.Context(), user.ID, current.ID); err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="cover-letter-%s.pdf"`, current.ID))
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Length", strconv.Itoa(len(pdf)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(pdf)
 }
