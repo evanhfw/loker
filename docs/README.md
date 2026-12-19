@@ -4,14 +4,11 @@
 - [`motion.md`](motion.md) — animation guidelines for public site and app.
 - [`containers.md`](containers.md) — multi-stage distroless Dockerfiles, image build contracts and smoke-test results.
 - [`database.md`](database.md) — `pg-shared` app databases, least-privilege roles, migrations, backups/restore.
-<<<<<<< HEAD
 - [`deployment.md`](deployment.md) — staging/production Compose deploy, promotion, rollback, routing and resource budget.
-=======
 - [`runbooks/deploy.md`](runbooks/deploy.md) — build, staging auto-deploy, production promotion by SHA, health checks, rollback.
 - [`runbooks/backup-restore.md`](runbooks/backup-restore.md) — pg-shared dump location/timer, scratch restore test, R2 offsite status.
 - [`runbooks/observability.md`](runbooks/observability.md) — Grafana/Tempo/Loki/Prometheus endpoints, OTLP ports, dashboards/alerts, trace/log checks.
 - [`runbooks/incidents.md`](runbooks/incidents.md) — first response for DB down, OVMS down, queue stuck, LLM spend kill-switch, leaked credentials.
 - [`env-inventory.md`](env-inventory.md) — variable names, owning service, host-local paths (mode 600), rotation owners; no values.
->>>>>>> issue/7-runbooks
 
 Work items live in GitHub Issues.
