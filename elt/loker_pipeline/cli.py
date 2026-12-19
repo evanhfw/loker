@@ -117,12 +117,14 @@ def cmd_nightly(args):
                 zombies = ingest.zombie_update(conn)
                 ex = {} if args.skip_extract else extract.run_extract(conn)
                 _dbt_build()
+                coverage_snapshot = coverage.capture_snapshot(conn, run_id=ing["run_id"])
                 pr = ingest.prune_raw(conn, retention_days=args.prune_days)
                 metrics = freshness.write_metrics(conn, sweep_meta=sw or None)
                 fired = alerts.check_alerts(conn, run_id=ing["run_id"])
                 print(json.dumps({"ingest": ing, "reports": reports, "expired": expired,
                                   "sweep": sw, "stale": stales, "zombies": zombies,
-                                  "extract": ex, "prune": pr, "metrics": metrics["metrics"],
+                                  "extract": ex, "coverage_snapshot": coverage_snapshot,
+                                  "prune": pr, "metrics": metrics["metrics"],
                                   "metrics_path": metrics["path"], "alerts": fired},
                                  ensure_ascii=False, default=str))
             except Exception as e:
