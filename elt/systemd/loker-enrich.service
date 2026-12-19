@@ -5,7 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-WorkingDirectory=/home/evan/developer/personal/loker-pipeline
-ExecStart=/home/evan/.local/bin/uv run --quiet --project /home/evan/developer/personal/loker-pipeline loker-pipeline enrich --source linkedin --limit 10
+WorkingDirectory=/home/evan/developer/personal/loker/elt
+ExecStart=/home/evan/.local/bin/uv run --quiet --project /home/evan/developer/personal/loker/elt loker-pipeline enrich --source linkedin --limit 10
 TimeoutStartSec=1200
 Nice=10

@@ -30,7 +30,8 @@ detail-page adapter untuk semua sumber aktif. Pipeline data v1 sudah live.
 ## Selesai (reference)
 
 - [x] DB `loker` di `pg-shared`: schema `config` / `bronze` / `silver` / `gold` / `ops`
-- [x] Repo `~/developer/personal/loker-pipeline` (GitHub private `evanhfw/loker-pipeline`)
+- [x] Repo monorepo `evanhfw/loker` (`elt/`); old private `evanhfw/loker-pipeline` marked legacy/rollback-only
+- [x] Cutover runtime z6: systemd units + CLI virtualenv in `~/developer/personal/loker/elt`; host env unchanged
 - [x] Adapter **39 sumber aktif** (19 Des 2026): 11 lama (glints, kalibrr, dealls, talentics,
       pwc, ey, kpmg, deloitte, remotive, linkedin, jobstreet) + 28 baru:
       lokerid, disnakerja, karirhub, maganghub, kitalulus, 13 Workday CWS (accenture,

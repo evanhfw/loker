@@ -3,22 +3,18 @@
 Static SPA prototype for the Loker AI-assisted job-finding product. All data is dummy
 (no backend/API). Built with Vite + React 19 + TypeScript + Tailwind CSS v4 + React Router.
 
-## Run
+**Reference only — not deployed or served publicly.** Do not expose it via Tailscale,
+nginx, or a systemd service; the old `loker-prototype.service` should be disabled on hosts.
+
+## Local preview (optional, loopback only)
 
 ```bash
-cd web
+cd ~/developer/personal/loker/prototype/web
 npm install
 npm run dev          # http://localhost:5173
 npm run build        # production build
-npm run preview      # preview build
+npm run preview      # preview build (127.0.0.1 only)
 ```
-
-## Tailnet preview
-
-- URL (tailnet only): **https://z6.afrino-hake.ts.net:9130/** — `tailscale serve` port 9130
-  proxies to Vite preview on `127.0.0.1:4173`.
-- Background service: `systemctl --user status loker-prototype.service`
-  (unit di `systemd/loker-prototype.service`, salinan di `~/.config/systemd/user/`).
 
 ## Routes
 

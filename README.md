@@ -11,10 +11,10 @@ Public monorepo for **Loker** — a job-seeking app for Indonesia: job discovery
 | [`go/`](go/) | Go 1.27 | HTTP API, auth/session, CRUD, `resume_facts` writes |
 | [`python/`](python/) | Python 3.12+ · FastAPI · LangGraph | AI API + background worker (one codebase, two processes) |
 | [`elt/`](elt/) | Python · dbt-postgres · Postgres | Job ETL/ELT pipeline: bronze → silver → gold |
-| [`prototype/web/`](prototype/web/) | Vite · React (legacy) | Earlier UI prototype kept as a design reference until ported to `web/` |
+| [`prototype/web/`](prototype/web/) | Vite · React (legacy) | Earlier UI prototype kept as a design reference only; not deployed or served |
 | [`docs/`](docs/) | Markdown | Architecture and decisions |
 
-The application folders are initial skeletons; work is tracked in GitHub Issues. The ELT pipeline is the existing working pipeline copied into the monorepo.
+The application folders are initial skeletons; work is tracked in GitHub Issues. The live ELT pipeline runs from `elt/` in this monorepo; the older private `loker-pipeline` repo is legacy/rollback-only.
 
 ### Why two frontends?
 
@@ -51,8 +51,8 @@ cd go && go run ./cmd/api
 # Python AI service
 cd python && uv sync && uv run uvicorn loker_ai.main:app --reload
 
-# ELT pipeline (historical README)
-cd elt && cat README.md
+# ELT pipeline
+cd elt && uv sync && cat README.md
 ```
 
 ## Checks and CI
