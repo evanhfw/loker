@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
 	import { untrack } from 'svelte';
-	import { fade } from 'svelte/transition';
+	import { fade, fly } from 'svelte/transition';
 	import DailyPickCard from '#lib/components/DailyPickCard.svelte';
-	import { motionDuration } from '#lib/motion';
+	import StatusToast from '#lib/components/StatusToast.svelte';
+	import { MOTION, motionDelay, motionDuration } from '#lib/motion';
 	import { apiErrorMessage } from '#lib/picks';
 	import type {
 		DailyPick,
@@ -161,13 +162,13 @@
 				<a
 					href="/picks"
 					aria-current="page"
-					class="rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white"
+					class="motion-tab rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white"
 				>
 					Daily Picks ({today?.total ?? 0})
 				</a>
 				<a
 					href={allJobsHref}
-					class="rounded-lg px-3.5 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+					class="motion-tab rounded-lg px-3.5 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
 				>
 					All Jobs
 				</a>
@@ -204,26 +205,8 @@
 		</p>
 	{/if}
 
-	{#if reviewError}
-		<p
-			role="alert"
-			transition:fade={{ duration: motionDuration(160) }}
-			class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
-		>
-			{reviewError}
-		</p>
-	{/if}
-
-	{#if notice}
-		<p
-			role="status"
-			aria-live="polite"
-			transition:fade={{ duration: motionDuration(160) }}
-			class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
-		>
-			{notice}
-		</p>
-	{/if}
+	<StatusToast message={reviewError} tone="error" />
+	<StatusToast message={notice} />
 
 	<section aria-labelledby="today-picks-heading" class="space-y-3">
 		<div class="flex flex-wrap items-baseline justify-between gap-2">
@@ -260,8 +243,11 @@
 			</div>
 		{:else}
 			<ul class="space-y-4">
-				{#each items as pick (pick.id)}
-					<li>
+				{#each items as pick, index (pick.id)}
+					<li
+						in:fly={{ y: 8, duration: motionDuration(MOTION.base), delay: motionDelay(index) }}
+						out:fade={{ duration: motionDuration(MOTION.fast) }}
+					>
 						<DailyPickCard
 							{pick}
 							webOrigin={webOrigin ?? ''}
@@ -278,7 +264,7 @@
 	<section aria-label="Yesterday's Picks">
 		<details class="group rounded-2xl border border-slate-200 bg-white shadow-sm">
 			<summary
-				class="flex cursor-pointer list-none items-center justify-between gap-3 rounded-2xl px-4 py-3.5 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 sm:px-5"
+				class="motion-press flex cursor-pointer list-none items-center justify-between gap-3 rounded-2xl px-4 py-3.5 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 sm:px-5"
 			>
 				<span>Yesterday’s Picks ({yesterday?.total ?? 0})</span>
 				<span

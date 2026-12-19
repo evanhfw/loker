@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { fade } from 'svelte/transition';
-	import { motionDuration } from '#lib/motion';
+	import { fly } from 'svelte/transition';
+	import StatusToast from './StatusToast.svelte';
+	import { MOTION, motionDuration } from '#lib/motion';
 	import type { CV } from '#lib/types';
 	import { formatBytes, MAX_CV_BYTES, validateCvFile } from '#lib/validation';
 
@@ -101,7 +102,9 @@
 	<div
 		role="group"
 		aria-label="CV upload drop zone"
-		class="rounded-2xl border-2 border-dashed p-5 text-center transition-colors sm:p-6 {dragActive
+		aria-busy={uploading}
+		data-drag-active={dragActive}
+		class="loker-dropzone rounded-2xl border-2 border-dashed p-5 text-center sm:p-6 {dragActive
 			? 'border-indigo-500 bg-indigo-50'
 			: 'border-slate-300 bg-white'} {disabled ? 'opacity-60' : ''}"
 		ondragover={(event) => {
@@ -136,21 +139,17 @@
 			<span class="text-xs text-slate-500">or drag and drop here</span>
 		</div>
 		{#if selectedFile}
-			<p class="mt-3 truncate text-sm font-medium text-slate-800" title={selectedFile.name}>
+			<p
+				transition:fly={{ y: -4, duration: motionDuration(MOTION.fast) }}
+				class="mt-3 truncate text-sm font-medium text-slate-800"
+				title={selectedFile.name}
+			>
 				{selectedFile.name} <span class="font-normal text-slate-500">({formatBytes(selectedFile.size)})</span>
 			</p>
 		{/if}
 	</div>
 
-	{#if error}
-		<p
-			role="alert"
-			transition:fade={{ duration: motionDuration(160) }}
-			class="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"
-		>
-			{error}
-		</p>
-	{/if}
+	<StatusToast message={error} tone="error" />
 
 	<button
 		type="button"

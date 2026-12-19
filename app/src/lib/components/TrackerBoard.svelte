@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { fade, fly } from 'svelte/transition';
-	import { motionDuration } from '#lib/motion';
+	import StatusToast from './StatusToast.svelte';
+	import { MOTION, motionDelay, motionDuration } from '#lib/motion';
 	import type {
 		Application,
 		ApplicationEvent,
@@ -107,23 +108,14 @@
 		</p>
 	</header>
 
-	{#if notice}
-		<p
-			role="status"
-			aria-live="polite"
-			transition:fade={{ duration: motionDuration(180) }}
-			class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
-		>
-			{notice}
-		</p>
-	{/if}
+	<StatusToast message={notice} />
 
 	<nav aria-label="Tracker sections" class="flex flex-wrap gap-2">
 		<button
 			type="button"
 			aria-pressed={section === 'tracker'}
 			onclick={() => (section = 'tracker')}
-			class="rounded-xl px-3.5 py-2 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 {section ===
+			class="motion-tab rounded-xl px-3.5 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 {section ===
 			'tracker'
 				? 'bg-indigo-600 text-white shadow-sm'
 				: 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}"
@@ -135,7 +127,7 @@
 			type="button"
 			aria-pressed={section === 'saved'}
 			onclick={() => (section = 'saved')}
-			class="rounded-xl px-3.5 py-2 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 {section ===
+			class="motion-tab rounded-xl px-3.5 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 {section ===
 			'saved'
 				? 'bg-indigo-600 text-white shadow-sm'
 				: 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}"
@@ -193,7 +185,7 @@
 					type="button"
 					aria-pressed={stageFilter === 'all'}
 					onclick={() => (stageFilter = 'all')}
-					class="rounded-full border px-3 py-1.5 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 {stageFilter ===
+					class="motion-tab rounded-full border px-3 py-1.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 {stageFilter ===
 					'all'
 						? 'border-indigo-300 bg-indigo-50 font-semibold text-indigo-900'
 						: 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}"
@@ -205,7 +197,7 @@
 						type="button"
 						aria-pressed={stageFilter === stage}
 						onclick={() => (stageFilter = stage)}
-						class="rounded-full border px-3 py-1.5 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 {stageFilter ===
+						class="motion-tab rounded-full border px-3 py-1.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 {stageFilter ===
 						stage
 							? 'border-indigo-300 bg-indigo-50 font-semibold text-indigo-900'
 							: 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}"
@@ -252,8 +244,11 @@
 				</div>
 			{:else}
 				<div id="tracker-applications" class="space-y-3">
-					{#each visibleApplications as app (app.id)}
-						<div in:fly={{ y: 6, duration: motionDuration(180) }}>
+					{#each visibleApplications as app, index (app.id)}
+						<div
+							in:fly={{ y: 6, duration: motionDuration(MOTION.base), delay: motionDelay(index) }}
+							out:fade={{ duration: motionDuration(MOTION.fast) }}
+						>
 							<ApplicationCard
 								application={app}
 								events={eventsByApplication[app.id] ?? []}

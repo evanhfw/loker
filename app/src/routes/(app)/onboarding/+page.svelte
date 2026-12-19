@@ -1,12 +1,13 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { untrack } from 'svelte';
-	import { fade } from 'svelte/transition';
+	import { fly } from 'svelte/transition';
 	import CvUploader from '#lib/components/CvUploader.svelte';
 	import ParseStatus from '#lib/components/ParseStatus.svelte';
 	import FactReview from '#lib/components/FactReview.svelte';
 	import PreferencesForm from '#lib/components/PreferencesForm.svelte';
-	import { motionDuration } from '#lib/motion';
+	import StatusToast from '#lib/components/StatusToast.svelte';
+	import { MOTION, motionDelay, motionDuration } from '#lib/motion';
 	import type { CV, FactProposal, ListResponse, MeResponse, Preferences } from '#lib/types';
 	import {
 		formatBytes,
@@ -154,7 +155,7 @@
 				type="button"
 				onclick={() => (step = 1)}
 				aria-current={step === 1 ? 'step' : undefined}
-				class="flex w-full items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 {step === 1
+				class="motion-tab flex w-full items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 {step === 1
 					? 'border-indigo-300 bg-indigo-50 font-semibold text-indigo-900'
 					: 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}"
 			>
@@ -167,7 +168,7 @@
 				type="button"
 				onclick={() => (step = 2)}
 				aria-current={step === 2 ? 'step' : undefined}
-				class="flex w-full items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 {step === 2
+				class="motion-tab flex w-full items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 {step === 2
 					? 'border-indigo-300 bg-indigo-50 font-semibold text-indigo-900'
 					: 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}"
 			>
@@ -185,7 +186,7 @@
 				type="button"
 				onclick={() => (step = 3)}
 				aria-current={step === 3 ? 'step' : undefined}
-				class="flex w-full items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 {step === 3
+				class="motion-tab flex w-full items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 {step === 3
 					? 'border-indigo-300 bg-indigo-50 font-semibold text-indigo-900'
 					: 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}"
 			>
@@ -196,7 +197,11 @@
 	</ol>
 
 	{#if step === 1}
-		<section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="upload-heading">
+		<section
+			in:fly={{ y: 6, duration: motionDuration(MOTION.base) }}
+			class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
+			aria-labelledby="upload-heading"
+		>
 			<h2 id="upload-heading" class="text-lg font-semibold text-slate-900">Upload your CV</h2>
 			<p class="mt-1 text-sm text-slate-600">
 				PDF or DOCX up to 2 MB. Parsing happens in the background; you will see proposed facts next.
@@ -212,8 +217,11 @@
 
 			{#if cvs.length > 0}
 				<ul class="mt-5 space-y-2">
-					{#each cvs as cv (cv.id)}
-						<li class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm">
+					{#each cvs as cv, index (cv.id)}
+						<li
+							in:fly={{ y: 6, duration: motionDuration(MOTION.base), delay: motionDelay(index) }}
+							class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm"
+						>
 							<span class="min-w-0">
 								<span class="block truncate font-medium text-slate-900">{cv.file_name}</span>
 								<span class="block text-xs text-slate-500">
@@ -243,7 +251,11 @@
 			</div>
 		</section>
 	{:else if step === 2}
-		<section class="space-y-4" aria-labelledby="review-heading">
+		<section
+			in:fly={{ y: 6, duration: motionDuration(MOTION.base) }}
+			class="space-y-4"
+			aria-labelledby="review-heading"
+		>
 			<div class="flex flex-wrap items-end justify-between gap-3">
 				<div>
 					<h2 id="review-heading" class="text-lg font-semibold text-slate-900">Review proposed facts</h2>
@@ -260,11 +272,7 @@
 					{refreshing ? 'Refreshing…' : 'Refresh'}
 				</button>
 			</div>
-			{#if refreshError}
-				<p role="alert" class="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800">
-					{refreshError}
-				</p>
-			{/if}
+			<StatusToast message={refreshError} tone="error" />
 			{#if pendingParses}
 				<ParseStatus {cvs} onUpdate={handleCvsUpdate} />
 			{/if}
@@ -298,7 +306,11 @@
 			</div>
 		</section>
 	{:else}
-		<section class="space-y-4" aria-labelledby="preferences-heading">
+		<section
+			in:fly={{ y: 6, duration: motionDuration(MOTION.base) }}
+			class="space-y-4"
+			aria-labelledby="preferences-heading"
+		>
 			<div>
 				<h2 id="preferences-heading" class="text-lg font-semibold text-slate-900">
 					Preferences &amp; finish
@@ -321,15 +333,7 @@
 				</p>
 			{/if}
 
-			{#if finishError}
-				<p
-					role="alert"
-					transition:fade={{ duration: motionDuration(160) }}
-					class="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"
-				>
-					{finishError}
-				</p>
-			{/if}
+			<StatusToast message={finishError} tone="error" />
 
 			<div class="flex flex-wrap gap-3">
 				<button

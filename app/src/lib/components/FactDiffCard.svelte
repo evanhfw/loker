@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
+	import StatusToast from './StatusToast.svelte';
 	import type { EditableFact, FactKind, FactProposal } from '#lib/types';
 	import {
 		diffEditable,
@@ -15,12 +16,14 @@
 
 	let {
 		proposal,
+		pending = null,
 		onApprove,
 		onDiscard,
 	}: {
 		proposal: FactProposal;
-		onApprove: (proposal: FactProposal, edit: EditableFact | null) => void;
-		onDiscard: (proposal: FactProposal) => void;
+		pending?: 'approve' | 'discard' | null;
+		onApprove: (proposal: FactProposal, edit: EditableFact | null) => void | Promise<void>;
+		onDiscard: (proposal: FactProposal) => void | Promise<void>;
 	} = $props();
 
 	const KIND_OPTIONS: FactKind[] = [
@@ -81,6 +84,7 @@
 	}
 
 	function approve() {
+		if (pending) return;
 		syncLists();
 		const validation = validateEditableFact(draft);
 		if (validation) {
@@ -89,22 +93,26 @@
 			return;
 		}
 		error = '';
-		onApprove(proposal, edited ? { ...draft } : null);
+		void onApprove(proposal, edited ? { ...draft } : null);
 	}
 
 	function discard() {
+		if (pending) return;
 		if (!confirmDiscard) {
 			confirmDiscard = true;
 			return;
 		}
 		confirmDiscard = false;
-		onDiscard(proposal);
+		void onDiscard(proposal);
 	}
 </script>
 
 <article
-	class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
+	class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-opacity duration-150 sm:p-5 {pending
+		? 'opacity-80'
+		: ''}"
 	aria-label={`Proposed ${factKindLabel(proposal.kind)} fact`}
+	aria-busy={Boolean(pending)}
 >
 	<header class="flex flex-wrap items-start justify-between gap-2">
 		<div class="flex flex-wrap items-center gap-2">
@@ -304,25 +312,23 @@
 		{/if}
 	</section>
 
-	{#if error}
-		<p role="alert" class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
-			{error}
-		</p>
-	{/if}
+	<StatusToast message={error} tone="error" className="mt-3" />
 
 	<footer class="mt-4 flex flex-wrap gap-2">
 		{#if editing}
 			<button
 				type="button"
 				onclick={saveEdit}
-				class="rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+				disabled={Boolean(pending)}
+				class="rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-60"
 			>
 				Save changes
 			</button>
 			<button
 				type="button"
 				onclick={cancelEdit}
-				class="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+				disabled={Boolean(pending)}
+				class="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-60"
 			>
 				Cancel
 			</button>
@@ -330,14 +336,16 @@
 			<button
 				type="button"
 				onclick={approve}
-				class="rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+				disabled={Boolean(pending)}
+				class="rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-60"
 			>
-				Approve fact
+				{pending === 'approve' ? 'Approving…' : 'Approve fact'}
 			</button>
 			<button
 				type="button"
 				onclick={startEdit}
-				class="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+				disabled={Boolean(pending)}
+				class="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-60"
 			>
 				Edit
 			</button>
@@ -345,9 +353,10 @@
 				type="button"
 				onclick={discard}
 				onblur={() => (confirmDiscard = false)}
-				class="rounded-lg border border-red-200 bg-white px-3.5 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+				disabled={Boolean(pending)}
+				class="rounded-lg border border-red-200 bg-white px-3.5 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 disabled:cursor-not-allowed disabled:opacity-60"
 			>
-				{confirmDiscard ? 'Confirm discard' : 'Discard'}
+				{pending === 'discard' ? 'Discarding…' : confirmDiscard ? 'Confirm discard' : 'Discard'}
 			</button>
 		{/if}
 	</footer>

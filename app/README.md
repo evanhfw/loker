@@ -55,4 +55,4 @@ Public content pages (landing, jobs list/detail, SEO) stay in the Astro app at [
 
 ## Motion and accessibility
 
-Uses short 150–200 ms ease-out transitions for cards, alerts, and status changes; `prefers-reduced-motion` disables JS transition durations and CSS motion. All forms have labels, buttons are keyboard-operable, diff cards expose text before/after values (not color alone), and CV/JD snippets render as escaped plain text.
+Shared 150–220 ms ease-out tokens and primitives live in `src/lib/motion.ts`, `src/app.css`, and `components/StatusToast.svelte`; patterns, examples, and performance notes are documented in [`../docs/motion.md`](../docs/motion.md). Motion is transform/opacity only, uses Svelte built-ins (no animation library), and `prefers-reduced-motion` disables nonessential JS transition durations and CSS motion. All forms have labels, buttons are keyboard-operable with focus rings and `aria-busy`/`aria-live` pending status, diff cards expose text before/after values (not color alone), and CV/JD snippets render as escaped plain text.

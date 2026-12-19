@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { fade } from 'svelte/transition';
-	import { motionDuration } from '#lib/motion';
+	import { fade, fly } from 'svelte/transition';
+	import StatusToast from './StatusToast.svelte';
+	import { MOTION, motionDelay, motionDuration } from '#lib/motion';
 	import type { Application, SavedJob } from '#lib/types';
 	import { formatDateTime, snapshotText } from '#lib/validation';
 
@@ -164,25 +165,8 @@
 </script>
 
 <div class="space-y-4">
-	{#if error}
-		<p
-			role="alert"
-			transition:fade={{ duration: motionDuration(160) }}
-			class="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"
-		>
-			{error}
-		</p>
-	{/if}
-	{#if notice}
-		<p
-			role="status"
-			aria-live="polite"
-			transition:fade={{ duration: motionDuration(160) }}
-			class="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800"
-		>
-			{notice}
-		</p>
-	{/if}
+	<StatusToast message={error} tone="error" />
+	<StatusToast message={notice} />
 
 	{#if jobs.length === 0}
 		<div class="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
@@ -193,8 +177,11 @@
 		</div>
 	{:else}
 		<ul class="space-y-3" aria-label="Saved jobs">
-			{#each jobs as job (job.job_key)}
-				<li transition:fade={{ duration: motionDuration(160) }}>
+			{#each jobs as job, index (job.job_key)}
+				<li
+					in:fly={{ y: 6, duration: motionDuration(MOTION.base), delay: motionDelay(index) }}
+					out:fade={{ duration: motionDuration(MOTION.fast) }}
+				>
 					<article
 						class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
 						aria-label={`Saved ${jobTitle(job)}`}

@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { fade, fly } from 'svelte/transition';
 	import FactDiffCard from './FactDiffCard.svelte';
-	import { motionDuration } from '#lib/motion';
+	import StatusToast from './StatusToast.svelte';
+	import { MOTION, motionDelay, motionDuration } from '#lib/motion';
 	import type { EditableFact, Fact, FactProposal } from '#lib/types';
 	import { editableToPayload } from '#lib/validation';
 
@@ -21,17 +22,21 @@
 
 	let error = $state('');
 	let notice = $state('');
+	let pending = $state<Record<string, 'approve' | 'discard'>>({});
 
-	function compareProposals(a: FactProposal, b: FactProposal): number {
-		return b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id);
+	function setPending(id: string, action: 'approve' | 'discard' | null) {
+		const next = { ...pending };
+		if (action) next[id] = action;
+		else delete next[id];
+		pending = next;
 	}
 
 	async function approve(proposal: FactProposal, edit: EditableFact | null) {
 		const index = proposals.findIndex((item) => item.id === proposal.id);
-		if (index < 0) return;
+		if (index < 0 || pending[proposal.id]) return;
 		error = '';
 		notice = '';
-		proposals = proposals.filter((item) => item.id !== proposal.id);
+		setPending(proposal.id, 'approve');
 		try {
 			const response = await fetch(`/api/app/proposals/${encodeURIComponent(proposal.id)}/approve`, {
 				method: 'POST',
@@ -40,7 +45,6 @@
 			});
 			const data: unknown = await response.json().catch(() => null);
 			if (!response.ok) {
-				proposals = [...proposals, proposal].sort(compareProposals);
 				const message =
 					data &&
 					typeof data === 'object' &&
@@ -55,20 +59,22 @@
 				data && typeof data === 'object' && 'fact' in data
 					? (data as { fact: Fact | null })
 					: { fact: null };
+			proposals = proposals.filter((item) => item.id !== proposal.id);
 			notice = 'Fact approved and saved to your profile.';
 			onApproved?.(proposal, result.fact);
 		} catch {
-			proposals = [...proposals, proposal].sort(compareProposals);
 			error = 'Network error while approving. Check your connection and try again.';
+		} finally {
+			setPending(proposal.id, null);
 		}
 	}
 
 	async function discard(proposal: FactProposal) {
 		const index = proposals.findIndex((item) => item.id === proposal.id);
-		if (index < 0) return;
+		if (index < 0 || pending[proposal.id]) return;
 		error = '';
 		notice = '';
-		proposals = proposals.filter((item) => item.id !== proposal.id);
+		setPending(proposal.id, 'discard');
 		try {
 			const response = await fetch(`/api/app/proposals/${encodeURIComponent(proposal.id)}/reject`, {
 				method: 'POST',
@@ -76,7 +82,6 @@
 			});
 			const data: unknown = await response.json().catch(() => null);
 			if (!response.ok) {
-				proposals = [...proposals, proposal].sort(compareProposals);
 				const message =
 					data &&
 					typeof data === 'object' &&
@@ -87,35 +92,20 @@
 				error = message;
 				return;
 			}
+			proposals = proposals.filter((item) => item.id !== proposal.id);
 			notice = 'Fact discarded.';
 			onDiscarded?.(proposal);
 		} catch {
-			proposals = [...proposals, proposal].sort(compareProposals);
 			error = 'Network error while discarding. Check your connection and try again.';
+		} finally {
+			setPending(proposal.id, null);
 		}
 	}
 </script>
 
 <div class="space-y-4">
-	{#if error}
-		<p
-			role="alert"
-			transition:fade={{ duration: motionDuration(160) }}
-			class="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"
-		>
-			{error}
-		</p>
-	{/if}
-	{#if notice}
-		<p
-			role="status"
-			aria-live="polite"
-			transition:fade={{ duration: motionDuration(160) }}
-			class="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800"
-		>
-			{notice}
-		</p>
-	{/if}
+	<StatusToast message={error} tone="error" />
+	<StatusToast message={notice} />
 
 	{#if proposals.length === 0}
 		<div class="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center">
@@ -136,9 +126,17 @@
 		</div>
 	{:else}
 		<div class="space-y-4">
-			{#each proposals as proposal (proposal.id)}
-				<div transition:fly={{ y: 8, duration: motionDuration(180) }}>
-					<FactDiffCard {proposal} onApprove={approve} onDiscard={discard} />
+			{#each proposals as proposal, index (proposal.id)}
+				<div
+					in:fly={{ y: 8, duration: motionDuration(MOTION.base), delay: motionDelay(index) }}
+					out:fade={{ duration: motionDuration(MOTION.fast) }}
+				>
+					<FactDiffCard
+						{proposal}
+						pending={pending[proposal.id] ?? null}
+						onApprove={approve}
+						onDiscard={discard}
+					/>
 				</div>
 			{/each}
 		</div>
