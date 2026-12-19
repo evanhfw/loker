@@ -52,6 +52,7 @@ JSON logs so Loki can be filtered by trace ID.
  | `WORKER_POLL_INTERVAL_SECONDS` | Python worker | Heartbeat/queue probe interval, default `30` |
  | `CV_PARSER_VERSION`, `CV_DELETE_RAW_AFTER_PARSE`, `WORKER_LEASE_SECONDS`, `WORKER_RETRY_BASE_SECONDS`, `WORKER_RETRY_MAX_SECONDS`, `WORKER_MAX_JOBS_PER_TICK`, `WORKER_ALERT_WEBHOOK_URL` | Python worker | CV parse/retention/retry/dead-letter alert config ([`cv-parsing.md`](cv-parsing.md), [`env-inventory.md`](env-inventory.md)) |
  | `LLM_SPEND_CAP_USD` | Python AI/worker | Spend cap gauge and 80% alert threshold; `0`/unset disables cap alert |
+ | `EMAIL_*` (`EMAIL_PROVIDER`, `EMAIL_LIVE_SEND`, `EMAIL_FROM`, `EMAIL_PROVIDER_API_KEY`, `EMAIL_TEST_RECIPIENT`, `EMAIL_CAPTURE_DIR`, `EMAIL_RATE_LIMIT_PER_MINUTE`, `EMAIL_MAX_PER_TICK`, `EMAIL_RETRY_*`, `EMAIL_UNSUBSCRIBE_*`, `EMAIL_WEBHOOK_SECRET`) | Python worker + Go API email routes | Provider/capture/retry/unsubscribe/webhook configuration; see [`email.md`](email.md) and [`env-inventory.md`](env-inventory.md) |
 
 ### Local / dev disable
 
@@ -78,6 +79,10 @@ JSON logs continue to work and no network export is attempted.
     `loker_worker_queue_wait_seconds{job_kind}` (worker)
   - `loker_cv_parse_total{status}` (`success`, `duplicate`, `failure`) and
     `loker_cv_parse_duration_seconds` (worker CV parsing, metadata only)
+  - `loker_email_sends_total{provider,template,status}` (`sent`, `retry`,
+    `failed`, `suppressed`, `rate_limited`) and
+    `loker_email_send_duration_seconds{provider,template}` (worker email
+    outbox delivery; no recipients/tokens/bodies)
   - `loker_llm_calls_total{model,status}`, `loker_llm_tokens_total{model,token_type}`,
     `loker_llm_call_duration_seconds{model}`, `loker_llm_cost_usd_total{model}`,
     `loker_llm_spend_cap_usd` (Python AI)
@@ -86,7 +91,9 @@ JSON logs continue to work and no network export is attempted.
   Worker CV spans (`worker.poll`, `job.process`, `cv.fetch`, `cv.extract`,
   `cv.proposals`, `cv.raw_delete`) carry safe ids/counts only — never CV bytes,
   object keys, file names, extracted text, snippets, or contact PII. See
-  [`cv-parsing.md`](cv-parsing.md).
+  [`cv-parsing.md`](cv-parsing.md). Email send spans (`email.send`) carry
+  template/attempt/status only; audit logs omit recipients, bodies, tokens,
+  links, API keys and webhook secrets.
 - **Log fields**: `time`, `level`, `msg`, `service`, `env`, `version`,
   `trace_id`, `span_id`, plus allowlisted safe fields (method, route, status,
   duration, error type, safe identifiers).
@@ -131,7 +138,7 @@ All files are committed under [`observability/`](../observability/):
   `LokerServiceDown` (scrape down 2m), `LokerHigh5xxRate` (>5% for 5m),
   `LokerQueueBacklog` (pending >100 for 10m), `LokerDeadLetterJobs`
   (dead-letter counter increase over 10m), `LokerLLMSpendNearCap` (>80% cap
-  for 10m).
+  for 10m), `LokerEmailFailures` (final failed email sends increase over 10m).
 - **Prometheus scrape example**: `observability/prometheus/scrape-loker.yml`.
 - **Promtool alert test**: `observability/prometheus/tests/loker-alerts.test.yml`
   proves the alert expressions fire and stay quiet in a controlled test:

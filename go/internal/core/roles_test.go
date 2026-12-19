@@ -95,6 +95,28 @@ func TestAppRolesLeastPrivilege(t *testing.T) {
 	expectPermissionDenied(t, aiConn, `SELECT token_hash FROM app.sessions LIMIT 1`)
 	expectPermissionDenied(t, aiConn, `UPDATE app.cv_document SET version = version + 1`)
 	expectPermissionDenied(t, aiConn, `INSERT INTO app.users (email) VALUES ('ai@example.invalid')`)
+	if err := aiConn.QueryRow(ctx, `SELECT count(*) FROM app.email_suppression`).Scan(&n); err != nil {
+		t.Fatalf("loker_ai should read suppression list: %v", err)
+	}
+	expectPermissionDenied(t, aiConn,
+		`INSERT INTO app.email_suppression (email, reason) VALUES ('ai@example.invalid', 'manual')`)
+	expectPermissionDenied(t, aiConn, `UPDATE app.email_suppression SET reason = 'manual'`)
+	var outboxID string
+	if err := aiConn.QueryRow(ctx, `
+		INSERT INTO app.email_outbox (to_email, template, subject, payload, idempotency_key)
+		VALUES ('ai-role@example.invalid', 'magic_link', 'subject', '{}'::jsonb, 'role-test-key')
+		RETURNING id::text`).Scan(&outboxID); err != nil {
+		t.Fatalf("loker_ai insert outbox: %v", err)
+	}
+	if _, err := aiConn.Exec(ctx,
+		`UPDATE app.email_outbox SET scheduled_at = now(), locked_by = 'w' WHERE id = $1::uuid`, outboxID); err != nil {
+		t.Fatalf("loker_ai update outbox delivery columns: %v", err)
+	}
+	expectPermissionDenied(t, aiConn, `UPDATE app.email_outbox SET subject = 'changed'`)
+	expectPermissionDenied(t, aiConn, `DELETE FROM app.email_outbox`)
+	if _, err := admin.Exec(ctx, `DELETE FROM app.email_outbox WHERE id = $1::uuid`, outboxID); err != nil {
+		t.Fatalf("cleanup outbox role row: %v", err)
+	}
 
 	roDSN, err := dsnForRole(dsn, "loker_web_ro")
 	if err != nil {
@@ -111,4 +133,5 @@ func TestAppRolesLeastPrivilege(t *testing.T) {
 	expectPermissionDenied(t, roConn, `SELECT token_hash FROM app.sessions LIMIT 1`)
 	expectPermissionDenied(t, roConn, `INSERT INTO app.users (email) VALUES ('ro@example.invalid')`)
 	expectPermissionDenied(t, roConn, `INSERT INTO app.fact_bank_item (user_id, kind) VALUES ('00000000-0000-0000-0000-000000000000', 'skill')`)
+	expectPermissionDenied(t, roConn, `SELECT email FROM app.email_suppression`)
 }

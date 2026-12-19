@@ -20,6 +20,8 @@ tests:
         values: '10x12'
       - series: 'loker_worker_dead_letters_total{service="loker-worker", env="production", job_kind="cv_parse"}'
         values: '0+1x12'
+      - series: 'loker_email_sends_total{service="loker-worker", env="production", provider="resend", template="magic_link", status="failed"}'
+        values: '0+1x12'
 
     alert_rule_test:
       - eval_time: 5m
@@ -73,6 +75,18 @@ tests:
               description: "LLM spend for loker-ai (env=production) is above 80% of the configured cap."
 
       - eval_time: 11m
+        alertname: LokerEmailFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: loker
+              env: production
+              template: magic_link
+            exp_annotations:
+              summary: "Loker email failures for magic_link in production"
+              description: "One or more final magic_link email sends failed in production in the last 10 minutes."
+
+      - eval_time: 11m
         alertname: LokerDeadLetterJobs
         exp_alerts:
           - exp_labels:
@@ -114,4 +128,7 @@ tests:
         exp_alerts: []
       - eval_time: 11m
         alertname: LokerDeadLetterJobs
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: LokerEmailFailures
         exp_alerts: []

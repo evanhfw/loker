@@ -24,6 +24,9 @@ from .cv_alerts import DeadLetterAlerter
 from .cv_processor import CVJobError, CVParseProcessor, CVProcessorConfig, CV_PARSE_JOB_KINDS
 from .cv_repository import CVRepository
 from .cv_storage import R2CvStore
+from .config import load_email_config
+from .email_outbox import EmailOutboxProcessor, EmailOutboxStore
+from .email_provider import FixedWindowRateLimiter, build_sender
 from .metrics import Metrics
 from .queue import ClaimedJob, JobFailResult, QueueProbe, QueueStore, job_span
 from .telemetry import TelemetryState, setup_telemetry
@@ -103,6 +106,7 @@ class Worker:
         alerter: Callable[..., None] | None = None,
         max_jobs_per_tick: int = 10,
         worker_id: str | None = None,
+        email_processor: EmailOutboxProcessor | None = None,
     ):
         self.state = state
         self.metrics = metrics
@@ -116,7 +120,9 @@ class Worker:
         self.worker_id = worker_id or (
             f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
         )
+        self.email_processor = email_processor
         self.last_processed = 0
+        self.last_emails_processed = 0
 
     def _alert_dead(self, *, job_id: str, job_kind: str, attempts: int, error_code: str) -> None:
         self.metrics.record_dead_letter(job_kind)
@@ -339,6 +345,17 @@ class Worker:
             processed += 1
         self.last_processed = processed
 
+    def _drain_email(self) -> None:
+        self.last_emails_processed = 0
+        if self.email_processor is None:
+            return
+        try:
+            self.last_emails_processed = self.email_processor.process_available()
+        except Exception as exc:  # noqa: BLE001 - email outage must not crash worker
+            self.logger.warning(
+                "email outbox drain failed", extra={"error_type": type(exc).__name__}
+            )
+
     def tick(self) -> None:
         self.metrics.set_worker_heartbeat(time.time())
         with self.state.tracer.start_as_current_span("worker.poll") as span:
@@ -352,7 +369,9 @@ class Worker:
                 )
             span.set_attribute("loker.queue.probe_ok", probe_ok)
             self._drain_queue()
+            self._drain_email()
             span.set_attribute("loker.worker.jobs_processed", self.last_processed)
+            span.set_attribute("loker.worker.emails_processed", self.last_emails_processed)
             self.logger.info("worker heartbeat", extra={"worker_status": "alive"})
 
     def run(self, stop_event: threading.Event) -> None:
@@ -382,6 +401,7 @@ def main() -> None:
     processor: CVParseProcessor | None = None
     storage: R2CvStore | None = None
     alerter: DeadLetterAlerter | None = None
+    email_processor: EmailOutboxProcessor | None = None
     if queue_dsn:
         try:
             queue_store = QueueStore(
@@ -403,6 +423,23 @@ def main() -> None:
                 env=state.config.env,
                 webhook_url=os.getenv("WORKER_ALERT_WEBHOOK_URL"),
             )
+            email_config = load_email_config()
+            email_sender = build_sender(email_config, logger=logger)
+            email_processor = EmailOutboxProcessor(
+                EmailOutboxStore(
+                    queue_dsn,
+                    lease_seconds=worker_lease_seconds(),
+                    retry_base_seconds=email_config.retry_base_seconds,
+                    retry_max_seconds=email_config.retry_max_seconds,
+                ),
+                email_sender,
+                metrics=metrics,
+                tracer=state.tracer,
+                logger=logger,
+                limiter=FixedWindowRateLimiter(email_config.rate_limit_per_minute),
+                max_per_tick=email_config.max_per_tick,
+                worker_id=f"{socket.gethostname()}:{os.getpid()}",
+            )
         except Exception as exc:  # noqa: BLE001 - malformed config should be visible
             logger.error("cv worker configuration invalid", extra={"error_type": type(exc).__name__})
             server.stop()
@@ -420,6 +457,7 @@ def main() -> None:
         alerter=alerter,
         max_jobs_per_tick=worker_max_jobs_per_tick(),
         worker_id=f"{socket.gethostname()}:{os.getpid()}",
+        email_processor=email_processor,
     )
     stop = threading.Event()
 
@@ -438,6 +476,8 @@ def main() -> None:
     finally:
         if alerter is not None:
             alerter.close()
+        if email_processor is not None:
+            email_processor.close()
         if storage is not None:
             storage.close()
         server.stop()

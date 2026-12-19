@@ -600,6 +600,14 @@ func (s *Store) UpdatePreferences(ctx context.Context, userID string, u preferen
 	if err != nil {
 		return Preferences{}, err
 	}
+	if u.DailyPicksCadence.Set && u.DailyPicksCadence.Value != nil &&
+		*u.DailyPicksCadence.Value != "off" {
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM app.email_suppression
+			WHERE user_id = $1::uuid AND reason = 'unsubscribe'`, userID); err != nil {
+			return Preferences{}, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return Preferences{}, err
 	}

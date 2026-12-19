@@ -42,6 +42,10 @@ SAFE_LOG_FIELDS = (
     "attempts",
     "proposal_count",
     "outcome",
+    "template",
+    "provider",
+    "event_type",
+    "recipient_count",
 )
 
 

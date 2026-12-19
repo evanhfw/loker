@@ -45,6 +45,15 @@ groups:
           summary: "Loker dead-letter jobs for {{ $labels.job_kind }} in {{ $labels.env }}"
           description: "One or more {{ $labels.job_kind }} jobs dead-lettered in {{ $labels.env }} in the last 10 minutes."
 
+      - alert: LokerEmailFailures
+        expr: sum by (env, template) (increase(loker_email_sends_total{status="failed"}[10m])) > 0
+        labels:
+          severity: warning
+          team: loker
+        annotations:
+          summary: "Loker email failures for {{ $labels.template }} in {{ $labels.env }}"
+          description: "One or more final {{ $labels.template }} email sends failed in {{ $labels.env }} in the last 10 minutes."
+
       - alert: LokerLLMSpendNearCap
         expr: |
           (
