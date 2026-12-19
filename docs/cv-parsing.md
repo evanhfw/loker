@@ -8,7 +8,7 @@ to z6 happens in request threads.
 
 ## Queue contract (`app.queue_job`)
 
-Migration `0004_cv_parsing.sql` renames `run_after` to `available_at` and grants
+Migration `0006_cv_parsing.sql` renames `run_after` to `available_at` and grants
 `loker_ai*` update on it. Worker connection env is `QUEUE_DATABASE_URL`
 (`loker_ai` in production, `loker_ai_staging` in staging); `QUEUE_TABLE` defaults
 to `app.queue_job`.
@@ -132,7 +132,7 @@ user, uploads a tiny sanitized PDF to `R2_BUCKET_CVS`, inserts the
 `cv_document` metadata + `cv_parse` job, waits for the staging worker, verifies
 pending proposals + no raw key/fact-bank rows, prints metadata counts only, and
 cleans up with `--cleanup` (omit it to inspect proposals; clean up SQL then).
-Requirements on staging host: migration `0004_cv_parsing.sql` applied, R2
+Requirements on staging host: migration `0006_cv_parsing.sql` applied, R2
 bucket/CORS/credentials and `QUEUE_DATABASE_URL` set, staging worker running the
 same image SHA as staging `api`/`ai`, and `WORKER_ALERT_WEBHOOK_URL` set if
 webhook alerts are desired. Verify queue metrics and no PII in Loki/Tempo before
