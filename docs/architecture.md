@@ -8,8 +8,8 @@ Loker is a public job-seeking app for Indonesia, started from the existing Loker
 
 - **Source**: this public monorepo (`evanhfw/loker`), folders `web/`, `app/`, `go/`, `python/`, `elt/`; JS/TS package manager and runtime scripts use **Bun**.
 - **CI/CD**: GitHub Actions builds OCI images to public GHCR; merge to `main` deploys staging automatically; production deploys by promoting a commit SHA after staging verification.
-- **Runtime host**: **sumo-jkt** (`100.105.109.12`) runs application workloads:
-  - Astro public web (`web/`, SSR adapter when wired)
+- **Runtime host**: **sumo-jkt** (`100.105.109.12`) runs application workloads (staging `/opt/loker-staging`, production `/opt/loker`; see [`deployment.md`](deployment.md)):
+  - Astro public web (`web/`, SSR via adapter-node)
   - SvelteKit app (`app/`, adapter-node build)
   - Go API
   - Python AI API and worker

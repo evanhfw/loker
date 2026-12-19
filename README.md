@@ -24,7 +24,7 @@ The application folders are initial skeletons; work is tracked in GitHub Issues.
 
 ## Architecture decisions
 
-- **One public monorepo**: `web`, `app`, `go`, `python`, `elt`; GitHub Actions builds and pushes containers to GHCR; staging deploys automatically, production promotes by SHA.
+- **One public monorepo**: `web`, `app`, `go`, `python`, `elt`; GitHub Actions builds and pushes containers to GHCR; staging deploys automatically, production promotes by SHA ([deployment docs](docs/deployment.md)).
 - **Shared Postgres on sumo-jkt** (`pg-shared`): separate databases/roles per app and environment.
 - **All app runtime on sumo-jkt**: Astro public web + SvelteKit app + Go API + Python AI API/worker, Postgres queue (no Redis/RabbitMQ/Kafka for the app queue).
 - **Frontend split**: `web/` Astro for content/SEO + animated landing; `app/` SvelteKit for authenticated workspace. Both Svelte 5 + Tailwind v4 + Bun.
