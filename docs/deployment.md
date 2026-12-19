@@ -98,6 +98,7 @@ Prerequisites on sumo-jkt: Docker Engine with Compose v2, `curl`, Tailscale, and
    | Secret | `DEPLOY_KNOWN_HOSTS` | `known_hosts` line(s) for `DEPLOY_HOST` |
    | Variable | `DEPLOY_HOST` | Optional; defaults to `100.105.109.12` |
    | Variable | `DEPLOY_USER` | Optional; defaults to `ubuntu` |
+   | Variable | `DEPLOY_STAGING_ENABLED` | Set to `true` only after the secrets above exist; otherwise automatic staging deploy is skipped and the documented manual rollout is used |
 
 ## Release, promote, rollback
 
