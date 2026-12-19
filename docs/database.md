@@ -92,7 +92,7 @@ Run the bootstrap before ELT `0004_gold_public_read.sql`, because that migration
 
 App migration `0003_embeddings.sql` runs after `0002_grants.sql` and creates schema `loker_vectors` with guarded pgvector/array fallback and grants for `loker_embed_sync*` + local read roles; see [`embeddings.md`](embeddings.md).
 
-Migration `0006_cv_parsing.sql` runs after `0003_embeddings.sql`. It renames `app.queue_job.run_after` to `available_at` (same claim contract: `payload` JSON, `status`, `attempts`, `available_at`, `locked_at`/`lease_expires_at`), adds `cv_document.raw_deleted_at`/`parse_version`, and creates `app.fact_proposal` with `pending`/`approved`/`rejected` status. `loker_ai*` may insert/read pending proposals and update parse fields but cannot write `app.fact_bank_item` or approve proposals; `loker_api*` owns approval/rejection and verified fact writes. See [`cv-parsing.md`](cv-parsing.md).
+Migration `0006_cv_parsing.sql` runs after `0003_embeddings.sql`. It renames `app.queue_job.run_after` to `available_at` (same claim contract: `payload` JSON, `status`, `attempts`, `available_at`, `locked_at`/`lease_expires_at`), adds `cv_document.raw_deleted_at`/`parse_version`, and creates `app.fact_proposal` with `pending`/`approved`/`rejected` status. `loker_ai*` may insert/read pending proposals and update parse fields but cannot write `app.fact_bank_item` or approve proposals; `loker_api*` owns upload/parse enqueue, proposal review/approval/rejection, verified fact writes, and onboarding completion (`POST /v1/me/cvs/upload`, `/v1/me/fact-proposals*`, `/v1/me/onboarding/complete`). Issue #18 adds no new app migration. See [`cv-parsing.md`](cv-parsing.md).
 
 ## Backups and restore smoke test
 

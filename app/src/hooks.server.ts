@@ -6,8 +6,17 @@ import {
   normalizeRoute,
   type LogFields,
 } from './lib/server/telemetry';
+import { resolveSession } from './lib/server/go';
 
 const telemetry = getTelemetry('loker-app');
+
+function isPageRequest(pathname: string, method: string): boolean {
+  if (method !== 'GET') return false;
+  if (!pathname || pathname === '/') return true;
+  if (pathname.startsWith('/api/') || pathname.startsWith('/_app/')) return false;
+  if (pathname === '/metrics' || pathname === '/healthz' || pathname === '/robots.txt') return false;
+  return !/\.[a-z0-9]+$/i.test(pathname);
+}
 
 export const handle: Handle = async ({ event, resolve }) => {
   const pathname = event.url.pathname;
@@ -34,6 +43,10 @@ export const handle: Handle = async ({ event, resolve }) => {
       let status = 500;
       let errorType: string | undefined;
       try {
+        event.locals.user = null;
+        if (isPageRequest(pathname, method)) {
+          event.locals.user = await resolveSession(event);
+        }
         const response = await resolve(event);
         status = response.status;
         return response;

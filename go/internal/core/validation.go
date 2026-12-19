@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -777,6 +778,120 @@ func validateFactPatch(in factPatchInput) (factUpdate, error) {
 		return factUpdate{}, validationErr("no fields to update")
 	}
 	return out, nil
+}
+
+// ------------------------------------------------------------------ fact proposals
+
+type proposalApproveInput struct {
+	Kind         Optional[string]   `json:"kind"`
+	Organization Optional[string]   `json:"organization"`
+	Title        Optional[string]   `json:"title"`
+	Location     Optional[string]   `json:"location"`
+	StartDate    Optional[string]   `json:"start_date"`
+	EndDate      Optional[string]   `json:"end_date"`
+	IsCurrent    Optional[bool]     `json:"is_current"`
+	Bullets      Optional[[]string] `json:"bullets"`
+	Skills       Optional[[]string] `json:"skills"`
+}
+
+var placeholderPattern = regexp.MustCompile(`(?i)\[\s*(?:x+|n+|number|metric)\s*\]`)
+
+func containsPlaceholder(values ...*string) bool {
+	for _, value := range values {
+		if value != nil && placeholderPattern.MatchString(*value) {
+			return true
+		}
+	}
+	return false
+}
+
+func proposalHasPlaceholder(f factCreate) bool {
+	if containsPlaceholder(f.Organization, f.Title, f.Location) {
+		return true
+	}
+	for _, bullet := range f.Bullets {
+		value := bullet
+		if containsPlaceholder(&value) {
+			return true
+		}
+	}
+	for _, skill := range f.Skills {
+		value := skill
+		if containsPlaceholder(&value) {
+			return true
+		}
+	}
+	return false
+}
+
+func proposalHasContent(f factCreate) bool {
+	return (f.Title != nil && *f.Title != "") ||
+		(f.Organization != nil && *f.Organization != "") ||
+		len(f.Bullets) > 0 || len(f.Skills) > 0
+}
+
+// mergeProposalInput applies reviewer edits onto a proposal and validates the
+// resulting fact. Approval always writes source=cv, never raw AI output.
+func mergeProposalInput(p FactProposal, in proposalApproveInput) (factCreate, error) {
+	base := factInput{
+		Kind:         p.Kind,
+		Organization: p.Organization,
+		Title:        p.Title,
+		Location:     p.Location,
+		StartDate:    p.StartDate,
+		EndDate:      p.EndDate,
+		IsCurrent:    &p.IsCurrent,
+		Bullets:      p.Bullets,
+		Skills:       p.Skills,
+		SourceCVID:   p.SourceCVID,
+		Source:       new("cv"),
+	}
+	if in.Kind.Set {
+		if in.Kind.Value == nil {
+			return factCreate{}, validationErr("kind is invalid")
+		}
+		base.Kind = *in.Kind.Value
+	}
+	applyString := func(dst **string, src Optional[string]) {
+		if src.Set {
+			*dst = src.Value
+		}
+	}
+	applyString(&base.Organization, in.Organization)
+	applyString(&base.Title, in.Title)
+	applyString(&base.Location, in.Location)
+	applyString(&base.StartDate, in.StartDate)
+	applyString(&base.EndDate, in.EndDate)
+	if in.IsCurrent.Set {
+		if in.IsCurrent.Value == nil {
+			return factCreate{}, validationErr("is_current must be a boolean")
+		}
+		value := *in.IsCurrent.Value
+		base.IsCurrent = &value
+	}
+	if in.Bullets.Set {
+		if in.Bullets.Value == nil {
+			return factCreate{}, validationErr("bullets must be an array")
+		}
+		base.Bullets = *in.Bullets.Value
+	}
+	if in.Skills.Set {
+		if in.Skills.Value == nil {
+			return factCreate{}, validationErr("skills must be an array")
+		}
+		base.Skills = *in.Skills.Value
+	}
+	fact, err := validateFactInput(base)
+	if err != nil {
+		return factCreate{}, err
+	}
+	if proposalHasPlaceholder(fact) {
+		return factCreate{}, validationErr("replace placeholder values before approving")
+	}
+	if !proposalHasContent(fact) {
+		return factCreate{}, validationErr("fact has no content to approve")
+	}
+	return fact, nil
 }
 
 // ------------------------------------------------------------------ CVs

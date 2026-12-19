@@ -1,0 +1,145 @@
+import { describe, expect, test } from 'bun:test';
+import {
+	diffEditable,
+	editableToPayload,
+	hasPlaceholder,
+	mapParseError,
+	MAX_TARGET_ROLES,
+	parseLines,
+	parseSkills,
+	preferencesDraftToPayload,
+	preferencesToDraft,
+	proposalToEditable,
+	validateCvFile,
+	validateEditableFact,
+	validatePreferencesDraft,
+} from '../src/lib/validation';
+import type { FactProposal, Preferences } from '../src/lib/types';
+
+const proposal: FactProposal = {
+	id: '11111111-1111-4111-8111-111111111111',
+	source_cv_id: '22222222-2222-4222-8222-222222222222',
+	parser_version: 'rules-v1',
+	kind: 'experience',
+	organization: 'Example Co',
+	title: 'Data Analyst',
+	location: 'Jakarta',
+	start_date: '2024-01-01',
+	end_date: null,
+	is_current: true,
+	bullets: ['Built SQL dashboards'],
+	skills: ['SQL'],
+	source_snippet: '<script>alert(1)</script> Built SQL dashboards',
+	confidence: 0.85,
+	status: 'pending',
+	fact_bank_item_id: null,
+	reviewed_at: null,
+	created_at: '2026-12-19T10:00:00Z',
+	updated_at: '2026-12-19T10:00:00Z',
+};
+
+const preferences: Preferences = {
+	user_id: '33333333-3333-4333-8333-333333333333',
+	preferred_functions: ['Data Analyst'],
+	role_families: [],
+	preferred_location: 'Jakarta',
+	work_setups: ['remote', 'hybrid'],
+	preferred_level: 'mid',
+	skills: [],
+	min_salary: 10000000,
+	salary_currency: 'IDR',
+	daily_picks_cadence: 'daily',
+	version: 2,
+	created_at: '2026-12-19T10:00:00Z',
+	updated_at: '2026-12-19T10:00:00Z',
+};
+
+describe('CV file validation', () => {
+	test('rejects empty, wrong type, and oversized files', () => {
+		expect(validateCvFile({ name: '', size: 10 })).toContain('Choose');
+		expect(validateCvFile({ name: 'cv.pdf', size: 0 })).toContain('empty');
+		expect(validateCvFile({ name: 'cv.txt', size: 10 })).toContain('PDF and DOCX');
+		expect(validateCvFile({ name: 'cv.pdf', size: 2 * 1024 * 1024 + 1 })).toContain('2 MB');
+	});
+	test('accepts PDF and DOCX files up to 2 MB', () => {
+		expect(validateCvFile({ name: 'Ayu_CV.pdf', size: 2 * 1024 * 1024 })).toBeNull();
+		expect(validateCvFile({ name: 'Ayu_CV.DOCX', size: 1024 })).toBeNull();
+	});
+});
+
+describe('fact proposal editing', () => {
+	test('detects placeholders without flagging real numbers', () => {
+		expect(hasPlaceholder('Improved sales by [X]%')).toBe(true);
+		expect(hasPlaceholder('Handled [N] tickets')).toBe(true);
+		expect(hasPlaceholder('Saved [number] hours')).toBe(true);
+		expect(hasPlaceholder('Improved API latency by 40 percent')).toBe(false);
+		expect(hasPlaceholder('<script>alert(1)</script>')).toBe(false);
+	});
+
+	test('blocks placeholder and empty approvals but allows edited values', () => {
+		const editable = proposalToEditable(proposal);
+		expect(validateEditableFact(editable)).toBeNull();
+		const placeholder = { ...editable, bullets: ['Improved sales by [X]%'] };
+		expect(validateEditableFact(placeholder)).toContain('Replace placeholder');
+		const empty = { ...editable, title: '', organization: '', bullets: [], skills: [] };
+		expect(validateEditableFact(empty)).toContain('at least one');
+		const fixed = { ...placeholder, bullets: ['Improved sales by 35%'] };
+		expect(validateEditableFact(fixed)).toBeNull();
+	});
+
+	test('builds before/after diffs and approval payload', () => {
+		const before = proposalToEditable(proposal);
+		const after = { ...before, title: 'Senior Data Analyst', bullets: ['Built SQL dashboards', 'Automated reports'] };
+		const diffs = diffEditable(before, after);
+		expect(diffs.map((d) => d.label)).toEqual(['Title', 'Bullets']);
+		expect(diffs[0].before).toBe('Data Analyst');
+		expect(diffs[0].after).toBe('Senior Data Analyst');
+		const payload = editableToPayload(after);
+		expect(payload.title).toBe('Senior Data Analyst');
+		expect(payload.organization).toBe('Example Co');
+		expect((payload.bullets as string[]).length).toBe(2);
+		expect(parseLines(' one \n\n two ')).toEqual(['one', 'two']);
+		expect(parseSkills('SQL, Python , ')).toEqual(['SQL', 'Python']);
+	});
+
+	test('maps parse error codes to safe friendly text', () => {
+		expect(mapParseError('empty_document')).toContain('scanned');
+		expect(mapParseError('unknown_code')).toContain("couldn't parse");
+		expect(mapParseError(null)).toContain("couldn't parse");
+	});
+});
+
+describe('preferences form', () => {
+	test('round-trips existing preferences into a draft', () => {
+		const draft = preferencesToDraft(preferences);
+		expect(draft.targetRoles.length).toBe(MAX_TARGET_ROLES);
+		expect(draft.targetRoles[0]).toBe('Data Analyst');
+		expect(draft.workModes).toEqual(['remote', 'hybrid']);
+		expect(draft.dailyPicks).toBe(true);
+		expect(draft.level).toBe('mid');
+		expect(draft.minSalary).toBe('10000000');
+		expect(validatePreferencesDraft(draft)).toBeNull();
+	});
+
+	test('caps target roles at three and maps daily picks toggle', () => {
+		const draft = preferencesToDraft(preferences);
+		draft.targetRoles = ['Role A', 'Role B', 'Role C'];
+		draft.dailyPicks = false;
+		draft.minSalary = '15000000';
+		const payload = preferencesDraftToPayload(draft, 2);
+		expect(payload.preferred_functions).toEqual(['Role A', 'Role B', 'Role C']);
+		expect(payload.daily_picks_cadence).toBe('off');
+		expect(payload.min_salary).toBe(15000000);
+		expect(payload.version).toBe(2);
+	});
+
+	test('rejects invalid salary, currency, and too many roles', () => {
+		const draft = preferencesToDraft(preferences);
+		expect(validatePreferencesDraft({ ...draft, minSalary: '-1' })).toContain('Minimum salary');
+		expect(validatePreferencesDraft({ ...draft, minSalary: '1.5' })).toContain('Minimum salary');
+		expect(validatePreferencesDraft({ ...draft, currency: 'RUPIAH' })).toContain('Currency');
+		expect(
+			validatePreferencesDraft({ ...draft, targetRoles: ['A', 'B', 'C', 'D'] }),
+		).toContain('at most 3');
+	});
+});

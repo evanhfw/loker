@@ -50,6 +50,7 @@ services:
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: "3000"
+      BODY_SIZE_LIMIT: "${BODY_SIZE_LIMIT:-4M}"
       ORIGIN: "${PUBLIC_APP_ORIGIN:?set PUBLIC_APP_ORIGIN in .env}"
       APP_ENV: staging
       PUBLIC_WEB_ORIGIN: "${PUBLIC_WEB_ORIGIN:?set PUBLIC_WEB_ORIGIN in .env}"
@@ -93,6 +94,7 @@ services:
       R2_SECRET_ACCESS_KEY: "${R2_SECRET_ACCESS_KEY:-}"
       R2_BUCKET_CVS: "${R2_BUCKET_CVS:-loker-cvs}"
       R2_BUCKET_EXPORTS: "${R2_BUCKET_EXPORTS:-loker-exports}"
+      CV_PARSER_VERSION: "${CV_PARSER_VERSION:-rules-v1}"
       OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
       OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-loker}-api"
     ports:
