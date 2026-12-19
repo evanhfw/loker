@@ -22,7 +22,7 @@ Loker is a public job-seeking app for Indonesia, started from the existing Loker
 ## Services
 
 ### Web — Astro + Svelte (`web/`)
-Public site. Astro 7 (Astro pages, SSR/static per route) + Svelte 5 islands + Tailwind CSS v4, managed and run with Bun. Content-heavy public pages (landing, jobs list/detail, companies) stay server-rendered with minimal JS for SEO; landing-page animation is isolated to a dedicated Svelte/GSAP layer (respect `prefers-reduced-motion` and performance budgets). Static build currently verifies the skeleton; the server adapter is wired during deployment work.
+Public site. Astro 7 (Astro pages, SSR/static per route) + Svelte 5 islands + Tailwind CSS v4, managed and run with Bun. Content-heavy public pages (landing, jobs list/detail, companies) stay server-rendered with minimal JS for SEO; landing-page animation is isolated to a dedicated Svelte/GSAP layer (respect `prefers-reduced-motion` and performance budgets). `@astrojs/node` standalone adapter is wired; `bun run build` produces `dist/server/entry.mjs` (verified local + container).
 
 ### App — SvelteKit (`app/`)
 Authenticated workspace, app-first: SvelteKit 3 + Svelte 5 + Tailwind CSS v4, Bun, `@sveltejs/adapter-node`. Owns login/onboarding, Bank Profil chat, Resume Studio, Daily Picks, saved jobs/tracker, and settings. Nested layouts, auth guards, shared client state, form actions, and drawer/diff-card UI belong here rather than in Astro islands. Go API remains the system of record and auth/session owner. Built and verified with `bun run check && bun run build`; default adapter-node output is tested with Bun/Node in deployment work.

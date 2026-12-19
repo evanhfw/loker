@@ -12,6 +12,7 @@
     "astro": "astro"
   },
   "dependencies": {
+    "@astrojs/node": "11.2.1",
     "@astrojs/svelte": "9.1.7",
     "astro": "^7.5.2",
     "svelte": "5.62.0"

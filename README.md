@@ -36,6 +36,8 @@ The application folders are initial skeletons; work is tracked in GitHub Issues.
 
 ## Local quick start
 
+Container builds use the Dockerfiles documented in [`docs/containers.md`](docs/containers.md) (multi-stage, distroless runtime).
+
 ```bash
 # Astro + Svelte (Bun 1.4+)
 cd web && bun install && bun run dev

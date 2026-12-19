@@ -1,0 +1,14 @@
+.git
+.gitignore
+.gitattributes
+bin
+api
+*.test
+*.out
+.env
+.env.*
+!.env.example
+*.log
+*.dump
+.vscode
+.idea
