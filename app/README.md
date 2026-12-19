@@ -15,8 +15,10 @@ bun test
 - `/login` — Google OAuth start and email magic-link request. Shows the magic-link sent state, OAuth cancelled/failed states (`?auth_error=`), and account-deletion notice.
 - `/login/verify` — consumes a magic-link token via the Go API and redirects to onboarding/profile; invalid, expired, and rate-limited links show clear messages.
 - `/onboarding` — 3-step flow: CV upload (drag/drop PDF/DOCX, max 2 MB, client + server validation), async parse polling, fact review diff cards (`+ New Fact` / `Before → After`) with approve/edit/discard and source evidence, and preferences. Finishing calls Go API `POST /v1/me/onboarding/complete`.
-- `/profile` — CV vault (max 5 CVs in UI, remove with confirm), preferences form (`#preferences`), and account entry points (sign out, delete account request). Full deletion cascade is tracked separately.
+- `/profile` — CV vault (max 5 CVs in UI, remove with confirm), preferences form (`#preferences`, Daily Picks and opt-in application email reminders), data export download, and account entry points (sign out, delete account request). Full deletion cascade is tracked separately.
 - `/picks` — Daily Picks tab under Jobs: segmented `Daily Picks (n)` | `All Jobs`, unreviewed nav dot, Today's Picks cards with `Why this pick` reasons and `Tailor / Apply`, `Save`, `Not for me` reason chips, empty states, and a `Yesterday's Picks` accordion. Motion and actions respect reduced motion.
+- `/tracker` — Saved jobs and application tracker (stage updates, notes, next follow-up, timeline history, tailored resume/cover letter links), filters, keyboard controls, reduced-motion transitions.
+- `/artifacts/[kind]/[id]` — Read-only owner-only viewer for a linked tailored resume or cover letter.
 - `/settings` — redirects to Profile → Preferences (`/profile#preferences`), matching digest preference links.
 - `/` — unauthenticated landing; signed-in users are redirected to onboarding/profile. Magic-link tokens landing on the app base URL (`?token=`) are forwarded to `/login/verify`.
 

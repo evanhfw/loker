@@ -212,3 +212,132 @@ export async function reportClosedJob(
     error: reportErrorMessage(response.status),
   };
 }
+
+
+export interface SaveJobResult {
+  ok: boolean;
+  status: number;
+  error?: string;
+  saved?: Record<string, unknown>;
+}
+
+export interface SaveJobOptions {
+  origin?: string;
+  cookie?: string | null;
+  fetchImpl?: typeof fetch;
+  env?: Env;
+  signal?: AbortSignal;
+  now?: Date;
+}
+
+function cookieValue(cookieHeader: string | null | undefined, name: string): string {
+  if (!cookieHeader) return '';
+  for (const part of cookieHeader.split(';')) {
+    const index = part.indexOf('=');
+    if (index <= 0) continue;
+    if (part.slice(0, index).trim() === name) return part.slice(index + 1).trim();
+  }
+  return '';
+}
+
+export function savedJobSnapshot(job: PublicJob): Record<string, unknown> {
+  return {
+    job_key: job.job_key,
+    slug: job.slug,
+    title: job.title,
+    company: job.company,
+    company_domain: job.company_domain,
+    company_verified: job.company_verified,
+    company_logo_url: job.company_logo_url,
+    location: job.location,
+    work_arrangement: job.work_arrangement,
+    employment_type: job.employment_type,
+    salary_display: job.salary_display,
+    role_family: job.role_family,
+    level: job.level,
+    summary: job.summary,
+    skill_tags: job.skill_tags,
+    apply_url: job.apply_url,
+    source: job.source,
+    verified: job.verified,
+    last_verified_at: job.last_verified_at,
+    posted_at: job.posted_at,
+  };
+}
+
+/**
+ * Save a public job to the signed-in user's tracker through the Go API.
+ * Public job details are fetched first so the stored snapshot is safe metadata only.
+ */
+export async function saveJob(
+  slug: string,
+  options: SaveJobOptions = {},
+): Promise<SaveJobResult> {
+  if (!isSafeSlug(slug)) {
+    return { ok: false, status: 400, error: 'Invalid job slug.' };
+  }
+  const origin = httpOrigin(options.origin, getApiOrigin(options.env));
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const signal = options.signal ?? AbortSignal.timeout(5000);
+  const detail = await fetchPublicJobDetail(slug, {
+    origin,
+    fetchImpl,
+    env: options.env,
+    signal,
+    now: options.now,
+  });
+  if (detail.kind === 'missing') {
+    return { ok: false, status: 404, error: 'This job is no longer available.' };
+  }
+  if (detail.kind === 'closed') {
+    return { ok: false, status: 410, error: 'This job listing is closed.' };
+  }
+  const headers = injectTraceHeaders({
+    accept: 'application/json',
+    'content-type': 'application/json',
+  });
+  if (options.cookie) headers.cookie = options.cookie;
+  const csrf = cookieValue(options.cookie, 'loker_csrf');
+  if (csrf) headers['x-csrf-token'] = csrf;
+  let response: Response;
+  try {
+    response = await fetchImpl(`${origin}/v1/me/saved-jobs`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        job_key: detail.job.job_key,
+        job_snapshot: savedJobSnapshot(detail.job),
+      }),
+      signal,
+    });
+  } catch {
+    return { ok: false, status: 503, error: 'Service unavailable. Try again.' };
+  }
+  if (response.ok) {
+    let saved: Record<string, unknown> | undefined;
+    try {
+      const body: unknown = await response.json();
+      if (body && typeof body === 'object') saved = body as Record<string, unknown>;
+    } catch {
+      saved = undefined;
+    }
+    return { ok: true, status: response.status, saved };
+  }
+  if (response.status === 401 || response.status === 403) {
+    return { ok: false, status: response.status, error: 'Sign in to save this job.' };
+  }
+  if (response.status === 404 || response.status === 410) {
+    return { ok: false, status: response.status, error: 'This job is no longer available.' };
+  }
+  if (response.status === 400) {
+    let message = 'Could not save this job. Try again.';
+    try {
+      const body = (await response.json()) as { error?: unknown };
+      if (typeof body.error === 'string' && body.error) message = body.error;
+    } catch {
+      // keep generic message
+    }
+    return { ok: false, status: response.status, error: message };
+  }
+  return { ok: false, status: response.status, error: 'Could not save this job. Try again.' };
+}

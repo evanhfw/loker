@@ -16,8 +16,9 @@ bun run build
 | --- | --- | --- |
 | `/` | SSR | Landing page with hero, how it works, latest verified jobs, resume/cover-letter value, and CTA sections. Svelte 5 `LandingMotion` island (`client:visible`) loads GSAP/ScrollTrigger only on this route via a dedicated lazily imported module; all content renders and works without JS. |
 | `/jobs` | SSR | Verified job list with search, filters (`q`, `location`, `work`, `role_family`, `level`, `employment_type`), sort (`recent`, `verified`, `salary_desc`), and pagination (`page`). Works as a plain GET form without JS. |
-| `/jobs/[slug]` | SSR | Job detail from `GET /v1/jobs/{slug}`: summary, structured fields, skill tags, apply link (`rel="noopener noreferrer nofollow"`, new tab), similar roles, and "Report closed". Closed/stale/expired slugs return a `410` tombstone banner with last-checked date, disabled Apply, and 3 active similar roles (`404` for missing slugs). |
+| `/jobs/[slug]` | SSR | Job detail from `GET /v1/jobs/{slug}`: summary, structured fields, skill tags, apply link (`rel="noopener noreferrer nofollow"`, new tab), Save to tracker form, similar roles, and "Report closed". Closed/stale/expired slugs return a `410` tombstone banner with last-checked date, disabled Apply, and 3 active similar roles (`404` for missing slugs). |
 | `/sitemap.xml`, `/robots.txt` | SSR endpoints | Sitemap lists `/`, `/jobs`, and verified job URLs from the API (up to the API's 100-row list cap). |
+| `/api/jobs/[slug]/save` | SSR endpoint | Progressive `Save` form on job cards/detail: fetches the safe public job snapshot, forwards session/CSRF cookies to `POST /v1/me/saved-jobs`, redirects back with `?saved=1` (or to app login on 401/403), returns JSON for fetch callers, and never stores raw JD text. |
 | `/api/jobs/[slug]/report` | SSR endpoint | Forwards `POST /v1/jobs/{slug}/report` with `{ "reason": "closed" }` and the visitor's session cookie/authorization header; returns JSON for fetch or a 303 back to the detail page for plain HTML form posts. |
 | `/healthz`, `/metrics`, `/api/status` | SSR endpoints | Health, Prometheus metrics, and Go API status proxy. |
 

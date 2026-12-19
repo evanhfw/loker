@@ -6,13 +6,15 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 )
 
 // Template names stored in app.email_outbox.template.
 const (
-	TemplateMagicLink        = "magic_link"
-	TemplateDailyPicksDigest = "daily_picks_digest"
-	TemplateAccountSecurity  = "account_security"
+	TemplateMagicLink           = "magic_link"
+	TemplateDailyPicksDigest    = "daily_picks_digest"
+	TemplateAccountSecurity     = "account_security"
+	TemplateApplicationReminder = "application_reminder"
 )
 
 // Message is a rendered transactional email ready for the outbox.
@@ -27,6 +29,10 @@ type Message struct {
 	UserID         string
 	ReplyTo        string
 	Headers        map[string]string
+	// ScheduledAt delays delivery until the given time; nil schedules now.
+	ScheduledAt *time.Time
+	// Reschedule revives a canceled/failed row with the same idempotency key.
+	Reschedule bool
 }
 
 // Sender delivers transactional email. In the API this enqueues into

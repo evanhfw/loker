@@ -1,4 +1,5 @@
 import type {
+	ApplicationStage,
 	EditableFact,
 	FactProposal,
 	Preferences,
@@ -162,6 +163,7 @@ export function preferencesToDraft(prefs: Preferences): PreferencesDraft {
 		minSalary: prefs.min_salary === null ? '' : String(prefs.min_salary),
 		currency: prefs.salary_currency || 'IDR',
 		dailyPicks: prefs.daily_picks_cadence === 'daily',
+		emailReminders: Boolean(prefs.email_reminders),
 		level: prefs.preferred_level ?? '',
 	};
 }
@@ -201,6 +203,7 @@ export function preferencesDraftToPayload(
 		min_salary: salaryRaw ? Number(salaryRaw) : null,
 		salary_currency: draft.currency.trim().toUpperCase(),
 		daily_picks_cadence: draft.dailyPicks ? 'daily' : 'off',
+		email_reminders: draft.emailReminders,
 		preferred_level: draft.level || null,
 	};
 }
@@ -255,4 +258,73 @@ export function factKindLabel(kind: string): string {
 		default:
 			return kind;
 	}
+}
+
+
+export const APPLICATION_STAGES: ApplicationStage[] = [
+	'saved',
+	'resume_ready',
+	'applied',
+	'interview',
+	'offer',
+	'rejected',
+	'withdrawn',
+];
+
+const STAGE_LABELS: Record<ApplicationStage, string> = {
+	saved: 'Saved',
+	resume_ready: 'Resume ready',
+	applied: 'Applied',
+	interview: 'Interview',
+	offer: 'Offer',
+	rejected: 'Rejected',
+	withdrawn: 'Withdrawn',
+};
+
+export function stageLabel(stage: string | null | undefined): string {
+	return stage && stage in STAGE_LABELS ? STAGE_LABELS[stage as ApplicationStage] : (stage ?? 'Unknown');
+}
+
+export function snapshotText(
+	snapshot: Record<string, unknown> | null | undefined,
+	key: string,
+): string {
+	if (!snapshot) return '';
+	const value = snapshot[key];
+	return typeof value === 'string' ? value.trim() : '';
+}
+
+export function snapshotNumber(
+	snapshot: Record<string, unknown> | null | undefined,
+	key: string,
+): number | null {
+	if (!snapshot) return null;
+	const value = snapshot[key];
+	return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+export function formatDateTime(value: string | null | undefined): string {
+	if (!value) return '';
+	const date = new Date(value);
+	if (Number.isNaN(date.getTime())) return '';
+	return new Intl.DateTimeFormat('id-ID', {
+		dateStyle: 'medium',
+		timeStyle: 'short',
+	}).format(date);
+}
+
+export function toLocalDateTimeInput(value: string | null | undefined): string {
+	if (!value) return '';
+	const date = new Date(value);
+	if (Number.isNaN(date.getTime())) return '';
+	const pad = (part: number) => String(part).padStart(2, '0');
+	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function fromLocalDateTimeInput(value: string): string | null {
+	const trimmed = value.trim();
+	if (!trimmed) return null;
+	const date = new Date(trimmed);
+	if (Number.isNaN(date.getTime())) return null;
+	return date.toISOString();
 }

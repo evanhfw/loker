@@ -37,7 +37,7 @@ Routes (JSON, cookie-auth):
 | `POST` | `/v1/auth/logout` | Requires session + CSRF; revokes the current session and clears cookies. |
 | `POST` | `/v1/auth/logout-all` | Requires session + CSRF; revokes every session for the user. |
 | `POST` | `/v1/auth/session/rotate` | Requires session + CSRF; revokes the old token and issues a new one with the same expiry. |
-| `POST` | `/v1/auth/account/delete` | Requires session + CSRF; marks `status='pending_deletion'` + `deleted_at`, revokes all sessions, clears cookies, returns `202 {"status":"pending_deletion"}`. Full data cascade is tracked in the privacy issue. |
+| `POST` | `/v1/auth/account/delete` | Requires session + CSRF; marks `status='pending_deletion'` + `deleted_at`, revokes all sessions, cancels pending reminder emails, removes saved jobs/applications/timeline rows, clears cookies, returns `202 {"status":"pending_deletion"}`. Remaining data cleanup is tracked in the privacy issue. |
 
 Security details:
 
@@ -78,7 +78,7 @@ Authenticated routes require the `loker_session` cookie; state-changing routes r
 | Method | Path | Notes |
 | --- | --- | --- |
 | `GET`, `PATCH` | `/v1/me` | User display fields + profile; creates default profile row; `PATCH` requires `version`. |
-| `GET`, `PATCH` | `/v1/me/preferences` | Matching preferences; `PATCH` requires `version`. |
+| `GET`, `PATCH` | `/v1/me/preferences` | Matching preferences including opt-in `email_reminders`; `PATCH` requires `version` and reschedules/cancels pending application reminders. |
 | `GET`, `POST` | `/v1/me/facts` | Paginated resume facts (filters `kind`, `verified`); creates unverified facts with `source` + optional owned `source_cv_id`. |
 | `GET`, `PATCH`, `DELETE` | `/v1/me/facts/{id}` | Get, versioned edit, or soft-delete a fact. |
 | `POST` | `/v1/me/facts/{id}/approve` | Approves/verifies a fact (optional `?version=`); idempotent once verified. |
@@ -93,9 +93,11 @@ Authenticated routes require the `loker_session` cookie; state-changing routes r
 | `POST` | `/v1/me/cvs/{id}/download-url` | Owner-only short-lived presigned GET URL. |
 | `GET`, `POST` | `/v1/me/saved-jobs` | Bookmark list; `POST` upserts by `job_key` (201 created / 200 updated). |
 | `PATCH`, `DELETE` | `/v1/me/saved-jobs/{job_key}` | Versioned note/snapshot edit or delete. |
-| `GET`, `POST` | `/v1/me/applications` | Tracker list (optional `stage` filter); create rejects duplicate user/job (`409`) and verifies owned tailored-resume/cover-letter refs. |
-| `GET`, `PATCH`, `DELETE` | `/v1/me/applications/{id}` | Get, versioned stage/note/date/ref edit (stage `applied` stamps `applied_at`), delete. |
-| `GET` | `/v1/me/export` | Full user data export hook (profile, preferences, facts, CV metadata/R2 keys, saved jobs, applications, tailored resumes, close reports). |
+| `GET`, `POST` | `/v1/me/applications` | Tracker list (optional `stage` filter); create rejects duplicate user/job (`409`), verifies owned tailored-resume/cover-letter refs, records a `created` timeline event, and schedules an opt-in reminder when applicable. |
+| `GET`, `PATCH`, `DELETE` | `/v1/me/applications/{id}` | Get, versioned stage/note/follow-up/ref edit (stage `applied` stamps `applied_at`; identical patches are idempotent no-ops with no version bump/event; changes append timeline events and sync the reminder), delete (cascades events, cancels reminders). |
+| `GET` | `/v1/me/applications/{id}/events` | Paginated immutable timeline history for one owned application (newest first). |
+| `GET` | `/v1/me/tailored-resumes/{id}`, `/v1/me/cover-letters/{id}` | Get one owned tailored artifact for tracker links (cross-user returns `404`). |
+| `GET` | `/v1/me/export` | Full user data export (profile, preferences, facts, CV metadata/R2 keys, saved jobs, applications, timeline events, tailored resumes, cover letters, close reports). |
 | `POST` | `/v1/jobs/{slug}/report` | Close report (see above). |
 
 Rate/quota hooks: `core.Limits` / `core.Limiter` enforce CV upload and close-report windows plus the active CV quota; `Limiter.AllowTailor` is the hook ready for tailoring endpoints in the AI workflow issue. Both use in-memory fixed windows (`shortcut: per-process counters; replace with shared storage before running multiple API replicas.`). CV uploads stage an object in R2 before transactionally recording metadata + queue job; if the DB write fails, the uploaded object is best-effort deleted. Raw CV bytes are never stored in Postgres, queue results, logs, or traces.

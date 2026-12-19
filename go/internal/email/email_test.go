@@ -361,3 +361,32 @@ func TestOutboxMessageJSONShapeMatchesWorkerContract(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderApplicationReminderEscapesHTMLAndValidates(t *testing.T) {
+	when := time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
+	rendered, err := RenderApplicationReminder(ApplicationReminderData{
+		JobTitle:       "Analyst <script>alert(1)</script>",
+		Company:        "Example & Co",
+		FollowUpAt:     when,
+		TrackerURL:     "https://app.loker.example.test/tracker#application-1?x=<b>",
+		PreferencesURL: "https://app.loker.example.test/profile#email",
+	})
+	if err != nil {
+		t.Fatalf("RenderApplicationReminder: %v", err)
+	}
+	if rendered.Subject == "" || !strings.Contains(rendered.Text, "Example & Co") ||
+		!strings.Contains(rendered.Text, "25 Dec 2026") {
+		t.Fatalf("unexpected reminder text: %q subject=%q", rendered.Text, rendered.Subject)
+	}
+	for _, raw := range []string{"<script>", "<b>"} {
+		if strings.Contains(rendered.HTML, raw) {
+			t.Fatalf("reminder HTML contains unescaped %q: %s", raw, rendered.HTML)
+		}
+	}
+	if _, err := RenderApplicationReminder(ApplicationReminderData{FollowUpAt: when}); err == nil {
+		t.Fatal("reminder without tracker link should fail")
+	}
+	if _, err := RenderApplicationReminder(ApplicationReminderData{TrackerURL: "https://x.test"}); err == nil {
+		t.Fatal("reminder without follow-up time should fail")
+	}
+}

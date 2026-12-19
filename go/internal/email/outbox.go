@@ -20,6 +20,11 @@ type outboxPayload struct {
 	Headers map[string]string `json:"headers,omitempty"`
 }
 
+// OutboxExecutor is satisfied by *sql.DB and *sql.Tx.
+type OutboxExecutor interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
 // OutboxSender enqueues rendered mail into app.email_outbox. The Python
 // worker claims rows, applies provider/test-mode policy and retries with
 // backoff. Idempotency keys deduplicate both inserts and provider sends.
@@ -38,9 +43,19 @@ func (s *OutboxSender) Send(ctx context.Context, msg Message) error {
 	if s == nil {
 		return errors.New("email outbox is not configured")
 	}
+	return Enqueue(ctx, s.db, s.from, msg)
+}
+
+// Enqueue validates and inserts one rendered message into app.email_outbox
+// using the supplied executor/tx. Duplicate idempotency keys are no-ops unless
+// msg.Reschedule is set and the existing row is canceled or failed.
+func Enqueue(ctx context.Context, exec OutboxExecutor, defaultFrom string, msg Message) error {
+	if exec == nil {
+		return errors.New("email outbox is not configured")
+	}
 	from := strings.TrimSpace(msg.From)
 	if from == "" {
-		from = s.from
+		from = strings.TrimSpace(defaultFrom)
 	}
 	to := strings.TrimSpace(msg.To)
 	subject := strings.TrimSpace(msg.Subject)
@@ -67,9 +82,6 @@ func (s *OutboxSender) Send(ctx context.Context, msg Message) error {
 	if hasHeaderControl(key) {
 		return errors.New("email idempotency key contains invalid characters")
 	}
-	if s.db == nil {
-		return errors.New("email outbox is not configured")
-	}
 
 	payload, err := json.Marshal(outboxPayload{
 		From:    from,
@@ -82,17 +94,33 @@ func (s *OutboxSender) Send(ctx context.Context, msg Message) error {
 	if err != nil {
 		return fmt.Errorf("marshal email payload: %w", err)
 	}
-	_, err = s.db.ExecContext(ctx, `
+	var scheduledAt any
+	if msg.ScheduledAt != nil {
+		scheduledAt = msg.ScheduledAt.UTC()
+	}
+	_, err = exec.ExecContext(ctx, `
 		INSERT INTO app.email_outbox (
 			user_id, to_email, template, subject, payload, idempotency_key,
 			status, scheduled_at
 		) VALUES (
 			NULLIF($1, '')::uuid, $2, $3, $4, $5::jsonb, $6,
-			'pending', now()
+			'pending', COALESCE($7::timestamptz, now())
 		)
-		ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`,
+		ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO UPDATE
+		SET status = 'pending',
+		    scheduled_at = EXCLUDED.scheduled_at,
+		    attempts = 0,
+		    last_error = NULL,
+		    provider_message_id = NULL,
+		    sent_at = NULL,
+		    locked_by = NULL,
+		    locked_at = NULL,
+		    lease_expires_at = NULL,
+		    updated_at = now()
+		WHERE $8::boolean
+		  AND app.email_outbox.status IN ('canceled', 'failed')`,
 		strings.TrimSpace(msg.UserID), strings.ToLower(to), templateName, subject,
-		string(payload), key,
+		string(payload), key, scheduledAt, msg.Reschedule,
 	)
 	if err != nil {
 		return fmt.Errorf("enqueue email: %w", err)

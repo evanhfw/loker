@@ -3,7 +3,7 @@
   "info": {
     "title": "Loker API",
     "version": "1.0.0",
-    "description": "Go API system of record for auth/session, public job reads, profile, preferences, resume facts, CV metadata, saved jobs, applications, export, and close reports. Authenticated routes use the HttpOnly loker_session cookie and, for state-changing requests except the close-report hook used by the web SSR proxy, the signed double-submit loker_csrf cookie plus X-CSRF-Token header. Errors are JSON {\"error\": \"...\"}; PII is never logged."
+    "description": "Go API system of record for auth/session, public job reads, profile, preferences, resume facts, CV metadata, saved jobs, applications with timeline events, reminders, export, and close reports. Authenticated routes use the HttpOnly loker_session cookie and, for state-changing requests except the close-report hook used by the web SSR proxy, the signed double-submit loker_csrf cookie plus X-CSRF-Token header. Errors are JSON {\"error\": \"...\"}; PII is never logged."
   },
   "servers": [
     {
@@ -2501,6 +2501,126 @@
           }
         }
       }
+    },
+    "/v1/me/applications/{id}/events": {
+      "get": {
+        "tags": [
+          "tracker"
+        ],
+        "operationId": "listApplicationEvents",
+        "summary": "List immutable timeline events for one owned application (newest first)",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ResourceID"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Offset"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Application timeline page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationEventList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/v1/me/tailored-resumes/{id}": {
+      "get": {
+        "tags": [
+          "tracker"
+        ],
+        "operationId": "getTailoredResume",
+        "summary": "Get one owned tailored resume",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ResourceID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tailored resume",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TailoredResume"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/v1/me/cover-letters/{id}": {
+      "get": {
+        "tags": [
+          "tracker"
+        ],
+        "operationId": "getCoverLetter",
+        "summary": "Get one owned cover letter",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ResourceID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cover letter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoverLetter"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2901,7 +3021,8 @@
           "daily_picks_cadence",
           "version",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "email_reminders"
         ],
         "properties": {
           "user_id": {
@@ -2975,6 +3096,9 @@
               "weekly",
               "off"
             ]
+          },
+          "email_reminders": {
+            "type": "boolean"
           },
           "version": {
             "type": "integer",
@@ -3070,6 +3194,9 @@
               "weekly",
               "off"
             ]
+          },
+          "email_reminders": {
+            "type": "boolean"
           }
         }
       },
@@ -4406,6 +4533,8 @@
           "saved_jobs",
           "applications",
           "tailored_resumes",
+          "application_events",
+          "cover_letters",
           "close_reports",
           "exported_at"
         ],
@@ -4443,10 +4572,22 @@
               "$ref": "#/components/schemas/Application"
             }
           },
+          "application_events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicationEvent"
+            }
+          },
           "tailored_resumes": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/TailoredResume"
+            }
+          },
+          "cover_letters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CoverLetter"
             }
           },
           "close_reports": {
@@ -4771,6 +4912,183 @@
             "format": "date-time"
           },
           "posted_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ApplicationEvent": {
+        "type": "object",
+        "required": [
+          "id",
+          "application_id",
+          "kind",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "application_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "created",
+              "stage_changed",
+              "note_updated",
+              "follow_up_updated",
+              "resume_updated",
+              "cover_letter_updated",
+              "details_updated"
+            ]
+          },
+          "from_stage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "saved",
+              "resume_ready",
+              "applied",
+              "interview",
+              "offer",
+              "rejected",
+              "withdrawn",
+              null
+            ]
+          },
+          "to_stage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "saved",
+              "resume_ready",
+              "applied",
+              "interview",
+              "offer",
+              "rejected",
+              "withdrawn",
+              null
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "metadata": {
+            "type": "object"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ApplicationEventList": {
+        "type": "object",
+        "required": [
+          "items",
+          "limit",
+          "offset",
+          "total",
+          "has_more"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicationEvent"
+            }
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "has_more": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CoverLetter": {
+        "type": "object",
+        "required": [
+          "id",
+          "job_snapshot",
+          "content",
+          "status",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "job_key": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "job_snapshot": {
+            "type": "object"
+          },
+          "custom_jd": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "content": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "approved",
+              "exported",
+              "archived"
+            ]
+          },
+          "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
             "type": "string",
             "format": "date-time"
           }

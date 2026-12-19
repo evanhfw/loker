@@ -47,6 +47,12 @@
 					>
 						Profile
 					</a>
+					<a
+						href="/tracker"
+						class="rounded-lg px-3 py-1.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+					>
+						Tracker
+					</a>
 				</nav>
 			</div>
 			<div class="flex items-center gap-3">

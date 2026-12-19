@@ -61,6 +61,7 @@ export interface Preferences {
 	min_salary: number | null;
 	salary_currency: string;
 	daily_picks_cadence: DailyPicksCadence;
+	email_reminders: boolean;
 	version: number;
 	created_at: string;
 	updated_at: string;
@@ -214,5 +215,86 @@ export interface PreferencesDraft {
 	minSalary: string;
 	currency: string;
 	dailyPicks: boolean;
+	emailReminders: boolean;
 	level: '' | PreferredLevel;
+}
+
+export type ApplicationStage =
+	| 'saved'
+	| 'resume_ready'
+	| 'applied'
+	| 'interview'
+	| 'offer'
+	| 'rejected'
+	| 'withdrawn';
+
+export interface SavedJob {
+	job_key: number;
+	job_snapshot: Record<string, unknown>;
+	note: string | null;
+	version: number;
+	saved_at: string;
+	updated_at: string;
+}
+
+export interface Application {
+	id: string;
+	job_key: number;
+	job_snapshot: Record<string, unknown>;
+	stage: ApplicationStage;
+	tailored_resume_id: string | null;
+	cover_letter_id: string | null;
+	note: string | null;
+	applied_at: string | null;
+	next_follow_up_at: string | null;
+	version: number;
+	created_at: string;
+	updated_at: string;
+}
+
+export interface ApplicationEvent {
+	id: string;
+	application_id: string;
+	kind:
+		| 'created'
+		| 'stage_changed'
+		| 'note_updated'
+		| 'follow_up_updated'
+		| 'resume_updated'
+		| 'cover_letter_updated'
+		| 'details_updated';
+	from_stage: ApplicationStage | null;
+	to_stage: ApplicationStage | null;
+	note: string | null;
+	metadata: Record<string, unknown>;
+	created_at: string;
+}
+
+export interface TailoredResume {
+	id: string;
+	job_key: number | null;
+	job_snapshot: Record<string, unknown>;
+	custom_jd: string | null;
+	target_title: string | null;
+	content: unknown;
+	fact_check: unknown;
+	status: string;
+	approved_at: string | null;
+	version: number;
+	created_at: string;
+	updated_at: string;
+}
+
+export interface CoverLetter {
+	id: string;
+	job_key: number | null;
+	job_snapshot: Record<string, unknown>;
+	custom_jd: string | null;
+	title: string | null;
+	content: string;
+	status: string;
+	approved_at: string | null;
+	version: number;
+	created_at: string;
+	updated_at: string;
 }

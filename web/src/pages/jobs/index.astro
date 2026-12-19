@@ -3,7 +3,7 @@ import Layout from '../../layouts/Layout.astro';
 import JobFilters from '../../components/JobFilters.astro';
 import JobCard from '../../components/JobCard.astro';
 import Pagination from '../../components/Pagination.astro';
-import { fetchPublicJobs, getSiteOrigin } from '../../lib/api';
+import { fetchPublicJobs, getAppOrigin, getSiteOrigin } from '../../lib/api';
 import {
   EMPLOYMENT_LABELS,
   LEVEL_LABELS,
@@ -25,9 +25,26 @@ export const prerender = false;
 const origin = getSiteOrigin(Astro.url);
 const query = parseJobQuery(Astro.url.searchParams);
 const cleanPath = buildJobsPath(query);
-if (`${Astro.url.pathname}${Astro.url.search}` !== cleanPath) {
+const savedNotice = Astro.url.searchParams.get('saved') === '1';
+const saveErrorCode = Astro.url.searchParams.get('save_error') ?? '';
+const saveError = saveErrorCode
+  ? saveErrorCode === 'signin'
+    ? 'Sign in to save jobs to your tracker.'
+    : saveErrorCode === 'closed'
+      ? 'This listing is closed and cannot be saved.'
+      : 'Could not save this job. Try again.'
+  : '';
+const noticeParams = new URLSearchParams(Astro.url.searchParams);
+noticeParams.delete('saved');
+noticeParams.delete('save_error');
+const noticeQuery = noticeParams.toString();
+const currentWithoutNotice = `${Astro.url.pathname}${noticeQuery ? `?${noticeQuery}` : ''}`;
+if (currentWithoutNotice !== cleanPath) {
   return Astro.redirect(cleanPath, 302);
 }
+const appOrigin = getAppOrigin();
+const appLoginHref = appOrigin ? `${appOrigin}/login?next=%2Ftracker` : null;
+const openTrackerHref = appOrigin ? `${appOrigin}/tracker` : '/jobs';
 let allJobs: PublicJob[] = [];
 let loadError = false;
 try {
@@ -110,6 +127,20 @@ const retryHref = `${Astro.url.pathname}${Astro.url.search}`;
         Filter the board below or search by role, skill, company, or city.
       </p>
     </header>
+
+    {savedNotice && (
+      <p role="status" class="mt-6 rounded-[10px] border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-3 text-sm font-medium text-[#065F46]">
+        Saved to your tracker. <a href={openTrackerHref} class="font-semibold underline underline-offset-2">Open tracker</a>
+      </p>
+    )}
+    {saveError && (
+      <p role="alert" class="mt-6 rounded-[10px] border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-sm font-medium text-[#92400E]">
+        {saveError}
+        {saveErrorCode === 'signin' && appLoginHref && (
+          <> <a href={appLoginHref} class="font-semibold underline underline-offset-2">Sign in</a></>
+        )}
+      </p>
+    )}
 
     <div class="mt-6">
       <JobFilters query={query} allJobs={allJobs} />

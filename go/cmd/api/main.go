@@ -190,12 +190,18 @@ func main() {
 				}
 				webhook.RegisterRoutes(mux)
 			}
+			appBaseURL := authCfg.BaseURL
+			if appBaseURL == "" {
+				appBaseURL = strings.TrimRight(strings.TrimSpace(os.Getenv("PUBLIC_APP_ORIGIN")), "/")
+			}
 			core.RegisterRoutes(mux, core.Deps{
 				Auth:               authHandler,
 				Store:              coreStore,
 				Jobs:               jobResolver,
 				Storage:            objectStorage,
 				ParserVersion:      parserVersion,
+				AppBaseURL:         appBaseURL,
+				EmailFrom:          authCfg.EmailFrom,
 				Logger:             logger,
 				Metrics:            metrics,
 				Limits:             core.LoadLimits(),

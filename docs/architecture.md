@@ -25,7 +25,7 @@ Loker is a public job-seeking app for Indonesia, started from the existing Loker
 Public site. Astro 7 (Astro pages, SSR/static per route) + Svelte 5 islands + Tailwind CSS v4, managed and run with Bun. Content-heavy public pages (landing, jobs list/detail, companies) stay server-rendered with minimal JS for SEO; landing-page animation is isolated to a dedicated Svelte/GSAP layer (respect `prefers-reduced-motion` and performance budgets). `@astrojs/node` standalone adapter is wired; `bun run build` produces `dist/server/entry.mjs` (verified local + container).
 
 ### App — SvelteKit (`app/`)
-Authenticated workspace, app-first: SvelteKit 3 + Svelte 5 + Tailwind CSS v4, Bun, `@sveltejs/adapter-node`. Owns login/onboarding, Bank Profil chat, Resume Studio, Daily Picks, saved jobs/tracker, and settings. Nested layouts, auth guards, shared client state, form actions, and drawer/diff-card UI belong here rather than in Astro islands. Go API remains the system of record and auth/session owner. Built and verified with `bun run check && bun run build`; default adapter-node output is tested with Bun/Node in deployment work.
+Authenticated workspace, app-first: SvelteKit 3 + Svelte 5 + Tailwind CSS v4, Bun, `@sveltejs/adapter-node`. Owns login/onboarding, Bank Profil chat, Resume Studio, Daily Picks, saved jobs/tracker (stage board, notes, reminders, timeline history), and settings. Nested layouts, auth guards, shared client state, form actions, and drawer/diff-card UI belong here rather than in Astro islands. Go API remains the system of record and auth/session owner. Built and verified with `bun run check && bun run build`; default adapter-node output is tested with Bun/Node in deployment work.
 
 ### Motion
 See [`motion.md`](motion.md): expressive GSAP/ScrollTrigger on landing only; fast, purposeful 150–250ms micro-interactions in `app/`; `prefers-reduced-motion` mandatory.
@@ -34,7 +34,7 @@ See [`motion.md`](motion.md): expressive GSAP/ScrollTrigger on landing only; fas
 `packages/ui` can hold Svelte 5 primitives and design tokens shared by `web/` and `app/` once both have real screens; avoid premature coupling before the first beta screens exist.
 
 ### Go API (`go/`)
-System of record for app auth/session and CRUD. Owns Google OAuth callback, magic-link verification, rate limits, user/profile/preferences, job read API, CV metadata, application tracker, and writes approved facts to `resume_facts` (including approving/rejecting `app.fact_proposal` candidates). Exposes `/healthz`. Queue contract: [`cv-parsing.md`](cv-parsing.md).
+System of record for app auth/session and CRUD. Owns Google OAuth callback, magic-link verification, rate limits, user/profile/preferences, job read API, CV metadata, saved jobs, application tracker (timeline events, idempotent stage updates, opt-in reminder scheduling), and writes approved facts to `resume_facts` (including approving/rejecting `app.fact_proposal` candidates). Exposes `/healthz`. Queue contract: [`cv-parsing.md`](cv-parsing.md).
 
 ### Python AI service + worker (`python/`)
 One Python codebase, two processes:

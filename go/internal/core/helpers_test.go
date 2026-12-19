@@ -258,6 +258,7 @@ func newTestEnv(t *testing.T, opts ...func(*testOptions)) *testEnv {
 		Logger:  logger,
 	})
 	store := NewStore(db)
+	store.now = o.clock.Now
 	var coreStorage ObjectStorage = objectStore
 	if o.storage != nil {
 		coreStorage = o.storage
@@ -271,6 +272,8 @@ func newTestEnv(t *testing.T, opts ...func(*testOptions)) *testEnv {
 		Jobs:          o.resolver,
 		Storage:       coreStorage,
 		ParserVersion: o.parserVersion,
+		AppBaseURL:    "https://app.example.test",
+		EmailFrom:     "noreply@mail.example.test",
 		Logger:        logger,
 		Limits:        o.limits,
 		Now:           o.clock.Now,

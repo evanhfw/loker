@@ -43,6 +43,8 @@ type Deps struct {
 	Jobs          JobResolver
 	Storage       ObjectStorage
 	ParserVersion string
+	AppBaseURL    string
+	EmailFrom     string
 	// DisableReportRoute lets the public jobs API own POST /v1/jobs/{slug}/report
 	// (issue #11 public report + ELT tombstone flow); core tests can keep exercising
 	// the authenticated handler directly.
@@ -81,6 +83,9 @@ func NewHandler(deps Deps) *Handler {
 	parserVersion := strings.TrimSpace(deps.ParserVersion)
 	if parserVersion == "" {
 		parserVersion = "rules-v1"
+	}
+	if deps.Store != nil {
+		deps.Store.SetReminderConfig(deps.AppBaseURL, deps.EmailFrom)
 	}
 	return &Handler{
 		auth:          deps.Auth,
@@ -149,6 +154,9 @@ var routes = []routeSpec{
 	{http.MethodGet, "/v1/me/applications/{id}", false, (*Handler).handleGetApplication},
 	{http.MethodPatch, "/v1/me/applications/{id}", true, (*Handler).handlePatchApplication},
 	{http.MethodDelete, "/v1/me/applications/{id}", true, (*Handler).handleDeleteApplication},
+	{http.MethodGet, "/v1/me/applications/{id}/events", false, (*Handler).handleListApplicationEvents},
+	{http.MethodGet, "/v1/me/tailored-resumes/{id}", false, (*Handler).handleGetTailoredResume},
+	{http.MethodGet, "/v1/me/cover-letters/{id}", false, (*Handler).handleGetCoverLetter},
 	{http.MethodGet, "/v1/me/export", false, (*Handler).handleExport},
 	{http.MethodPost, "/v1/jobs/{slug}/report", false, (*Handler).handleReportClosed},
 }
@@ -1113,23 +1121,69 @@ func (h *Handler) handleDeleteApplication(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (h *Handler) handleListApplicationEvents(w http.ResponseWriter, r *http.Request, user auth.User) {
+	id, ok := validatePathID(w, r)
+	if !ok {
+		return
+	}
+	limit, offset, err := parsePagination(r)
+	if err != nil {
+		writeValidation(w, err)
+		return
+	}
+	events, total, err := h.store.ListApplicationEvents(r.Context(), user.ID, id, limit, offset)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page(events, limit, offset, total))
+}
+
+func (h *Handler) handleGetTailoredResume(w http.ResponseWriter, r *http.Request, user auth.User) {
+	id, ok := validatePathID(w, r)
+	if !ok {
+		return
+	}
+	resume, err := h.store.GetTailoredResume(r.Context(), user.ID, id)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, resume)
+}
+
+func (h *Handler) handleGetCoverLetter(w http.ResponseWriter, r *http.Request, user auth.User) {
+	id, ok := validatePathID(w, r)
+	if !ok {
+		return
+	}
+	letter, err := h.store.GetCoverLetter(r.Context(), user.ID, id)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, letter)
+}
+
 func (h *Handler) handleExport(w http.ResponseWriter, r *http.Request, user auth.User) {
-	profile, prefs, facts, cvs, saved, apps, tailored, reports, err := h.store.Export(r.Context(), user.ID)
+	bundle, err := h.store.Export(r.Context(), user.ID)
 	if err != nil {
 		h.writeStoreError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, ExportResponse{
-		User:            user,
-		Profile:         profile,
-		Preferences:     prefs,
-		Facts:           facts,
-		CVs:             cvs,
-		SavedJobs:       saved,
-		Applications:    apps,
-		TailoredResumes: tailored,
-		CloseReports:    reports,
-		ExportedAt:      h.now().UTC(),
+		User:              user,
+		Profile:           bundle.Profile,
+		Preferences:       bundle.Preferences,
+		Facts:             bundle.Facts,
+		CVs:               bundle.CVs,
+		SavedJobs:         bundle.SavedJobs,
+		Applications:      bundle.Applications,
+		ApplicationEvents: bundle.ApplicationEvents,
+		TailoredResumes:   bundle.TailoredResumes,
+		CoverLetters:      bundle.CoverLetters,
+		CloseReports:      bundle.CloseReports,
+		ExportedAt:        h.now().UTC(),
 	})
 }
 
