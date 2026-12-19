@@ -68,7 +68,8 @@ Check which host service/container owns port `18000` (or the OVMS unit/process o
 - Restart the OVMS service/container using the host's existing unit/command; do not publish port `18000` publicly and do not move model serving to sumo-jkt.
 - Verify `/v1/models` responds and a small test embedding request succeeds from z6 (never paste job/CV text into logs).
 - If GPU/model loading fails repeatedly, stop retrying in a loop and escalate to the owner. App-side retries should back off; avoid queue storms. Check `OVMS_ENDPOINT` in the runtime env file still points at the private z6 endpoint.
-- While OVMS is down, public job browsing should continue; matching/embedding-dependent features may fail or retry. Record impact in the incident issue.
+- While OVMS is down, public job browsing should continue; matching/embedding-dependent features may fail or retry. The z6 batch sync (`loker-embed.timer` -> `loker-pipeline embed`) retries with backoff, records a failed `loker_vectors.sync_run`, keeps previous vectors, sends Telegram `embedding_sync_failed` (deduped hourly), and catches up on the next 15-minute run; sumo web/API read only local vectors and never call OVMS per request. Record impact in the incident issue and check `sync_run` lag after recovery.
+- The OVMS endpoint must stay on `127.0.0.1:18000` on z6; from sumo, benchmark only through a private tailnet SSH local-forward (see [`../embeddings.md`](../embeddings.md)). Never paste job/profile text into benchmark or diagnostic commands.
 
 ## Queue stuck
 

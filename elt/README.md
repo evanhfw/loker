@@ -32,6 +32,7 @@ sumber (39 aktif: portal Indonesia, Workday CWS, Lever/Workable/SmartRecruiters,
 | tiap jam ± 5m | systemd user timer `loker-enrich.timer` | `loker-pipeline enrich --source linkedin --limit 10` | isi `description` + metadata LinkedIn dari guest jobPosting API (10 job/jam via rate limit 0.03 rps di config) |
 | 08:00 | Hermes cron `2022dec24780` (`scripts/loker_fetch.py` wrapper) | `loker-pipeline digest` | sync config, load verdicts baru, ingest tier discovery, dbt build, emit (tulis `sessions/<id>.json` + stdout), check-alerts. Agen Hermes lalu menulis digest & verdicts. |
 | 09:00 | Hermes cron `6e95883a7e72` | `lokerctl watch list --due --json` | reminder daftar (tidak berubah). |
+| tiap 15 menit | systemd user timer `loker-embed.timer` | `loker-pipeline embed` | batch embedding job publik aktif + profil via OVMS lokal z6 (`127.0.0.1:18000`), cache by `content_hash`/model/version, upsert idempoten ke `loker_vectors` di app DB sumo lewat `LOKER_VECTORS_DSN` (Tailscale/SSH), alert Telegram saat gagal. Detail: [`docs/embeddings.md`](../docs/embeddings.md). |
 
 Digest sore 17:00 (`9031706b1376`) sudah di-pause. Prompt digest pagi tidak lagi menyuruh
 supplement browser; semua sumber (LinkedIn & JobStreet) sudah masuk dari pipeline.
@@ -43,7 +44,8 @@ Role: `loker_etl` (owner, ditulis pipeline), `loker_web` (SELECT gold + ops, unt
 lihat [`docs/public-job-contract.md`](../docs/public-job-contract.md) dan
 [`docs/database.md`](../docs/database.md)).
 Env/DSN: `~/.config/loker-pipeline/env` (host-local, mode 600, tidak di-commit; berisi `LOKER_PG_*`,
-`LOKER_WEB_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SSL_CERT_FILE`). Tidak ada
+`LOKER_WEB_PASSWORD`, `LOKER_VECTORS_DSN`, `OVMS_MODEL`, `OVMS_MODEL_VERSION`,
+`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SSL_CERT_FILE`). Tidak ada
 `.env`, `dbt/.user.yml`, `dbt/target`, atau `dbt/logs` yang disimpan di repo; handling secret
 `pg-shared` tidak berubah.
 
@@ -129,6 +131,9 @@ uv run loker-pipeline load-verdicts
 uv run loker-pipeline prune --days 21
 uv run loker-pipeline check-alerts
 uv run loker-pipeline alert-test         # kirim 1 pesan Telegram test
+uv run loker-pipeline embed              # sync embedding job publik + profil -> loker_vectors (sumo)
+uv run loker-pipeline embed --scope jobs # hanya job / --scope profiles
+uv run loker-pipeline embed-benchmark --samples 5 --batch-size 1  # health + sample latency OVMS
 ```
 
 Env file dibaca otomatis oleh CLI. uv-managed Python di NixOS butuh
@@ -188,8 +193,8 @@ ke daftar dump harian; retensi 14 hari di `~/docker/pg-shared/backup/daily/`.
 
 - Runtime live: `~/developer/personal/loker/elt` (virtualenv `.venv` dibuat dengan `uv sync`).
 - Unit source di `elt/systemd/` (`loker-nightly.service`, `loker-enrich.service`,
-  `loker-nightly.timer`, `loker-enrich.timer`, `loker-pg-tunnel.service`); salinan terpasang di
-  `~/.config/systemd/user/`.
+  `loker-embed.service`, `loker-nightly.timer`, `loker-enrich.timer`, `loker-embed.timer`,
+  `loker-pg-tunnel.service`); salinan terpasang di `~/.config/systemd/user/`.
 - Env/DSN tetap host-local `~/.config/loker-pipeline/env` (mode 600); tidak ada config lokal
   yang disalin dari repo lama.
 - Repo lama `evanhfw/loker-pipeline` ditandai legacy-private (disimpan selama rollback window);
@@ -210,13 +215,17 @@ cp -a ~/.config/systemd/user/loker-nightly.service \
       ~/.config/systemd/user/loker-nightly.timer \
       ~/.config/systemd/user/loker-enrich.timer \
       ~/.config/systemd/user/loker-units-pre-cutover/
-cp systemd/loker-nightly.service systemd/loker-enrich.service \
-   systemd/loker-nightly.timer systemd/loker-enrich.timer \
+cp systemd/loker-nightly.service systemd/loker-enrich.service systemd/loker-embed.service \
+   systemd/loker-nightly.timer systemd/loker-enrich.timer systemd/loker-embed.timer \
    ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now loker-nightly.timer loker-enrich.timer
-systemctl --user list-timers loker-nightly.timer loker-enrich.timer
+systemctl --user enable --now loker-nightly.timer loker-enrich.timer loker-embed.timer
+systemctl --user list-timers loker-nightly.timer loker-enrich.timer loker-embed.timer
 ```
+
+Embedding sync butuh `LOKER_VECTORS_DSN` (role `loker_embed_sync*` via Tailscale/SSH) dan
+`db/migrations/0003_embeddings.sql` sudah diterapkan di app DB sumo; OVMS tetap lokal
+`127.0.0.1:18000`. Lihat [`docs/embeddings.md`](../docs/embeddings.md).
 
 ### Safe shard/test sebelum nightly berikutnya
 
