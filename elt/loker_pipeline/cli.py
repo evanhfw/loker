@@ -105,11 +105,13 @@ def cmd_nightly(args):
     conn = _connect()
     try:
         with db.advisory_lock(conn):
+            run_id = None
             try:
                 sync_config(conn)
                 verdicts.load_verdicts(conn)
                 ing = ingest.run_ingest(conn, "nightly", only_source=args.only_source,
                                         limit_queries=args.limit_queries)
+                run_id = ing["run_id"]
                 reports = freshness.process_close_reports(conn)
                 expired = ingest.expire_update(conn)
                 sw = {} if args.skip_sweep else ingest.run_sweep(conn, budget=args.sweep_budget)
@@ -117,10 +119,16 @@ def cmd_nightly(args):
                 zombies = ingest.zombie_update(conn)
                 ex = {} if args.skip_extract else extract.run_extract(conn)
                 _dbt_build()
-                coverage_snapshot = coverage.capture_snapshot(conn, run_id=ing["run_id"])
+                coverage_snapshot = coverage.capture_snapshot(conn, run_id=run_id)
                 pr = ingest.prune_raw(conn, retention_days=args.prune_days)
                 metrics = freshness.write_metrics(conn, sweep_meta=sw or None)
-                fired = alerts.check_alerts(conn, run_id=ing["run_id"])
+                fired = alerts.check_alerts(conn, run_id=run_id)
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "UPDATE ops.run SET finished_at=now(), status='ok' WHERE run_id=%s",
+                        (run_id,),
+                    )
+                conn.commit()
                 print(json.dumps({"ingest": ing, "reports": reports, "expired": expired,
                                   "sweep": sw, "stale": stales, "zombies": zombies,
                                   "extract": ex, "coverage_snapshot": coverage_snapshot,
@@ -128,6 +136,18 @@ def cmd_nightly(args):
                                   "metrics_path": metrics["path"], "alerts": fired},
                                  ensure_ascii=False, default=str))
             except Exception as e:
+                if run_id:
+                    try:
+                        conn.rollback()
+                        with conn.cursor() as cur:
+                            cur.execute(
+                                "UPDATE ops.run SET finished_at=now(), status='failed', "
+                                "errors=errors+1 WHERE run_id=%s",
+                                (run_id,),
+                            )
+                        conn.commit()
+                    except Exception:
+                        pass
                 try:
                     alerts.notify_failure(conn, "nightly_failed", str(e))
                 except Exception:
