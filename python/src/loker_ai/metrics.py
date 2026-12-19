@@ -132,6 +132,12 @@ class Metrics:
             ["service", "env"],
             registry=self.registry,
         )
+        self.abuse_events = Counter(
+            "loker_abuse_events_total",
+            "Abuse guardrail triggers by safe guardrail and outcome labels.",
+            ["service", "env", "guardrail", "outcome"],
+            registry=self.registry,
+        )
         self.llm_spend_cap.labels(service=self.service, env=self.env).set(0)
         self.email_sends = Counter(
             "loker_email_sends_total",
@@ -212,6 +218,14 @@ class Metrics:
 
     def set_llm_spend_cap(self, cap_usd: float) -> None:
         self.llm_spend_cap.labels(service=self.service, env=self.env).set(max(cap_usd, 0.0))
+
+    def record_abuse(self, guardrail: str, outcome: str) -> None:
+        self.abuse_events.labels(
+            service=self.service,
+            env=self.env,
+            guardrail=guardrail or "unknown",
+            outcome=outcome or "blocked",
+        ).inc()
 
     def record_llm_call(
         self,

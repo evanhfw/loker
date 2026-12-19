@@ -99,7 +99,7 @@ Responses:
 
 ## LLM spend kill-switch
 
-**Current state:** global daily cap/kill-switch configuration is tracked in [#25](https://github.com/evanhfw/loker/issues/25) and is not implemented in the skeleton yet. Immediate containment is to stop the LLM-calling services and, if abuse is suspected, revoke the provider key.
+**Current state:** guardrails from [#25](https://github.com/evanhfw/loker/issues/25) are implemented in `python/src/loker_ai/guardrails.py` and `config.py`: set `LLM_KILL_SWITCH=true` (or `LLM_DISABLED=true`) to block all LLM calls, set a positive global daily cap `LLM_SPEND_CAP_USD`, and tune per-user quotas with `CHAT_LIMIT`/`TAILOR_LIMIT`/`CV_PARSE_LIMIT`. Blocked calls emit safe `abuse guardrail triggered` logs and `loker_abuse_events_total{guardrail,outcome}` (no PII). Immediate containment is still to stop the LLM-calling services and, if abuse is suspected, revoke the provider key.
 
 On sumo-jkt (prod; use `-p loker-staging` for staging):
 
@@ -118,8 +118,8 @@ psql -h 127.0.0.1 -p 5433 -U loker_web_ro -d loker_app \
 To block spend beyond a stop:
 
 1. Rotate/revoke the LLM provider key (see credential checklist below), then edit the host `.env` with an editor (mode `600`) to remove/replace `LLM_API_KEY`; never echo the value. Restarting without a valid key stops new calls.
-2. When #25 lands, use its documented global daily cap and kill-switch variable names (update [`../env-inventory.md`](../env-inventory.md) and `.env.example`), set the kill switch in the host env, and restart `ai` + `worker`. Verify `/healthz` still responds and `llm_usage` stops increasing.
-3. Resume only after the owner sets/approves the budget: clear the kill switch/raise cap, restart `ai` + `worker`, verify new usage rows and dashboard metrics (#4), and check queue backlog drains slowly.
+2. Set `LLM_KILL_SWITCH=true` (or lower `LLM_SPEND_CAP_USD`) in the host env file (mode `600`) and restart `ai` + `worker`; see [`../security.md`](../security.md#guardrail-configuration) and [`../env-inventory.md`](../env-inventory.md). Verify `/healthz` still responds, `llm_usage` stops increasing, and `loker_abuse_events_total{guardrail="llm_kill_switch"}` increments.
+3. Resume only after the owner sets/approves the budget: clear the kill switch/raise cap to a positive `LLM_SPEND_CAP_USD`, restart `ai` + `worker`, verify new usage rows and dashboard metrics (#4), and check queue backlog drains slowly.
 
 ## Leaked credential checklist
 

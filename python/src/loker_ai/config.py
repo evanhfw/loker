@@ -224,3 +224,21 @@ def llm_spend_cap_usd(env: Mapping[str, str] | None = None) -> float:
     except ValueError:
         return 0.0
     return value if value > 0 else 0.0
+
+
+def llm_kill_switch(env: Mapping[str, str] | None = None) -> bool:
+    """Global LLM kill switch (LLM_KILL_SWITCH; LLM_DISABLED accepted as alias)."""
+    source = os.environ if env is None else env
+    return env_bool(source, "LLM_KILL_SWITCH", False) or env_bool(
+        source, "LLM_DISABLED", False
+    )
+
+
+def llm_user_quotas(env: Mapping[str, str] | None = None) -> dict[str, int]:
+    """Per-user daily quotas for chat/tailor/CV parse actions (0 disables an action)."""
+    source = os.environ if env is None else env
+    return {
+        "chat": _int_env(source, "CHAT_LIMIT", 60, minimum=1),
+        "tailor": _int_env(source, "TAILOR_LIMIT", 20, minimum=1),
+        "cv_parse": _int_env(source, "CV_PARSE_LIMIT", 10, minimum=1),
+    }

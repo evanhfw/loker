@@ -727,6 +727,16 @@ func (h *Handler) handleAccountDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Delete private objects first; if object cleanup fails, fail closed and
+	// keep the account so the user can retry instead of leaving orphaned bytes.
+	if h.storage != nil {
+		if err := h.storage.DeleteUserObjects(r.Context(), user.ID); err != nil {
+			h.logger.ErrorContext(r.Context(), "account object deletion failed",
+				"error_type", fmt.Sprintf("%T", err))
+			writeAuthJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "could not delete account data"})
+			return
+		}
+	}
 	if err := h.store.RequestAccountDeletion(r.Context(), user.ID, h.now()); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			writeAuthJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
@@ -736,38 +746,10 @@ func (h *Handler) handleAccountDelete(w http.ResponseWriter, r *http.Request) {
 		writeAuthJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not request deletion"})
 		return
 	}
-	if h.storage != nil {
-		if err := h.storage.DeleteUserObjects(r.Context(), user.ID); err != nil {
-			h.logger.ErrorContext(r.Context(), "account object deletion failed",
-				"error_type", fmt.Sprintf("%T", err))
-		}
-	}
 	h.clearCookies(w)
-	link := strings.TrimRight(h.cfg.BaseURL, "/")
-	if link != "" {
-		link += "/settings#email"
-	}
-	notice, noticeErr := email.RenderAccountSecurityNotice(email.AccountNoticeData{
-		Title: "Account deletion requested",
-		Body:  "Your Loker account is scheduled for deletion and all active sessions have been signed out. If you did not request this, contact support immediately.",
-		Link:  link,
-		CTA:   "Open Loker settings",
-	})
-	if noticeErr != nil {
-		h.logError(r, "render account deletion email failed", noticeErr)
-	} else if sendErr := h.email.Send(r.Context(), email.Message{
-		From:           h.cfg.EmailFrom,
-		To:             user.Email,
-		Subject:        notice.Subject,
-		Text:           notice.Text,
-		HTML:           notice.HTML,
-		Template:       email.TemplateAccountSecurity,
-		UserID:         user.ID,
-		IdempotencyKey: "account_security:deletion:" + user.ID,
-	}); sendErr != nil {
-		h.logError(r, "send account deletion email failed", sendErr)
-	}
-	h.logger.InfoContext(r.Context(), "account deletion requested")
+	// The account is purged immediately, so no post-deletion outbox row or
+	// security notice is enqueued (it would either leak deleted PII or fail FK).
+	h.logger.InfoContext(r.Context(), "account deletion completed")
 	writeAuthJSON(w, http.StatusAccepted, map[string]string{"status": "pending_deletion"})
 }
 

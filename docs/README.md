@@ -13,6 +13,7 @@
 - [`email.md`](email.md) — transactional email provider decision (Resend), sending-domain SPF/DKIM/DMARC setup, outbox/unsubscribe/suppression contract, staging capture mode, metrics/logs and live verification runbook.
 - [`deployment.md`](deployment.md) — staging/production Compose deploy, promotion, rollback, routing and resource budget.
 - [`observability.md`](observability.md) — OTLP endpoints, telemetry env vars, metrics/log/alert catalog, dashboard provisioning, local disable.
+- [`security.md`](security.md) — threat model, XSS/prompt-injection/upload/quota guardrails, privacy lifecycle, PII redaction, and staging security checklist ([`../SECURITY.md`](../SECURITY.md) reporting path).
 - [`object-storage.md`](object-storage.md) — private Cloudflare R2 buckets, keys/presigned URLs, lifecycle/CORS, and encrypted offsite backups.
 - [`runbooks/deploy.md`](runbooks/deploy.md) — build, staging auto-deploy, production promotion by SHA, health checks, rollback.
 - [`runbooks/backup-restore.md`](runbooks/backup-restore.md) — pg-shared dump location/timer, scratch restore test, R2 encrypted offsite backup/restore.

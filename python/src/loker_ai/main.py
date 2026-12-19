@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Response
 
 from .config import llm_spend_cap_usd
+from .guardrails import GuardConfig, LLMGuard
 from .metrics import Metrics
 from .middleware import RequestMetricsMiddleware
 from .telemetry import TelemetryState, sanitize_server_span, setup_telemetry
@@ -54,6 +55,11 @@ def create_app(
     app = FastAPI(title="Loker AI", version=state.config.version, lifespan=lifespan)
     app.state.telemetry = state
     app.state.metrics = app_metrics
+    app.state.llm_guard = LLMGuard(
+        GuardConfig.from_env(),
+        metrics=app_metrics,
+        logger=logger,
+    )
 
     # Added before OTel instrumentation so the tracing middleware wraps requests
     # and active-span trace IDs are available to request logs.

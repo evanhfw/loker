@@ -311,6 +311,78 @@ func TestCVStoragePresignDeleteAndAccountDeletion(t *testing.T) {
 	env.assertLogsSafe(t, alice.Email, bob.Email, key, secondKey)
 }
 
+func TestAccountDeletionPurgesAllUserRows(t *testing.T) {
+	env := newTestEnv(t)
+	alice := env.createUser("purge-alice@example.test")
+	bob := env.createUser("purge-bob@example.test")
+	cv := createCVAPI(t, env, alice, validCVBody(alice.ID, "alice.pdf"))
+	createFactAPI(t, env, alice, map[string]any{"kind": "skill", "title": "SQL", "skills": []string{"SQL"}})
+	insertProposal(t, env, alice.ID, cv.ID, "skill", map[string]any{"title": "Go"})
+	requireStatus(t, env.do(&alice, http.MethodPatch, "/v1/me", map[string]any{"version": 1, "full_name": "Alice Purge"}), http.StatusOK)
+	requireStatus(t, env.do(&alice, http.MethodPatch, "/v1/me/preferences", map[string]any{"version": 1, "preferred_location": "Jakarta"}), http.StatusOK)
+	requireStatus(t, env.do(&alice, http.MethodPost, "/v1/me/saved-jobs", map[string]any{"job_key": 7}), http.StatusCreated)
+	requireStatus(t, env.do(&alice, http.MethodPost, "/v1/me/applications", map[string]any{"job_key": 7}), http.StatusCreated)
+	insertTailoredResume(t, env, alice.ID, "Tailored")
+	createFactAPI(t, env, bob, map[string]any{"kind": "skill", "title": "Bob SQL", "skills": []string{"SQL"}})
+
+	statements := []string{
+		`INSERT INTO app.cover_letter (user_id, job_key, content) VALUES ($1::uuid, 7, 'Letter')`,
+		`INSERT INTO app.daily_pick (user_id, job_key, pick_date) VALUES ($1::uuid, 7, '2026-12-19')`,
+		`INSERT INTO app.queue_job (user_id, kind, payload) VALUES ($1::uuid, 'cv_parse', '{"cv_document_id":"x"}'::jsonb)`,
+		`INSERT INTO app.llm_usage (user_id, provider, model, operation, cost_micros) VALUES ($1::uuid, 'test', 'test-model', 'chat', 10)`,
+		`INSERT INTO app.email_outbox (user_id, to_email, template, subject, payload) VALUES ($1::uuid, 'purge-alice@example.test', 'magic_link', 'subject', '{"to":"purge-alice@example.test"}'::jsonb)`,
+		`INSERT INTO app.email_suppression (email, reason, user_id) VALUES ('purge-alice@example.test', 'manual', $1::uuid)`,
+		`INSERT INTO app.close_report (user_id, job_key, reason) VALUES ($1::uuid, 7, 'closed')`,
+	}
+	for _, stmt := range statements {
+		if _, err := env.db.Exec(stmt, alice.ID); err != nil {
+			t.Fatalf("seed %q: %v", stmt, err)
+		}
+	}
+	requireStatus(t, env.do(&alice, http.MethodPost, "/v1/auth/account/delete", nil), http.StatusAccepted)
+
+	for _, table := range []string{
+		"users", "sessions", "user_profile", "job_preference", "cv_document",
+		"fact_bank_item", "fact_proposal", "tailored_resume", "cover_letter",
+		"saved_job", "application", "daily_pick", "queue_job", "llm_usage",
+		"close_report",
+	} {
+		column := "user_id"
+		if table == "users" {
+			column = "id"
+		}
+		var count int
+		if err := env.db.QueryRow(
+			`SELECT count(*) FROM app.`+table+` WHERE `+column+` = $1::uuid`, alice.ID,
+		).Scan(&count); err != nil {
+			t.Fatalf("count %s: %v", table, err)
+		}
+		if count != 0 {
+			t.Fatalf("%s still has %d rows for deleted user", table, count)
+		}
+	}
+	for table, column := range map[string]string{
+		"email_outbox":      "to_email",
+		"email_suppression": "email",
+	} {
+		var count int
+		if err := env.db.QueryRow(
+			`SELECT count(*) FROM app.`+table+` WHERE lower(`+column+`) = lower($1)`,
+			alice.Email,
+		).Scan(&count); err != nil {
+			t.Fatalf("count %s by email: %v", table, err)
+		}
+		if count != 0 {
+			t.Fatalf("%s still has %d rows for deleted email", table, count)
+		}
+	}
+	var bobFacts int
+	if err := env.db.QueryRow(`SELECT count(*) FROM app.fact_bank_item WHERE user_id = $1::uuid`, bob.ID).Scan(&bobFacts); err != nil || bobFacts != 1 {
+		t.Fatalf("bob data affected: count=%d err=%v", bobFacts, err)
+	}
+	env.assertLogsSafe(t, alice.Email, bob.Email, "Alice Purge", "Tailored")
+}
+
 func TestCVMetadataQuotaRateLimitAndSoftDelete(t *testing.T) {
 	env := newTestEnv(t)
 	alice := env.createUser("alice@example.test")

@@ -1,7 +1,9 @@
 from loker_ai.config import (
     cv_delete_raw_after_parse,
     cv_parser_version,
+    llm_kill_switch,
     llm_spend_cap_usd,
+    llm_user_quotas,
     load_config,
     normalize_env,
     worker_lease_seconds,
@@ -72,6 +74,15 @@ def test_llm_spend_cap_parsing():
     assert llm_spend_cap_usd({"LLM_SPEND_CAP_USD": "-1"}) == 0.0
     assert llm_spend_cap_usd({"LLM_SPEND_CAP_USD": "bad"}) == 0.0
     assert llm_spend_cap_usd({}) == 0.0
+    assert llm_kill_switch({"LLM_KILL_SWITCH": "true"}) is True
+    assert llm_kill_switch({"LLM_DISABLED": "1"}) is True
+    assert llm_kill_switch({}) is False
+    assert llm_user_quotas({}) == {"chat": 60, "tailor": 20, "cv_parse": 10}
+    assert llm_user_quotas({"CHAT_LIMIT": "4", "TAILOR_LIMIT": "5", "CV_PARSE_LIMIT": "6"}) == {
+        "chat": 4,
+        "tailor": 5,
+        "cv_parse": 6,
+    }
 
 
 def test_worker_and_cv_config_parsing():

@@ -20,6 +20,7 @@ import (
 
 	"github.com/evanhfw/loker/go/internal/auth"
 	"github.com/evanhfw/loker/go/internal/storage"
+	"github.com/evanhfw/loker/go/internal/telemetry"
 )
 
 // JobResolver resolves a public job slug to its numeric job_key.
@@ -47,6 +48,7 @@ type Deps struct {
 	// the authenticated handler directly.
 	DisableReportRoute bool
 	Logger             *slog.Logger
+	Metrics            *telemetry.Metrics
 	Limits             Limits
 	Now                func() time.Time
 }
@@ -59,6 +61,7 @@ type Handler struct {
 	storage       ObjectStorage
 	parserVersion string
 	logger        *slog.Logger
+	metrics       *telemetry.Metrics
 	limiter       *Limiter
 	limits        Limits
 	now           func() time.Time
@@ -86,9 +89,18 @@ func NewHandler(deps Deps) *Handler {
 		storage:       deps.Storage,
 		parserVersion: parserVersion,
 		logger:        logger,
+		metrics:       deps.Metrics,
 		limiter:       NewLimiter(limits),
 		limits:        limits,
 		now:           now,
+	}
+}
+
+func (h *Handler) logAbuse(r *http.Request, guardrail, outcome string) {
+	h.logger.WarnContext(r.Context(), "abuse guardrail triggered",
+		"guardrail", guardrail, "outcome", outcome)
+	if h.metrics != nil {
+		h.metrics.RecordAbuse(guardrail, outcome)
 	}
 }
 
@@ -691,6 +703,13 @@ func (h *Handler) handleUploadCV(w http.ResponseWriter, r *http.Request, user au
 		return
 	}
 	if !h.limiter.Allow(user.ID, actionCVUpload, h.now()) {
+		h.logAbuse(r, "cv_upload", "rate_limited")
+		w.Header().Set("Retry-After", strconv.Itoa(h.limiter.RetryAfter()))
+		writeError(w, http.StatusTooManyRequests, "rate limit exceeded")
+		return
+	}
+	if !h.limiter.Allow(user.ID, actionCVParse, h.now()) {
+		h.logAbuse(r, "cv_parse", "rate_limited")
 		w.Header().Set("Retry-After", strconv.Itoa(h.limiter.RetryAfter()))
 		writeError(w, http.StatusTooManyRequests, "rate limit exceeded")
 		return
@@ -701,6 +720,7 @@ func (h *Handler) handleUploadCV(w http.ResponseWriter, r *http.Request, user au
 		return
 	}
 	if active >= h.limits.CVActiveQuota {
+		h.logAbuse(r, "cv_quota", "quota_exceeded")
 		writeError(w, http.StatusTooManyRequests, "cv quota exceeded")
 		return
 	}
@@ -748,6 +768,7 @@ func (h *Handler) handleCreateCV(w http.ResponseWriter, r *http.Request, user au
 		return
 	}
 	if !h.limiter.Allow(user.ID, actionCVUpload, h.now()) {
+		h.logAbuse(r, "cv_upload", "rate_limited")
 		w.Header().Set("Retry-After", strconv.Itoa(h.limiter.RetryAfter()))
 		writeError(w, http.StatusTooManyRequests, "rate limit exceeded")
 		return
@@ -758,6 +779,7 @@ func (h *Handler) handleCreateCV(w http.ResponseWriter, r *http.Request, user au
 		return
 	}
 	if active >= h.limits.CVActiveQuota {
+		h.logAbuse(r, "cv_quota", "quota_exceeded")
 		writeError(w, http.StatusTooManyRequests, "cv quota exceeded")
 		return
 	}
@@ -1125,6 +1147,7 @@ func (h *Handler) handleReportClosed(w http.ResponseWriter, r *http.Request, use
 		return
 	}
 	if !h.limiter.Allow(user.ID, actionReport, h.now()) {
+		h.logAbuse(r, "close_report", "rate_limited")
 		w.Header().Set("Retry-After", strconv.Itoa(h.limiter.RetryAfter()))
 		writeError(w, http.StatusTooManyRequests, "rate limit exceeded")
 		return

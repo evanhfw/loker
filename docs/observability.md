@@ -90,6 +90,9 @@ JSON logs continue to work and no network export is attempted.
   - `loker_llm_calls_total{model,status}`, `loker_llm_tokens_total{model,token_type}`,
     `loker_llm_call_duration_seconds{model}`, `loker_llm_cost_usd_total{model}`,
     `loker_llm_spend_cap_usd` (Python AI)
+  - `loker_abuse_events_total{guardrail,outcome}` (Go API + Python AI; safe labels
+    such as `cv_upload`/`rate_limited`, `llm_kill_switch`/`blocked`,
+    `llm_spend_cap`/`exceeded`, `llm_user_quota`/`quota_exceeded`; never PII)
   - ELT freshness (`loker-pipeline metrics`, optional textfile via `LOKER_ELT_METRICS_PATH`):
     `loker_elt_jobs_total{status}`, `loker_elt_closed_total`, `loker_elt_stale_ratio`,
     `loker_elt_public_active`, `loker_elt_expired_active`, `loker_elt_sweep_closed_total`,
@@ -108,7 +111,13 @@ JSON logs continue to work and no network export is attempted.
   links, API keys and webhook secrets.
 - **Log fields**: `time`, `level`, `msg`, `service`, `env`, `version`,
   `trace_id`, `span_id`, plus allowlisted safe fields (method, route, status,
-  duration, error type, safe identifiers).
+  duration, error type, safe identifiers, `guardrail`/`outcome`).
+- **Redaction helpers**: Go `go/internal/telemetry/redact.go`, Python
+  `python/src/loker_ai/redaction.py`, web `web/src/lib/server/redaction.ts`,
+  and app `app/src/lib/server/redaction.ts` drop sensitive keys and redact
+  emails/bearer tokens/API-key forms in log messages and string fields before
+  writing JSON. See [`security.md`](security.md#security-checklist-staging-sign-off)
+  for the telemetry PII review checklist.
 
 ### No PII or secrets in telemetry
 
