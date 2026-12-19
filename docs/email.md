@@ -85,8 +85,9 @@ Migration `db/migrations/0008_email_provider.sql` adds to `app.email_outbox`:
 | `payload` | Rendered JSON: `{"from","to","text","html","headers"?}`; worker sends it as stored. |
 | `provider_message_id` / `sent_at` / `last_error` | Provider id or safe error code (`http_503`, `staging_recipient_blocked`, `suppressed_bounce`, ...). Never stores tokens or raw provider responses. |
 
-The Go API writes rendered rows through `internal/email.OutboxSender`. The
-Python worker drains `app.email_outbox` each tick with `FOR UPDATE SKIP LOCKED`
+The Go API writes rendered rows through `internal/email.OutboxSender` (and
+`email.Enqueue` for scheduled tracker reminders inside the application
+transaction). The Python worker drains `app.email_outbox` each tick with `FOR UPDATE SKIP LOCKED`
 and the same lease/recovery pattern as `app.queue_job`. Provider retries reuse
 the same `Idempotency-Key` header; Resend deduplicates retried sends for up to
 24 hours, and the unique outbox key prevents duplicate rows forever.
@@ -96,7 +97,7 @@ the same `Idempotency-Key` header; Resend deduplicates retried sends for up to
 | Reason | Effect |
 | --- | --- |
 | `bounce`, `complaint`, `manual` | Blocks all templates for the address. Recorded by the Resend webhook (`email.bounced` / `email.complained`) after Svix signature verification. |
-| `unsubscribe` | Blocks `daily_picks_digest` only; magic-link and account/security mail still deliver. Created by the signed unsubscribe endpoint. Re-enabling `daily_picks_cadence` to `daily`/`weekly` clears this row. |
+| `unsubscribe` | Blocks marketing/tracker mail (`daily_picks_digest`, `application_reminder`); magic-link and account/security mail still deliver. Created by the signed unsubscribe endpoint. Re-enabling `daily_picks_cadence` to `daily`/`weekly` clears this row. |
 
 ## Templates and links
 
@@ -110,6 +111,16 @@ live in `python/src/loker_ai/email_digest.py`:
 - **Account/security notice** (`template=account_security`): account deletion
   request notice with escaped title/body/link. More security events can reuse
   `RenderAccountSecurityNotice` without changing the outbox contract.
+- **Application reminder** (`template=application_reminder`): optional one-time
+  reminder for a tracked application's `next_follow_up_at`, only when
+  `job_preference.email_reminders=true`. Go renders escaped plain text/HTML with
+  the job title/company, follow-up time, tracker link, and preference link. The
+  outbox row is scheduled for the follow-up timestamp with idempotency key
+  `application_reminder:<application_id>:<unix_nano>`; changes cancel pending
+  rows and reschedule only the latest timestamp. Terminal stages
+  (`rejected|withdrawn`), cleared follow-ups, disabled preferences, account
+  deletion, and suppressed addresses never send. The worker treats
+  `unsubscribe` as blocking this template as well.
 - **Daily Picks digest** (`template=daily_picks_digest`): top 3–5 picks from the
   latest `app.daily_pick` date (`status` in `new|viewed|saved`), ordered by
   `rank`, with job link `<PUBLIC_WEB_ORIGIN>/jobs/<slug>`, reason/company/

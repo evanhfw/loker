@@ -10,6 +10,10 @@ import {
 	preferencesDraftToPayload,
 	preferencesToDraft,
 	proposalToEditable,
+	snapshotText,
+	stageLabel,
+	toLocalDateTimeInput,
+	fromLocalDateTimeInput,
 	validateCvFile,
 	validateEditableFact,
 	validatePreferencesDraft,
@@ -49,6 +53,7 @@ const preferences: Preferences = {
 	min_salary: 10000000,
 	salary_currency: 'IDR',
 	daily_picks_cadence: 'daily',
+	email_reminders: true,
 	version: 2,
 	created_at: '2026-12-19T10:00:00Z',
 	updated_at: '2026-12-19T10:00:00Z',
@@ -116,6 +121,7 @@ describe('preferences form', () => {
 		expect(draft.targetRoles[0]).toBe('Data Analyst');
 		expect(draft.workModes).toEqual(['remote', 'hybrid']);
 		expect(draft.dailyPicks).toBe(true);
+		expect(draft.emailReminders).toBe(true);
 		expect(draft.level).toBe('mid');
 		expect(draft.minSalary).toBe('10000000');
 		expect(validatePreferencesDraft(draft)).toBeNull();
@@ -129,6 +135,7 @@ describe('preferences form', () => {
 		const payload = preferencesDraftToPayload(draft, 2);
 		expect(payload.preferred_functions).toEqual(['Role A', 'Role B', 'Role C']);
 		expect(payload.daily_picks_cadence).toBe('off');
+		expect(payload.email_reminders).toBe(true);
 		expect(payload.min_salary).toBe(15000000);
 		expect(payload.version).toBe(2);
 	});
@@ -141,5 +148,29 @@ describe('preferences form', () => {
 		expect(
 			validatePreferencesDraft({ ...draft, targetRoles: ['A', 'B', 'C', 'D'] }),
 		).toContain('at most 3');
+	});
+});
+
+
+describe('tracker helpers', () => {
+	test('maps application stages and snapshot values safely', () => {
+		expect(stageLabel('resume_ready')).toBe('Resume ready');
+		expect(stageLabel('withdrawn')).toBe('Withdrawn');
+		expect(stageLabel(null)).toBe('Unknown');
+		const snapshot = { title: ' Data Analyst ', company: 'Flip', salary: 10 };
+		expect(snapshotText(snapshot, 'title')).toBe('Data Analyst');
+		expect(snapshotText(snapshot, 'company')).toBe('Flip');
+		expect(snapshotText(snapshot, 'salary')).toBe('');
+		expect(snapshotText(null, 'title')).toBe('');
+	});
+
+	test('round-trips follow-up datetime-local values', () => {
+		expect(fromLocalDateTimeInput('')).toBeNull();
+		expect(fromLocalDateTimeInput('not-a-date')).toBeNull();
+		const local = '2026-12-25T09:00';
+		const iso = fromLocalDateTimeInput(local);
+		expect(iso).toBe(new Date(local).toISOString());
+		expect(toLocalDateTimeInput(iso)).toBe(local);
+		expect(toLocalDateTimeInput(null)).toBe('');
 	});
 });

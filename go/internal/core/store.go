@@ -1,11 +1,13 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -26,8 +28,8 @@ const (
 	preferencesColumns = `user_id::text, to_jsonb(preferred_functions)::text,
 		to_jsonb(role_families)::text, preferred_location,
 		to_jsonb(work_setups)::text, preferred_level, to_jsonb(skills)::text,
-		min_salary, salary_currency, daily_picks_cadence, version,
-		created_at, updated_at`
+		min_salary, salary_currency, daily_picks_cadence, email_reminders,
+		version, created_at, updated_at`
 
 	factColumns = `id::text, kind, organization, title, location,
 		to_char(start_date, 'YYYY-MM-DD'), to_char(end_date, 'YYYY-MM-DD'),
@@ -55,6 +57,12 @@ const (
 		target_title, content::text, fact_check::text, status, approved_at,
 		version, created_at, updated_at`
 
+	coverLetterColumns = `id::text, job_key, job_snapshot::text, custom_jd,
+		title, content, status, approved_at, version, created_at, updated_at`
+
+	applicationEventColumns = `id::text, application_id::text, kind, from_stage,
+		to_stage, note, metadata::text, created_at`
+
 	closeReportColumns = `id::text, job_key, reason, status, reviewed_at,
 		created_at, updated_at`
 )
@@ -70,12 +78,33 @@ type queryer interface {
 
 // Store persists core user data in Postgres (schema app).
 type Store struct {
-	db *sql.DB
+	db        *sql.DB
+	baseURL   string
+	emailFrom string
+	now       func() time.Time
 }
 
 // NewStore wraps db.
 func NewStore(db *sql.DB) *Store {
-	return &Store{db: db}
+	baseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("AUTH_BASE_URL")), "/")
+	if baseURL == "" {
+		baseURL = strings.TrimRight(strings.TrimSpace(os.Getenv("PUBLIC_APP_ORIGIN")), "/")
+	}
+	from := strings.TrimSpace(os.Getenv("EMAIL_FROM"))
+	if from == "" {
+		from = "noreply@loker.example.com"
+	}
+	return &Store{db: db, baseURL: baseURL, emailFrom: from, now: time.Now}
+}
+
+// SetReminderConfig configures the base URL and sender used for reminder mail.
+func (s *Store) SetReminderConfig(baseURL, from string) {
+	if trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/"); trimmed != "" {
+		s.baseURL = trimmed
+	}
+	if trimmed := strings.TrimSpace(from); trimmed != "" {
+		s.emailFrom = trimmed
+	}
 }
 
 func strPtr(v sql.NullString) *string {
@@ -223,7 +252,8 @@ func scanPreferences(sc rowScanner) (Preferences, error) {
 	err := sc.Scan(
 		&p.UserID, &functions, &families, &location, &setups,
 		&level, &skills, &minSalary, &p.SalaryCurrency,
-		&p.DailyPicksCadence, &p.Version, &p.CreatedAt, &p.UpdatedAt,
+		&p.DailyPicksCadence, &p.EmailReminders, &p.Version, &p.CreatedAt,
+		&p.UpdatedAt,
 	)
 	if err != nil {
 		return Preferences{}, err
@@ -361,6 +391,48 @@ func scanApplication(sc rowScanner) (Application, error) {
 	a.AppliedAt = timePtr(appliedAt)
 	a.NextFollowUpAt = timePtr(followUpAt)
 	return a, nil
+}
+
+func scanApplicationEvent(sc rowScanner) (ApplicationEvent, error) {
+	var (
+		e                  ApplicationEvent
+		fromStage, toStage sql.NullString
+		note, metadata     sql.NullString
+	)
+	err := sc.Scan(
+		&e.ID, &e.ApplicationID, &e.Kind, &fromStage, &toStage,
+		&note, &metadata, &e.CreatedAt,
+	)
+	if err != nil {
+		return ApplicationEvent{}, err
+	}
+	e.FromStage = strPtr(fromStage)
+	e.ToStage = strPtr(toStage)
+	e.Note = strPtr(note)
+	e.Metadata = decodeJSON(metadata)
+	return e, nil
+}
+
+func scanCoverLetter(sc rowScanner) (CoverLetter, error) {
+	var (
+		c                     CoverLetter
+		jobKey                sql.NullInt64
+		snap, customJD, title sql.NullString
+		approvedAt            sql.NullTime
+	)
+	err := sc.Scan(
+		&c.ID, &jobKey, &snap, &customJD, &title, &c.Content,
+		&c.Status, &approvedAt, &c.Version, &c.CreatedAt, &c.UpdatedAt,
+	)
+	if err != nil {
+		return CoverLetter{}, err
+	}
+	c.JobKey = int64Ptr(jobKey)
+	c.JobSnapshot = decodeJSON(snap)
+	c.CustomJD = strPtr(customJD)
+	c.Title = strPtr(title)
+	c.ApprovedAt = timePtr(approvedAt)
+	return c, nil
 }
 
 func scanTailoredResume(sc rowScanner) (TailoredResume, error) {
@@ -629,6 +701,9 @@ func (s *Store) UpdatePreferences(ctx context.Context, userID string, u preferen
 	if u.DailyPicksCadence.Set && u.DailyPicksCadence.Value != nil {
 		addValue("daily_picks_cadence", *u.DailyPicksCadence.Value)
 	}
+	if u.EmailReminders.Set && u.EmailReminders.Value != nil {
+		addValue("email_reminders", *u.EmailReminders.Value)
+	}
 	sets = append(sets, "version = version + 1")
 	prefs, err := scanPreferences(tx.QueryRowContext(ctx,
 		`UPDATE app.job_preference SET `+strings.Join(sets, ", ")+`
@@ -636,11 +711,22 @@ func (s *Store) UpdatePreferences(ctx context.Context, userID string, u preferen
 	if err != nil {
 		return Preferences{}, err
 	}
-	if u.DailyPicksCadence.Set && u.DailyPicksCadence.Value != nil &&
-		*u.DailyPicksCadence.Value != "off" {
+	cadenceEnabled := u.DailyPicksCadence.Set && u.DailyPicksCadence.Value != nil &&
+		*u.DailyPicksCadence.Value != "off"
+	if cadenceEnabled {
 		if _, err := tx.ExecContext(ctx, `
 			DELETE FROM app.email_suppression
 			WHERE user_id = $1::uuid AND reason = 'unsubscribe'`, userID); err != nil {
+			return Preferences{}, err
+		}
+	}
+	remindersEnabled := u.EmailReminders.Set && u.EmailReminders.Value != nil && *u.EmailReminders.Value
+	if u.EmailReminders.Set && !remindersEnabled {
+		if err := s.cancelUserRemindersTx(ctx, tx, userID, "reminders_disabled"); err != nil {
+			return Preferences{}, err
+		}
+	} else if remindersEnabled || (cadenceEnabled && prefs.EmailReminders) {
+		if err := s.syncUserRemindersTx(ctx, tx, userID); err != nil {
 			return Preferences{}, err
 		}
 	}
@@ -1474,7 +1560,7 @@ func (s *Store) GetApplication(ctx context.Context, userID, id string) (Applicat
 	return a, err
 }
 
-// CreateApplication inserts a tracked application.
+// CreateApplication inserts a tracked application with its first timeline event.
 func (s *Store) CreateApplication(ctx context.Context, userID string, in applicationCreate) (Application, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -1486,7 +1572,7 @@ func (s *Store) CreateApplication(ctx context.Context, userID string, in applica
 	}
 	appliedAt := in.AppliedAt
 	if appliedAt == nil && in.Stage == "applied" {
-		now := time.Now().UTC()
+		now := s.reminderNow()
 		appliedAt = &now
 	}
 	a, err := scanApplication(tx.QueryRowContext(ctx, `
@@ -1505,6 +1591,12 @@ func (s *Store) CreateApplication(ctx context.Context, userID string, in applica
 		if isForeignKeyViolation(err) {
 			return Application{}, ErrReferenceNotFound
 		}
+		return Application{}, err
+	}
+	if err := s.insertApplicationEvent(ctx, tx, userID, a.ID, "created", nil, &a.Stage, a.Note, nil); err != nil {
+		return Application{}, err
+	}
+	if err := s.syncApplicationReminderTx(ctx, tx, userID, a.ID); err != nil {
 		return Application{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -1527,95 +1619,204 @@ func (s *Store) classifyApplicationMiss(ctx context.Context, q queryer, userID, 
 	return ErrVersionConflict
 }
 
-// UpdateApplication applies a versioned application patch.
+func stringPtrEqual(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
+func timePtrEqual(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a.Equal(*b)
+}
+
+func jsonRawEqual(a, b json.RawMessage) bool {
+	var av, bv any
+	if err := json.Unmarshal(a, &av); err != nil {
+		return false
+	}
+	if err := json.Unmarshal(b, &bv); err != nil {
+		return false
+	}
+	ac, err := json.Marshal(av)
+	if err != nil {
+		return false
+	}
+	bc, err := json.Marshal(bv)
+	if err != nil {
+		return false
+	}
+	return bytes.Equal(ac, bc)
+}
+
+// UpdateApplication applies a versioned application patch. Repeating the same
+// state is a no-op that returns the current row without bumping the version or
+// appending timeline events, so retried stage transitions are idempotent.
 func (s *Store) UpdateApplication(ctx context.Context, userID, id string, u applicationUpdate) (Application, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Application{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var resumeRef, coverRef *string
-	if u.TailoredResumeID.Set && u.TailoredResumeID.Value != nil {
-		resumeRef = u.TailoredResumeID.Value
+	current, err := scanApplication(tx.QueryRowContext(ctx, `
+		SELECT `+applicationColumns+` FROM app.application
+		WHERE id = $1::uuid AND user_id = $2::uuid
+		FOR UPDATE`, id, userID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Application{}, ErrNotFound
 	}
-	if u.CoverLetterID.Set && u.CoverLetterID.Value != nil {
-		coverRef = u.CoverLetterID.Value
-	}
-	if err := s.verifyApplicationRefs(ctx, tx, userID, resumeRef, coverRef); err != nil {
+	if err != nil {
 		return Application{}, err
 	}
-	args := []any{id, userID, nullableVersion(u.ExpectedVersion)}
-	var sets []string
-	addValue := func(column string, value any) {
-		args = append(args, value)
-		sets = append(sets, fmt.Sprintf("%s = $%d", column, len(args)))
+
+	next := current
+	snapshotChanged := false
+	if u.JobSnapshot.Set && u.JobSnapshot.Value != nil &&
+		!jsonRawEqual(current.JobSnapshot, *u.JobSnapshot.Value) {
+		next.JobSnapshot = *u.JobSnapshot.Value
+		snapshotChanged = true
 	}
-	addExpr := func(expr string, value any) {
-		args = append(args, value)
-		sets = append(sets, fmt.Sprintf(expr, len(args)))
+	stageChanged := false
+	if u.Stage.Set && u.Stage.Value != nil && current.Stage != *u.Stage.Value {
+		next.Stage = *u.Stage.Value
+		stageChanged = true
 	}
-	if u.JobSnapshot.Set && u.JobSnapshot.Value != nil {
-		addExpr("job_snapshot = $%d::jsonb", string(*u.JobSnapshot.Value))
+	resumeChanged := false
+	if u.TailoredResumeID.Set && !stringPtrEqual(current.TailoredResumeID, u.TailoredResumeID.Value) {
+		next.TailoredResumeID = u.TailoredResumeID.Value
+		resumeChanged = true
 	}
-	if u.Stage.Set && u.Stage.Value != nil {
-		addValue("stage", *u.Stage.Value)
-		if *u.Stage.Value == "applied" && !u.AppliedAt.Set {
-			sets = append(sets, "applied_at = COALESCE(applied_at, now())")
+	coverChanged := false
+	if u.CoverLetterID.Set && !stringPtrEqual(current.CoverLetterID, u.CoverLetterID.Value) {
+		next.CoverLetterID = u.CoverLetterID.Value
+		coverChanged = true
+	}
+	noteChanged := false
+	if u.Note.Set && !stringPtrEqual(current.Note, u.Note.Value) {
+		next.Note = u.Note.Value
+		noteChanged = true
+	}
+	appliedChanged := false
+	if u.AppliedAt.Set && !timePtrEqual(current.AppliedAt, u.AppliedAt.Value) {
+		next.AppliedAt = u.AppliedAt.Value
+		appliedChanged = true
+	}
+	followUpChanged := false
+	if u.NextFollowUpAt.Set && !timePtrEqual(current.NextFollowUpAt, u.NextFollowUpAt.Value) {
+		next.NextFollowUpAt = u.NextFollowUpAt.Value
+		followUpChanged = true
+	}
+	if u.Stage.Set && u.Stage.Value != nil && *u.Stage.Value == "applied" &&
+		!u.AppliedAt.Set && next.AppliedAt == nil {
+		now := s.reminderNow()
+		next.AppliedAt = &now
+		appliedChanged = true
+	}
+	if !snapshotChanged && !stageChanged && !resumeChanged && !coverChanged &&
+		!noteChanged && !appliedChanged && !followUpChanged {
+		return current, nil
+	}
+	if u.ExpectedVersion != nil && current.Version != *u.ExpectedVersion {
+		return Application{}, ErrVersionConflict
+	}
+	if resumeChanged || coverChanged {
+		var resumeCheck, coverCheck *string
+		if resumeChanged {
+			resumeCheck = next.TailoredResumeID
+		}
+		if coverChanged {
+			coverCheck = next.CoverLetterID
+		}
+		if err := s.verifyApplicationRefs(ctx, tx, userID, resumeCheck, coverCheck); err != nil {
+			return Application{}, err
 		}
 	}
-	if u.TailoredResumeID.Set {
-		if u.TailoredResumeID.Value == nil {
-			addValue("tailored_resume_id", nil)
-		} else {
-			args = append(args, *u.TailoredResumeID.Value)
-			sets = append(sets, fmt.Sprintf("tailored_resume_id = $%d::uuid", len(args)))
-		}
-	}
-	if u.CoverLetterID.Set {
-		if u.CoverLetterID.Value == nil {
-			addValue("cover_letter_id", nil)
-		} else {
-			args = append(args, *u.CoverLetterID.Value)
-			sets = append(sets, fmt.Sprintf("cover_letter_id = $%d::uuid", len(args)))
-		}
-	}
-	if u.Note.Set {
-		if u.Note.Value == nil {
-			addValue("note", nil)
-		} else {
-			addValue("note", *u.Note.Value)
-		}
-	}
-	if u.AppliedAt.Set {
-		addValue("applied_at", nullableTime(u.AppliedAt.Value))
-	}
-	if u.NextFollowUpAt.Set {
-		addValue("next_follow_up_at", nullableTime(u.NextFollowUpAt.Value))
-	}
-	sets = append(sets, "version = version + 1")
-	a, err := scanApplication(tx.QueryRowContext(ctx, fmt.Sprintf(`
-		UPDATE app.application SET %s
+	updated, err := scanApplication(tx.QueryRowContext(ctx, `
+		UPDATE app.application
+		SET job_snapshot = $3::jsonb,
+		    stage = $4,
+		    tailored_resume_id = $5::uuid,
+		    cover_letter_id = $6::uuid,
+		    note = $7,
+		    applied_at = $8,
+		    next_follow_up_at = $9,
+		    version = version + 1
 		WHERE id = $1::uuid AND user_id = $2::uuid
-		  AND ($3::int IS NULL OR version = $3::int)
-		RETURNING %s`, strings.Join(sets, ", "), applicationColumns), args...))
-	if errors.Is(err, sql.ErrNoRows) {
-		return Application{}, s.classifyApplicationMiss(ctx, tx, userID, id)
-	}
+		RETURNING `+applicationColumns,
+		id, userID, string(next.JobSnapshot), next.Stage,
+		nullableString(next.TailoredResumeID), nullableString(next.CoverLetterID),
+		nullableString(next.Note), nullableTime(next.AppliedAt),
+		nullableTime(next.NextFollowUpAt)))
 	if err != nil {
 		if isForeignKeyViolation(err) {
 			return Application{}, ErrReferenceNotFound
 		}
 		return Application{}, err
 	}
+	if stageChanged {
+		from := current.Stage
+		to := updated.Stage
+		if err := s.insertApplicationEvent(ctx, tx, userID, id, "stage_changed",
+			&from, &to, nil, map[string]any{"from_stage": from, "to_stage": to}); err != nil {
+			return Application{}, err
+		}
+	}
+	if noteChanged {
+		if err := s.insertApplicationEvent(ctx, tx, userID, id, "note_updated",
+			nil, nil, updated.Note, map[string]any{"has_note": updated.Note != nil}); err != nil {
+			return Application{}, err
+		}
+	}
+	if followUpChanged {
+		if err := s.insertApplicationEvent(ctx, tx, userID, id, "follow_up_updated",
+			nil, nil, nil, map[string]any{"next_follow_up_at": updated.NextFollowUpAt}); err != nil {
+			return Application{}, err
+		}
+	}
+	if resumeChanged {
+		if err := s.insertApplicationEvent(ctx, tx, userID, id, "resume_updated",
+			nil, nil, nil, map[string]any{"tailored_resume_id": updated.TailoredResumeID}); err != nil {
+			return Application{}, err
+		}
+	}
+	if coverChanged {
+		if err := s.insertApplicationEvent(ctx, tx, userID, id, "cover_letter_updated",
+			nil, nil, nil, map[string]any{"cover_letter_id": updated.CoverLetterID}); err != nil {
+			return Application{}, err
+		}
+	}
+	if snapshotChanged {
+		if err := s.insertApplicationEvent(ctx, tx, userID, id, "details_updated",
+			nil, nil, nil, map[string]any{"job_snapshot_changed": true}); err != nil {
+			return Application{}, err
+		}
+	}
+	if appliedChanged && !stageChanged {
+		if err := s.insertApplicationEvent(ctx, tx, userID, id, "details_updated",
+			nil, nil, nil, map[string]any{"applied_at": updated.AppliedAt}); err != nil {
+			return Application{}, err
+		}
+	}
+	if err := s.syncApplicationReminderTx(ctx, tx, userID, id); err != nil {
+		return Application{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return Application{}, err
 	}
-	return a, nil
+	return updated, nil
 }
 
-// DeleteApplication removes a tracked application.
+// DeleteApplication removes a tracked application, its timeline, and any pending reminder.
 func (s *Store) DeleteApplication(ctx context.Context, userID, id string) error {
-	res, err := s.db.ExecContext(ctx,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx,
 		`DELETE FROM app.application WHERE id = $1::uuid AND user_id = $2::uuid`, id, userID)
 	if err != nil {
 		return err
@@ -1627,7 +1828,10 @@ func (s *Store) DeleteApplication(ctx context.Context, userID, id string) error 
 	if n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	if err := s.cancelAppRemindersTx(ctx, tx, userID, id, "application_removed", ""); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // UpsertCloseReport records or refreshes a user's report for a job.
@@ -1635,80 +1839,89 @@ func (s *Store) UpsertCloseReport(ctx context.Context, userID string, jobKey int
 	r, err := scanCloseReport(s.db.QueryRowContext(ctx, `
 		INSERT INTO app.close_report (user_id, job_key, reason)
 		VALUES ($1::uuid, $2, $3)
-		ON CONFLICT (user_id, job_key) DO UPDATE
+		ON CONFLICT (user_id, job_key) WHERE user_id IS NOT NULL DO UPDATE
 		SET reason = EXCLUDED.reason, updated_at = now()
 		RETURNING `+closeReportColumns, userID, jobKey, reason))
 	return r, err
 }
 
-// Export returns all user-owned records (CV metadata only, never file bytes).
-func (s *Store) Export(ctx context.Context, userID string) (Profile, Preferences, []Fact, []CV, []SavedJob, []Application, []TailoredResume, []CloseReport, error) {
-	profile, err := s.GetMe(ctx, userID)
+// ExportBundle is all user-owned records returned by data export.
+type ExportBundle struct {
+	Profile           Profile
+	Preferences       Preferences
+	Facts             []Fact
+	CVs               []CV
+	SavedJobs         []SavedJob
+	Applications      []Application
+	ApplicationEvents []ApplicationEvent
+	TailoredResumes   []TailoredResume
+	CoverLetters      []CoverLetter
+	CloseReports      []CloseReport
+}
+
+func scanAll[T any](ctx context.Context, db *sql.DB, scan func(rowScanner) (T, error), query string, args ...any) ([]T, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
+		return nil, err
 	}
-	prefs, err := s.GetPreferences(ctx, userID)
-	if err != nil {
-		return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
-	}
-	facts, _, err := s.ListFacts(ctx, userID, 100000, 0, nil, nil)
-	if err != nil {
-		return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
-	}
-	cvs, _, err := s.ListCVs(ctx, userID, 100000, 0)
-	if err != nil {
-		return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
-	}
-	saved, _, err := s.ListSavedJobs(ctx, userID, 100000, 0)
-	if err != nil {
-		return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
-	}
-	apps, _, err := s.ListApplications(ctx, userID, 100000, 0, nil)
-	if err != nil {
-		return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
-	}
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+tailoredResumeColumns+` FROM app.tailored_resume
-		 WHERE user_id = $1::uuid ORDER BY created_at DESC, id DESC`, userID)
-	if err != nil {
-		return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
-	}
-	tailored := make([]TailoredResume, 0)
+	defer rows.Close()
+	items := make([]T, 0)
 	for rows.Next() {
-		r, err := scanTailoredResume(rows)
+		item, err := scan(rows)
 		if err != nil {
-			rows.Close()
-			return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
+			return nil, err
 		}
-		tailored = append(tailored, r)
+		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
-		return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
+		return nil, err
 	}
-	rows.Close()
+	return items, nil
+}
 
-	reportRows, err := s.db.QueryContext(ctx,
-		`SELECT `+closeReportColumns+` FROM app.close_report
-		 WHERE user_id = $1::uuid ORDER BY created_at DESC, id DESC`, userID)
-	if err != nil {
-		return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
+// Export returns all user-owned records (CV metadata only, never file bytes).
+func (s *Store) Export(ctx context.Context, userID string) (ExportBundle, error) {
+	var out ExportBundle
+	var err error
+	if out.Profile, err = s.GetMe(ctx, userID); err != nil {
+		return ExportBundle{}, err
 	}
-	reports := make([]CloseReport, 0)
-	for reportRows.Next() {
-		r, err := scanCloseReport(reportRows)
-		if err != nil {
-			reportRows.Close()
-			return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
-		}
-		reports = append(reports, r)
+	if out.Preferences, err = s.GetPreferences(ctx, userID); err != nil {
+		return ExportBundle{}, err
 	}
-	if err := reportRows.Err(); err != nil {
-		reportRows.Close()
-		return Profile{}, Preferences{}, nil, nil, nil, nil, nil, nil, err
+	if out.Facts, _, err = s.ListFacts(ctx, userID, 100000, 0, nil, nil); err != nil {
+		return ExportBundle{}, err
 	}
-	reportRows.Close()
-	return profile, prefs, facts, cvs, saved, apps, tailored, reports, nil
+	if out.CVs, _, err = s.ListCVs(ctx, userID, 100000, 0); err != nil {
+		return ExportBundle{}, err
+	}
+	if out.SavedJobs, _, err = s.ListSavedJobs(ctx, userID, 100000, 0); err != nil {
+		return ExportBundle{}, err
+	}
+	if out.Applications, _, err = s.ListApplications(ctx, userID, 100000, 0, nil); err != nil {
+		return ExportBundle{}, err
+	}
+	if out.ApplicationEvents, err = scanAll(ctx, s.db, scanApplicationEvent, `
+		SELECT `+applicationEventColumns+` FROM app.application_event
+		WHERE user_id = $1::uuid ORDER BY created_at DESC, id DESC`, userID); err != nil {
+		return ExportBundle{}, err
+	}
+	if out.TailoredResumes, err = scanAll(ctx, s.db, scanTailoredResume, `
+		SELECT `+tailoredResumeColumns+` FROM app.tailored_resume
+		WHERE user_id = $1::uuid ORDER BY created_at DESC, id DESC`, userID); err != nil {
+		return ExportBundle{}, err
+	}
+	if out.CoverLetters, err = scanAll(ctx, s.db, scanCoverLetter, `
+		SELECT `+coverLetterColumns+` FROM app.cover_letter
+		WHERE user_id = $1::uuid ORDER BY created_at DESC, id DESC`, userID); err != nil {
+		return ExportBundle{}, err
+	}
+	if out.CloseReports, err = scanAll(ctx, s.db, scanCloseReport, `
+		SELECT `+closeReportColumns+` FROM app.close_report
+		WHERE user_id = $1::uuid ORDER BY created_at DESC, id DESC`, userID); err != nil {
+		return ExportBundle{}, err
+	}
+	return out, nil
 }
 
 func isUniqueViolation(err error) bool {

@@ -100,3 +100,64 @@ func RenderAccountSecurityNotice(data AccountNoticeData) (Rendered, error) {
 	}
 	return Rendered{Subject: title, Text: text, HTML: html.String()}, nil
 }
+
+// ApplicationReminderData describes a scheduled follow-up reminder.
+type ApplicationReminderData struct {
+	JobTitle       string
+	Company        string
+	FollowUpAt     time.Time
+	TrackerURL     string
+	PreferencesURL string
+}
+
+var applicationReminderHTML = template.Must(template.New("application_reminder").Parse(`<!doctype html>
+<html lang="en"><body>
+<h1>Application follow-up reminder</h1>
+<p>{{.Summary}}</p>
+<p>When: {{.When}}</p>
+{{if .TrackerURL}}<p><a href="{{.TrackerURL}}">Open your tracker</a></p>{{end}}
+{{if .PreferencesURL}}<p>You are receiving this because email reminders are on. <a href="{{.PreferencesURL}}">Manage email reminders</a>.</p>{{end}}
+</body></html>`))
+
+// RenderApplicationReminder renders a follow-up reminder with escaped HTML.
+func RenderApplicationReminder(data ApplicationReminderData) (Rendered, error) {
+	trackerURL := strings.TrimSpace(data.TrackerURL)
+	if trackerURL == "" {
+		return Rendered{}, fmt.Errorf("reminder requires a tracker link")
+	}
+	title := strings.TrimSpace(data.JobTitle)
+	company := strings.TrimSpace(data.Company)
+	summary := "Follow up on your job application."
+	subject := "Application follow-up reminder"
+	if title != "" && company != "" {
+		summary = fmt.Sprintf("Follow up on your application for %s at %s.", title, company)
+		subject = fmt.Sprintf("Follow up on %s at %s", title, company)
+	} else if title != "" {
+		summary = fmt.Sprintf("Follow up on your application for %s.", title)
+		subject = fmt.Sprintf("Follow up on %s", title)
+	}
+	when := data.FollowUpAt
+	if when.IsZero() {
+		return Rendered{}, fmt.Errorf("reminder requires a follow-up time")
+	}
+	whenText := when.UTC().Format("Mon, 2 Jan 2006 15:04 MST")
+	var html bytes.Buffer
+	if err := applicationReminderHTML.Execute(&html, struct {
+		Summary        string
+		When           string
+		TrackerURL     string
+		PreferencesURL string
+	}{
+		Summary:        summary,
+		When:           whenText,
+		TrackerURL:     trackerURL,
+		PreferencesURL: strings.TrimSpace(data.PreferencesURL),
+	}); err != nil {
+		return Rendered{}, fmt.Errorf("render application reminder html: %w", err)
+	}
+	text := summary + "\n\nWhen: " + whenText + "\n\nOpen your tracker: " + trackerURL + "\n"
+	if prefs := strings.TrimSpace(data.PreferencesURL); prefs != "" {
+		text += "\nManage email reminders: " + prefs + "\n"
+	}
+	return Rendered{Subject: subject, Text: text, HTML: html.String()}, nil
+}

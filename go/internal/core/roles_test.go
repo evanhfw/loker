@@ -61,12 +61,27 @@ func TestAppRolesLeastPrivilege(t *testing.T) {
 	if err := apiConn.QueryRow(ctx, `SELECT count(*) FROM app.fact_bank_item`).Scan(&n); err != nil {
 		t.Fatalf("loker_api select facts: %v", err)
 	}
-	if _, err := apiConn.Exec(ctx,
-		`INSERT INTO app.users (email) VALUES ('api-role@example.invalid')`); err != nil {
+	var roleUserID string
+	if err := apiConn.QueryRow(ctx,
+		`INSERT INTO app.users (email) VALUES ('api-role@example.invalid') RETURNING id::text`,
+	).Scan(&roleUserID); err != nil {
 		t.Fatalf("loker_api insert user: %v", err)
 	}
-	if _, err := apiConn.Exec(ctx, `DELETE FROM app.users WHERE email = 'api-role@example.invalid'`); err != nil {
-		t.Fatalf("loker_api delete user: %v", err)
+	if _, err := apiConn.Exec(ctx, `
+		INSERT INTO app.application (user_id, job_key, job_snapshot)
+		VALUES ($1::uuid, 7, '{"title":"Data Analyst"}'::jsonb)`, roleUserID); err != nil {
+		t.Fatalf("loker_api insert application: %v", err)
+	}
+	var roleAppID string
+	if err := apiConn.QueryRow(ctx,
+		`SELECT id::text FROM app.application WHERE user_id = $1::uuid`, roleUserID,
+	).Scan(&roleAppID); err != nil {
+		t.Fatalf("loker_api select application: %v", err)
+	}
+	if _, err := apiConn.Exec(ctx, `
+		INSERT INTO app.application_event (application_id, user_id, kind, to_stage)
+		VALUES ($1::uuid, $2::uuid, 'created', 'saved')`, roleAppID, roleUserID); err != nil {
+		t.Fatalf("loker_api insert application event: %v", err)
 	}
 	expectPermissionDenied(t, apiConn, `CREATE TABLE app.role_escape (id int)`)
 
@@ -82,6 +97,12 @@ func TestAppRolesLeastPrivilege(t *testing.T) {
 	if err := aiConn.QueryRow(ctx, `SELECT count(*) FROM app.fact_bank_item`).Scan(&n); err != nil {
 		t.Fatalf("loker_ai should read facts: %v", err)
 	}
+	if err := aiConn.QueryRow(ctx, `SELECT count(*) FROM app.application_event`).Scan(&n); err != nil {
+		t.Fatalf("loker_ai should read application events: %v", err)
+	}
+	expectPermissionDenied(t, aiConn, `
+		INSERT INTO app.application_event (application_id, user_id, kind)
+		VALUES ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002', 'created')`)
 	if err := aiConn.QueryRow(ctx, `SELECT count(*) FROM app.cv_document`).Scan(&n); err != nil {
 		t.Fatalf("loker_ai should read cv metadata: %v", err)
 	}
@@ -130,8 +151,17 @@ func TestAppRolesLeastPrivilege(t *testing.T) {
 	if err := roConn.QueryRow(ctx, `SELECT count(*) FROM app.users`).Scan(&n); err != nil {
 		t.Fatalf("loker_web_ro should read users: %v", err)
 	}
+	if err := roConn.QueryRow(ctx, `SELECT count(*) FROM app.application_event`).Scan(&n); err != nil {
+		t.Fatalf("loker_web_ro should read application events: %v", err)
+	}
+	expectPermissionDenied(t, roConn, `
+		INSERT INTO app.application_event (application_id, user_id, kind)
+		VALUES ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002', 'created')`)
 	expectPermissionDenied(t, roConn, `SELECT token_hash FROM app.sessions LIMIT 1`)
 	expectPermissionDenied(t, roConn, `INSERT INTO app.users (email) VALUES ('ro@example.invalid')`)
 	expectPermissionDenied(t, roConn, `INSERT INTO app.fact_bank_item (user_id, kind) VALUES ('00000000-0000-0000-0000-000000000000', 'skill')`)
 	expectPermissionDenied(t, roConn, `SELECT email FROM app.email_suppression`)
+	if _, err := admin.Exec(ctx, `DELETE FROM app.users WHERE id = $1::uuid`, roleUserID); err != nil {
+		t.Fatalf("cleanup role user: %v", err)
+	}
 }

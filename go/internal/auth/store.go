@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/evanhfw/loker/go/internal/email"
 )
 
 var (
@@ -401,6 +403,21 @@ func (s *PostgresStore) RequestAccountDeletion(ctx context.Context, userID strin
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE app.sessions SET revoked_at = $2
 		WHERE user_id = $1::uuid AND revoked_at IS NULL`, userID, now); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE app.email_outbox
+		SET status = 'canceled', last_error = 'account_deleted', updated_at = now()
+		WHERE user_id = $1::uuid AND template = $2 AND status = 'pending'`,
+		userID, email.TemplateApplicationReminder); err != nil {
+		return err
+	}
+	// Tracker data is deleted immediately on account deletion; application
+	// timeline events cascade from application/user foreign keys.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM app.application WHERE user_id = $1::uuid`, userID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM app.saved_job WHERE user_id = $1::uuid`, userID); err != nil {
 		return err
 	}
 	return tx.Commit()

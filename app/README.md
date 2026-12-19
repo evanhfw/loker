@@ -15,7 +15,9 @@ bun test
 - `/login` — Google OAuth start and email magic-link request. Shows the magic-link sent state, OAuth cancelled/failed states (`?auth_error=`), and account-deletion notice.
 - `/login/verify` — consumes a magic-link token via the Go API and redirects to onboarding/profile; invalid, expired, and rate-limited links show clear messages.
 - `/onboarding` — 3-step flow: CV upload (drag/drop PDF/DOCX, max 2 MB, client + server validation), async parse polling, fact review diff cards (`+ New Fact` / `Before → After`) with approve/edit/discard and source evidence, and preferences. Finishing calls Go API `POST /v1/me/onboarding/complete`.
-- `/profile` — CV vault (max 5 CVs in UI, remove with confirm), preferences form, and account entry points (sign out, delete account request). Full deletion cascade is tracked separately.
+- `/profile` — CV vault (max 5 CVs in UI, remove with confirm), preferences form (Daily Picks and opt-in application email reminders), data export download, and account entry points (sign out, delete account request).
+- `/tracker` — Saved jobs (notes, remove, start tracking) and application tracker (stage updates, notes, next follow-up, timeline history, tailored resume/cover-letter links) with stage filters, empty/error states, keyboard-operable controls, and reduced-motion-safe micro-transitions.
+- `/artifacts/[kind]/[id]` — Read-only viewer for a linked tailored resume or cover letter (owner-only; cross-user returns not found).
 - `/` — unauthenticated landing; signed-in users are redirected to onboarding/profile. Magic-link tokens landing on the app base URL (`?token=`) are forwarded to `/login/verify`.
 
 All writes go through the Go API. The app never writes facts directly and never trusts AI candidates without explicit approval; Go API validates and creates verified `fact_bank_item` rows from approved proposals. Placeholder values such as `[X]%` are rejected before approval on both client and server.
@@ -28,6 +30,9 @@ Browser code only calls same-origin SvelteKit endpoints under `/api/app/*`:
 - `/api/app/cvs*` — list, upload (multipart forwarded to Go), delete
 - `/api/app/proposals*` — pending proposals, approve (with optional edits), reject
 - `/api/app/preferences` — preferences PATCH
+- `/api/app/saved-jobs*` — saved jobs list/create/update/delete
+- `/api/app/applications*` — applications list/create/update/delete and timeline events
+- `/api/app/export` — authenticated JSON data export download
 - `/api/app/onboarding/complete` — onboarding completion
 
 `src/lib/server/go.ts` forwards cookies to `GO_API_URL`, ensures the Go CSRF cookie/header for state-changing calls, and applies `Set-Cookie` responses back to the browser. Session SSR guard runs in `hooks.server.ts` via `GET /v1/auth/session`; `/onboarding` and `/profile` are protected by the `(app)` layout server guard. No request bodies, tokens, CV text, or emails are logged in browser logs or server telemetry.

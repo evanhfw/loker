@@ -426,6 +426,7 @@ type preferencesInput struct {
 	MinSalary          Optional[int64]    `json:"min_salary"`
 	SalaryCurrency     Optional[string]   `json:"salary_currency"`
 	DailyPicksCadence  Optional[string]   `json:"daily_picks_cadence"`
+	EmailReminders     Optional[bool]     `json:"email_reminders"`
 }
 
 type preferencesUpdate struct {
@@ -439,12 +440,14 @@ type preferencesUpdate struct {
 	MinSalary          Optional[int64]
 	SalaryCurrency     Optional[string]
 	DailyPicksCadence  Optional[string]
+	EmailReminders     Optional[bool]
 }
 
 func (u preferencesUpdate) hasChanges() bool {
 	return u.PreferredFunctions.Set || u.RoleFamilies.Set || u.PreferredLocation.Set ||
 		u.WorkSetups.Set || u.PreferredLevel.Set || u.Skills.Set ||
-		u.MinSalary.Set || u.SalaryCurrency.Set || u.DailyPicksCadence.Set
+		u.MinSalary.Set || u.SalaryCurrency.Set || u.DailyPicksCadence.Set ||
+		u.EmailReminders.Set
 }
 
 func validatePreferencesInput(in preferencesInput) (preferencesUpdate, error) {
@@ -551,6 +554,13 @@ func validatePreferencesInput(in preferencesInput) (preferencesUpdate, error) {
 			return preferencesUpdate{}, validationErr("daily_picks_cadence is invalid")
 		}
 		out.DailyPicksCadence = Optional[string]{Set: true, Value: &value}
+	}
+	if in.EmailReminders.Set {
+		if in.EmailReminders.Value == nil {
+			return preferencesUpdate{}, validationErr("email_reminders must be a boolean")
+		}
+		value := *in.EmailReminders.Value
+		out.EmailReminders = Optional[bool]{Set: true, Value: &value}
 	}
 	if !out.hasChanges() {
 		return preferencesUpdate{}, validationErr("no fields to update")

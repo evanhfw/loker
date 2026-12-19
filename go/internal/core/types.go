@@ -87,6 +87,7 @@ type Preferences struct {
 	MinSalary          *int64    `json:"min_salary"`
 	SalaryCurrency     string    `json:"salary_currency"`
 	DailyPicksCadence  string    `json:"daily_picks_cadence"`
+	EmailReminders     bool      `json:"email_reminders"`
 	Version            int       `json:"version"`
 	CreatedAt          time.Time `json:"created_at"`
 	UpdatedAt          time.Time `json:"updated_at"`
@@ -189,6 +190,33 @@ type Application struct {
 	UpdatedAt        time.Time       `json:"updated_at"`
 }
 
+// ApplicationEvent is one immutable tracker history entry.
+type ApplicationEvent struct {
+	ID            string          `json:"id"`
+	ApplicationID string          `json:"application_id"`
+	Kind          string          `json:"kind"`
+	FromStage     *string         `json:"from_stage"`
+	ToStage       *string         `json:"to_stage"`
+	Note          *string         `json:"note"`
+	Metadata      json.RawMessage `json:"metadata"`
+	CreatedAt     time.Time       `json:"created_at"`
+}
+
+// CoverLetter is exported with the user's data.
+type CoverLetter struct {
+	ID          string          `json:"id"`
+	JobKey      *int64          `json:"job_key"`
+	JobSnapshot json.RawMessage `json:"job_snapshot"`
+	CustomJD    *string         `json:"custom_jd"`
+	Title       *string         `json:"title"`
+	Content     string          `json:"content"`
+	Status      string          `json:"status"`
+	ApprovedAt  *time.Time      `json:"approved_at"`
+	Version     int             `json:"version"`
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
+}
+
 // TailoredResume is exported with the user's data.
 type TailoredResume struct {
 	ID          string          `json:"id"`
@@ -218,16 +246,18 @@ type CloseReport struct {
 
 // ExportResponse contains all user-owned records for data export.
 type ExportResponse struct {
-	User            auth.User        `json:"user"`
-	Profile         Profile          `json:"profile"`
-	Preferences     Preferences      `json:"preferences"`
-	Facts           []Fact           `json:"facts"`
-	CVs             []CV             `json:"cvs"`
-	SavedJobs       []SavedJob       `json:"saved_jobs"`
-	Applications    []Application    `json:"applications"`
-	TailoredResumes []TailoredResume `json:"tailored_resumes"`
-	CloseReports    []CloseReport    `json:"close_reports"`
-	ExportedAt      time.Time        `json:"exported_at"`
+	User              auth.User          `json:"user"`
+	Profile           Profile            `json:"profile"`
+	Preferences       Preferences        `json:"preferences"`
+	Facts             []Fact             `json:"facts"`
+	CVs               []CV               `json:"cvs"`
+	SavedJobs         []SavedJob         `json:"saved_jobs"`
+	Applications      []Application      `json:"applications"`
+	ApplicationEvents []ApplicationEvent `json:"application_events"`
+	TailoredResumes   []TailoredResume   `json:"tailored_resumes"`
+	CoverLetters      []CoverLetter      `json:"cover_letters"`
+	CloseReports      []CloseReport      `json:"close_reports"`
+	ExportedAt        time.Time          `json:"exported_at"`
 }
 
 // ListResponse is the consistent paginated list envelope.

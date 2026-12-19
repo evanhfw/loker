@@ -176,7 +176,7 @@
 		{/if}
 	</section>
 
-	<section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="prefs-heading">
+	<section id="email" class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="prefs-heading">
 		<h2 id="prefs-heading" class="text-lg font-semibold text-slate-900">Job preferences</h2>
 		<p class="mt-1 text-sm text-slate-600">
 			Used for matching and Daily Picks. Update these anytime.
@@ -194,6 +194,21 @@
 				</p>
 			{/if}
 		</div>
+	</section>
+
+	<section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="export-heading">
+		<h2 id="export-heading" class="text-lg font-semibold text-slate-900">Export your data</h2>
+		<p class="mt-1 text-sm text-slate-600">
+			Download a JSON copy of your profile, facts, CV metadata, saved jobs, applications,
+			timeline history, tailored resumes, and cover letters.
+		</p>
+		<a
+			href="/api/app/export"
+			download
+			class="mt-4 inline-flex rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+		>
+			Download data export
+		</a>
 	</section>
 
 	<AccountDelete />

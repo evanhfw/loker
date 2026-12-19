@@ -8,6 +8,7 @@ import {
   getSiteOrigin,
   JobsApiError,
   reportClosedJob,
+  saveJob,
 } from '../src/lib/api';
 import { RAW_JD_SENTINEL, buildSampleJobs, makeRawJob } from './fixtures/jobs';
 
@@ -225,5 +226,94 @@ describe('reportClosedJob', () => {
       }),
     ).toEqual({ ok: false, status: 400, error: 'Invalid job slug.' });
     expect(badSlug.calls).toHaveLength(0);
+  });
+});
+
+
+describe('saveJob', () => {
+  test('fetches safe job detail and posts key + snapshot with cookie and csrf', async () => {
+    const rawJob = makeRawJob();
+    const { fn, calls } = fakeFetch((url) => {
+      if (url.endsWith('/v1/jobs/data-analyst-flip-1')) return Response.json(rawJob);
+      if (url.endsWith('/v1/me/saved-jobs')) {
+        return Response.json({ job_key: 1, job_snapshot: { title: 'Data Analyst' }, version: 1 }, { status: 201 });
+      }
+      return Response.json({ error: 'not found' }, { status: 404 });
+    });
+    const result = await saveJob('data-analyst-flip-1', {
+      origin: 'https://api.example.test',
+      cookie: 'loker_session=sess; loker_csrf=csrf-token',
+      fetchImpl: fn,
+      now: NOW,
+    });
+    expect(result.ok).toBe(true);
+    expect(result.status).toBe(201);
+    expect(calls).toHaveLength(2);
+    expect(calls[0].url).toBe('https://api.example.test/v1/jobs/data-analyst-flip-1');
+    expect(calls[1].url).toBe('https://api.example.test/v1/me/saved-jobs');
+    const headers = new Headers(calls[1].init?.headers);
+    expect(headers.get('cookie')).toContain('loker_session=sess');
+    expect(headers.get('x-csrf-token')).toBe('csrf-token');
+    const sent = JSON.parse(String(calls[1].init?.body)) as {
+      job_key: number;
+      job_snapshot: Record<string, unknown>;
+    };
+    expect(sent.job_key).toBe(1);
+    expect(sent.job_snapshot.title).toBe('Data Analyst');
+    expect(sent.job_snapshot.company).toBe('Flip');
+    expect(JSON.stringify(sent.job_snapshot)).not.toContain(RAW_JD_SENTINEL);
+  });
+
+  test('maps auth, missing, closed, and network failures to user-safe errors', async () => {
+    const auth = fakeFetch((url) => {
+      if (url.includes('/v1/jobs/')) return Response.json(makeRawJob());
+      return Response.json({ error: 'csrf check failed' }, { status: 403 });
+    });
+    expect(
+      await saveJob('data-analyst-flip-1', {
+        origin: 'https://api.example.test',
+        fetchImpl: auth.fn,
+        now: NOW,
+      }),
+    ).toEqual({ ok: false, status: 403, error: 'Sign in to save this job.' });
+
+    const missing = fakeFetch(() => Response.json({ error: 'job not found' }, { status: 404 }));
+    expect(
+      await saveJob('data-analyst-flip-1', {
+        origin: 'https://api.example.test',
+        fetchImpl: missing.fn,
+        now: NOW,
+      }),
+    ).toEqual({ ok: false, status: 404, error: 'This job is no longer available.' });
+
+    const closed = fakeFetch((url) => {
+      if (url.includes('/v1/jobs/')) {
+        return Response.json(
+          {
+            job_key: 9,
+            slug: 'closed-role-9',
+            status: 'closed',
+            status_reason: 'soft_404',
+            title: 'Closed Role',
+            company: 'Example',
+            location: 'Jakarta',
+            last_checked_at: '2026-12-18T10:00:00Z',
+            apply_disabled: true,
+          },
+          { status: 410 },
+        );
+      }
+      return Response.json({ error: 'unexpected' }, { status: 500 });
+    });
+    const closedResult = await saveJob('closed-role-9', {
+      origin: 'https://api.example.test',
+      fetchImpl: closed.fn,
+      now: NOW,
+    });
+    expect(closedResult).toEqual({
+      ok: false,
+      status: 410,
+      error: 'This job listing is closed.',
+    });
   });
 });

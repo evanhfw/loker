@@ -472,7 +472,12 @@ class EmailOutboxProcessor:
                 span.set_status(Status(StatusCode.ERROR))
                 return
             if suppression is not None:
-                if suppression == "unsubscribe" and template != "daily_picks_digest":
+                # Unsubscribe blocks marketing-style mail (digests and application
+                # reminders); sign-in and security notices still deliver.
+                if suppression == "unsubscribe" and template in {
+                    "magic_link",
+                    "account_security",
+                }:
                     suppression = None
             if suppression is not None:
                 try:

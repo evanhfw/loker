@@ -185,7 +185,7 @@
 		</div>
 	</div>
 
-	<div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+	<div class="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
 		<label class="flex items-start gap-3 text-sm text-slate-800">
 			<input
 				type="checkbox"
@@ -197,6 +197,22 @@
 				<span class="block font-semibold text-slate-900">Email Daily Picks</span>
 				<span class="mt-0.5 block text-xs text-slate-500">
 					Get a daily email with matching roles, built from your approved facts.
+				</span>
+			</span>
+		</label>
+		<label class="flex items-start gap-3 border-t border-slate-200 pt-3 text-sm text-slate-800">
+			<input
+				type="checkbox"
+				checked={draft.emailReminders}
+				onchange={(event) =>
+					(draft.emailReminders = (event.currentTarget as HTMLInputElement).checked)}
+				class="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+			/>
+			<span>
+				<span class="block font-semibold text-slate-900">Email application reminders</span>
+				<span class="mt-0.5 block text-xs text-slate-500">
+					Optional one-time reminders when you set a follow-up date on a tracked application.
+					Turn off anytime; suppressed addresses are never emailed.
 				</span>
 			</span>
 		</label>

@@ -216,11 +216,14 @@ def test_processor_checks_suppression_scope_and_cancels(tmp_path):
     assert sender.messages == []
     assert _metric(metrics, "suppressed") == 1.0
 
-    # Unsubscribe suppression blocks digests only, not magic-link mail.
+    # Unsubscribe blocks marketing mail (digest, application reminders), not
+    # sign-in or account/security mail.
     store2 = FakeStore(
         [
             _email("email-unsub-transactional", "magic_link"),
+            _email("email-unsub-reminder", "application_reminder"),
             _email("email-unsub-digest", "daily_picks_digest"),
+            _email("email-unsub-security", "account_security"),
         ],
         suppressions={"user@example.com": "unsubscribe"},
     )
@@ -228,8 +231,12 @@ def test_processor_checks_suppression_scope_and_cancels(tmp_path):
     EmailOutboxProcessor(
         store2, sender2, metrics=metrics, logger=_logger(io.StringIO()), worker_id="w"
     ).process_available()
-    assert [m.outbox_id for m in sender2.messages] == ["email-unsub-transactional"]
+    assert [m.outbox_id for m in sender2.messages] == [
+        "email-unsub-transactional",
+        "email-unsub-security",
+    ]
     assert "email-unsub-digest" in store2.canceled
+    assert "email-unsub-reminder" in store2.canceled
 
 
 def test_processor_preserves_idempotency_key_and_handles_invalid_payload(tmp_path):
