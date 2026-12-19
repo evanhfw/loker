@@ -90,3 +90,9 @@ models:
         data_tests: [not_null, unique]
       - name: description
         data_tests: []
+  - name: jd_coverage
+    columns:
+      - name: source
+        data_tests: [not_null, unique]
+      - name: eligible_coverage
+        data_tests: [not_null]

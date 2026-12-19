@@ -8,7 +8,7 @@ import pathlib
 import subprocess
 import sys
 
-from . import alerts, backfill as backfill_mod, db, emit as emit_mod, ingest, verdicts
+from . import alerts, backfill as backfill_mod, coverage, db, emit as emit_mod, ingest, verdicts
 from .config import ROOT, load_env, sync_config
 
 
@@ -186,6 +186,33 @@ def cmd_alert_test(args):
         conn.close()
 
 
+def cmd_coverage(args):
+    conn = _connect()
+    try:
+        print(json.dumps(coverage.report(conn), ensure_ascii=False, default=str))
+    finally:
+        conn.close()
+
+
+def cmd_manual_jd(args):
+    from .manual import set_manual_jd
+
+    text = args.text
+    if args.file:
+        text = sys.stdin.read() if args.file == "-" else pathlib.Path(args.file).read_text()
+    if not text:
+        raise SystemExit("provide --text or --file (use --file - for stdin)")
+    conn = _connect()
+    try:
+        res = set_manual_jd(
+            conn, text, job_key=args.job_key, source=args.source,
+            external_id=args.external_id, url=args.url,
+        )
+        print(json.dumps(res, ensure_ascii=False))
+    finally:
+        conn.close()
+
+
 def cmd_status(args):
     conn = _connect()
     try:
@@ -194,6 +221,9 @@ def cmd_status(args):
             for name, sql in [
                 ("silver_jobs", "select count(*) as n from silver.job"),
                 ("eligible_active", "select count(*) as n from silver.job where eligible and status='active'"),
+                ("eligible_with_description",
+                 "select count(*) as n from silver.job where eligible and status='active' "
+                 "and description is not null and length(btrim(description)) >= 20"),
                 ("emitted", "select count(*) as n from ops.session_emit"),
                 ("verdicts", "select count(*) as n from ops.session_verdict"),
                 ("digest_candidates", "select count(*) as n from gold.digest_candidate"),
@@ -255,6 +285,16 @@ def build_parser():
     sub.add_parser("load-verdicts")
     pr = sub.add_parser("prune")
     pr.add_argument("--days", type=int, default=21)
+    sub.add_parser("coverage", help="metrik coverage JD per source")
+
+    mj = sub.add_parser("manual-jd", help="fallback: tempel JD manual untuk job yang detail-fetch gagal")
+    mj.add_argument("--job-key", type=int)
+    mj.add_argument("--source")
+    mj.add_argument("--external-id")
+    mj.add_argument("--url")
+    mj.add_argument("--text")
+    mj.add_argument("--file")
+
     sub.add_parser("check-alerts")
     sub.add_parser("alert-test")
     sub.add_parser("status")
@@ -274,6 +314,8 @@ HANDLERS = {
     "sweep": cmd_sweep,
     "load-verdicts": cmd_load_verdicts,
     "prune": cmd_prune,
+    "coverage": cmd_coverage,
+    "manual-jd": cmd_manual_jd,
     "check-alerts": cmd_check_alerts,
     "alert-test": cmd_alert_test,
     "status": cmd_status,

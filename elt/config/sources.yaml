@@ -7,6 +7,8 @@ sources:
     tier: keyword
     bonus: 0
     zombie_after_days: 14
+    detail_strategy: jsonld_microdata
+    notes: "Glints explore __NEXT_DATA__ + detail JSON-LD/microdata/embedded description; 11 historical gaps include closed pages"
   kalibrr:
     adapter: kalibrr
     enabled: true
@@ -15,6 +17,8 @@ sources:
     tier: keyword
     bonus: 0
     zombie_after_days: 14
+    detail_strategy: jsonld_microdata
+    notes: "Kalibrr job board API + detail JSON-LD/microdata/embedded description"
   dealls:
     adapter: dealls
     enabled: true
@@ -23,6 +27,8 @@ sources:
     tier: keyword
     bonus: 1
     zombie_after_days: 14
+    detail_strategy: jsonld_microdata
+    notes: "Dealls explore API + detail JSON-LD/microdata/embedded description"
   talentics:
     adapter: talentics
     enabled: true
@@ -31,6 +37,8 @@ sources:
     tier: keyword
     bonus: 2
     zombie_after_days: 14
+    detail_strategy: html_detail
+    notes: "Talentics CSRF session listing + server-rendered detail JSON-LD/HTML description"
   pwc:
     adapter: pwc
     enabled: true
@@ -39,6 +47,9 @@ sources:
     tier: keyword
     bonus: 3
     zombie_after_days: 30
+    detail_strategy: workday_cxs_session_browser
+    detail_blocked_reason: "anonymous Workday CWS detail returns 429; session cookies + browser CDP/launch fallback required"
+    notes: "PwC Global_Experienced_Careers Workday CWS; detail via cxs API with cookie session, browser fallback on 429"
   ey:
     adapter: consulting_j2w
     enabled: true
@@ -47,6 +58,8 @@ sources:
     tier: keyword
     bonus: 3
     zombie_after_days: 30
+    detail_strategy: jsonld_microdata
+    notes: "EY J2W listing + detail JSON-LD/microdata/embedded description"
   kpmg:
     adapter: consulting_j2w
     enabled: true
@@ -55,6 +68,8 @@ sources:
     tier: keyword
     bonus: 3
     zombie_after_days: 30
+    detail_strategy: jsonld_microdata
+    notes: "KPMG J2W listing + detail JSON-LD/microdata/embedded description"
   deloitte:
     adapter: consulting_j2w
     enabled: true
@@ -63,6 +78,8 @@ sources:
     tier: keyword
     bonus: 3
     zombie_after_days: 30
+    detail_strategy: jsonld_microdata
+    notes: "Deloitte J2W listing + detail JSON-LD/microdata/embedded description"
   remotive:
     adapter: remotive
     enabled: true
@@ -71,6 +88,8 @@ sources:
     tier: weekly
     bonus: 0
     zombie_after_days: 14
+    detail_strategy: listing_api_html
+    notes: "Remotive listing API now includes description; weekly; detail HTML fallback"
   linkedin:
     adapter: linkedin_guest
     enabled: true
@@ -79,7 +98,8 @@ sources:
     tier: nightly
     bonus: 0
     zombie_after_days: 14
-    notes: "guest API seeMoreJobPostings; <=5 keyword x 2 halaman per malam; ~33s antar request + 429 circuit breaker"
+    detail_strategy: linkedin_guest_posting_api
+    notes: "guest API seeMoreJobPostings; <=5 keyword x 2 halaman per malam; ~33s antar request + 429 circuit breaker; detail via guest jobPosting API"
   jobstreet:
     adapter: jobstreet_cdp
     enabled: true
@@ -88,7 +108,9 @@ sources:
     tier: nightly
     bonus: 0
     zombie_after_days: 14
-    notes: "Cloudflare 403 untuk HTTP; ambil via Chromium CDP 127.0.0.1:9222"
+    detail_strategy: jobstreet_cdp
+    detail_blocked_reason: "Cloudflare 403 on HTTP; requires Chromium CDP at 127.0.0.1:9222"
+    notes: "Cloudflare 403 untuk HTTP; listing + detail via Chromium CDP 127.0.0.1:9222 (JSON-LD/HTML description)"
   lokerid:
     adapter: lokerid
     enabled: true
@@ -97,7 +119,8 @@ sources:
     tier: keyword
     bonus: 0
     zombie_after_days: 14
-    notes: "JSON embedded jobs + JSON-LD; search 21 item/query (tanpa pagination)"
+    detail_strategy: jsonld_detail
+    notes: "JSON embedded jobs + JSON-LD; search 21 item/query (tanpa pagination); detail JSON-LD/microdata"
   disnakerja:
     adapter: disnakerja
     enabled: true
@@ -106,7 +129,8 @@ sources:
     tier: keyword
     bonus: 0
     zombie_after_days: 30
-    notes: "WP REST /wp-json/wp/v2/posts; judul=perusahaan, role di body"
+    detail_strategy: listing_api_html
+    notes: "WP REST /wp-json/wp/v2/posts; judul=perusahaan, role di body; description from content HTML"
   karirhub:
     adapter: karirhub
     enabled: true
@@ -115,7 +139,8 @@ sources:
     tier: nightly
     bonus: 0
     zombie_after_days: 21
-    notes: "Kemnaker karirhub server-rendered; 18 job/halaman; lokasi listing tidak tersedia"
+    detail_strategy: html_detail
+    notes: "Kemnaker karirhub server-rendered; 18 job/halaman; lokasi listing tidak tersedia; detail JSON-LD/HTML description"
   kitalulus:
     adapter: kitalulus
     enabled: true
@@ -124,7 +149,8 @@ sources:
     tier: nightly
     bonus: 0
     zombie_after_days: 14
-    notes: "Next.js; 30 kartu/halaman; mayoritas sales/blue-collar"
+    detail_strategy: jsonld_microdata
+    notes: "Next.js; 30 kartu/halaman; mayoritas sales/blue-collar; detail JSON-LD/microdata/embedded description"
   accenture:
     adapter: workday_cxs
     enabled: true
@@ -133,7 +159,9 @@ sources:
     tier: nightly
     bonus: 2
     zombie_after_days: 21
-    notes: "Workday CWS accenture.wd103 / AccentureCareers; 131 postings"
+    detail_strategy: workday_cxs_session_browser
+    detail_blocked_reason: "anonymous Workday CWS detail returns 429; session cookies + browser CDP/launch fallback required"
+    notes: "Workday CWS accenture.wd103 / AccentureCareers; 131 postings; detail via cxs API + cookie/browser fallback"
   pwc_campus:
     adapter: workday_cxs
     enabled: true
@@ -142,7 +170,9 @@ sources:
     tier: nightly
     bonus: 3
     zombie_after_days: 21
-    notes: "Workday CWS pwc.wd3 / Global_Campus_Careers; 44 postings"
+    detail_strategy: workday_cxs_session_browser
+    detail_blocked_reason: "anonymous Workday CWS detail returns 429; session cookies + browser CDP/launch fallback required"
+    notes: "Workday CWS pwc.wd3 / Global_Campus_Careers; 44 postings; detail via cxs API + cookie/browser fallback"
   tiket:
     adapter: workday_cxs
     enabled: true
@@ -151,7 +181,9 @@ sources:
     tier: nightly
     bonus: 1
     zombie_after_days: 21
-    notes: "Workday tiketdotcom.wd3 / Tiket_Careers; 17 postings"
+    detail_strategy: workday_cxs_session_browser
+    detail_blocked_reason: "anonymous Workday CWS detail returns 429; session cookies + browser CDP/launch fallback required"
+    notes: "Workday tiketdotcom.wd3 / Tiket_Careers; 17 postings; detail via cxs API + cookie/browser fallback"
   ntt:
     adapter: workday_cxs
     enabled: true
@@ -160,7 +192,9 @@ sources:
     tier: nightly
     bonus: 1
     zombie_after_days: 21
-    notes: "Workday nttlimited.wd3 / NTT_Careers; 60 postings"
+    detail_strategy: workday_cxs_session_browser
+    detail_blocked_reason: "anonymous Workday CWS detail returns 429; session cookies + browser CDP/launch fallback required"
+    notes: "Workday nttlimited.wd3 / NTT_Careers; 60 postings; detail via cxs API + cookie/browser fallback"
   mufg:
     adapter: workday_cxs
     enabled: true
@@ -169,7 +203,9 @@ sources:
     tier: nightly
     bonus: 2
     zombie_after_days: 21
-    notes: "Workday mufgub.wd3 / MUFG-Careers; 14 postings"
+    detail_strategy: workday_cxs_session_browser
+    detail_blocked_reason: "anonymous Workday CWS detail returns 429; session cookies + browser CDP/launch fallback required"
+    notes: "Workday mufgub.wd3 / MUFG-Careers; 14 postings; detail via cxs API + cookie/browser fallback"
   dbs:
     adapter: workday_cxs
     enabled: true
@@ -178,7 +214,9 @@ sources:
     tier: nightly
     bonus: 2
     zombie_after_days: 21
-    notes: "Workday dbs.wd3 / DBS_Careers; 125 postings"
+    detail_strategy: workday_cxs_session_browser
+    detail_blocked_reason: "anonymous Workday CWS detail returns 429; session cookies + browser CDP/launch fallback required"
+    notes: "Workday dbs.wd3 / DBS_Careers; 125 postings; detail via cxs API + cookie/browser fallback"
   uob:
     adapter: workday_cxs
     enabled: true
@@ -187,7 +225,9 @@ sources:
     tier: nightly
     bonus: 2
     zombie_after_days: 21
-    notes: "Workday uobgroup.wd3 / UOBExternal; 1082 postings (cap 10 page)"
+    detail_strategy: workday_cxs_session_browser
+    detail_blocked_reason: "anonymous Workday CWS detail returns 429; session cookies + browser CDP/launch fallback required"
+    notes: "Workday uobgroup.wd3 / UOBExternal; 1082 postings (cap 10 page); detail via cxs API + cookie/browser fallback"
   mastercard:
     adapter: workday_cxs
     enabled: true
@@ -196,7 +236,9 @@ sources:
     tier: nightly
     bonus: 2
     zombie_after_days: 21
-    notes: "Workday mastercard.wd1 / CorporateCareers; 9 postings"
+    detail_strategy: workday_cxs_session_browser
+    detail_blocked_reason: "anonymous Workday CWS detail returns 429; session cookies + browser CDP/launch fallback required"
+    notes: "Workday mastercard.wd1 / CorporateCareers; 9 postings; detail via cxs API + cookie/browser fallback"
   glencore:
     adapter: workday_cxs
     enabled: true
@@ -205,7 +247,9 @@ sources:
     tier: nightly
     bonus: 0
     zombie_after_days: 21
-    notes: "Workday glencorecorp.wd3 / External; 1 posting"
+    detail_strategy: workday_cxs_session_browser
+    detail_blocked_reason: "anonymous Workday CWS detail returns 429; session cookies + browser CDP/launch fallback required"
+    notes: "Workday glencorecorp.wd3 / External; 1 posting; detail via cxs API + cookie/browser fallback"
   astrazeneca:
     adapter: workday_cxs
     enabled: true
@@ -214,7 +258,9 @@ sources:
     tier: nightly
     bonus: 0
     zombie_after_days: 21
-    notes: "Workday astrazeneca.wd3 / Careers; 10 postings"
+    detail_strategy: workday_cxs_session_browser
+    detail_blocked_reason: "anonymous Workday CWS detail returns 429; session cookies + browser CDP/launch fallback required"
+    notes: "Workday astrazeneca.wd3 / Careers; 10 postings; detail via cxs API + cookie/browser fallback"
   erm:
     adapter: workday_cxs
     enabled: true
@@ -223,7 +269,9 @@ sources:
     tier: nightly
     bonus: 1
     zombie_after_days: 21
-    notes: "Workday erm.wd3 / ERM_Careers; 3 postings"
+    detail_strategy: workday_cxs_session_browser
+    detail_blocked_reason: "anonymous Workday CWS detail returns 429; session cookies + browser CDP/launch fallback required"
+    notes: "Workday erm.wd3 / ERM_Careers; 3 postings; detail via cxs API + cookie/browser fallback"
   jd:
     adapter: workday_cxs
     enabled: true
@@ -232,7 +280,9 @@ sources:
     tier: nightly
     bonus: 0
     zombie_after_days: 21
-    notes: "Workday jd.wd103 / careers_at_jd; 215 postings (cap 10 page)"
+    detail_strategy: workday_cxs_session_browser
+    detail_blocked_reason: "anonymous Workday CWS detail returns 429; session cookies + browser CDP/launch fallback required"
+    notes: "Workday jd.wd103 / careers_at_jd; 215 postings (cap 10 page); detail via cxs API + cookie/browser fallback"
   bdx:
     adapter: workday_cxs
     enabled: true
@@ -241,7 +291,9 @@ sources:
     tier: nightly
     bonus: 0
     zombie_after_days: 21
-    notes: "Workday bdx.wd1 / EXTERNAL_CAREER_SITE_INDONESIA; 1 posting"
+    detail_strategy: workday_cxs_session_browser
+    detail_blocked_reason: "anonymous Workday CWS detail returns 429; session cookies + browser CDP/launch fallback required"
+    notes: "Workday bdx.wd1 / EXTERNAL_CAREER_SITE_INDONESIA; 1 posting; detail via cxs API + cookie/browser fallback"
   grab:
     adapter: smartrecruiters
     enabled: true
@@ -250,7 +302,8 @@ sources:
     tier: nightly
     bonus: 1
     zombie_after_days: 14
-    notes: "SmartRecruiters company grab; total 413 global, filter country=id"
+    detail_strategy: smartrecruiters_api
+    notes: "SmartRecruiters company grab; total 413 global, filter country=id; detail via posting API sections"
   amartha:
     adapter: workable
     enabled: true
@@ -259,7 +312,8 @@ sources:
     tier: nightly
     bonus: 0
     zombie_after_days: 21
-    notes: "Workable amartha; 549 jobs (banyak field/agent), description disertakan"
+    detail_strategy: workable_api_html
+    notes: "Workable amartha; 549 jobs (banyak field/agent), description disertakan; detail HTML fallback"
   ajaib:
     adapter: workable
     enabled: true
@@ -268,7 +322,8 @@ sources:
     tier: nightly
     bonus: 1
     zombie_after_days: 21
-    notes: "Workable ajaib; 107 jobs; description disertakan"
+    detail_strategy: workable_api_html
+    notes: "Workable ajaib; 107 jobs; description disertakan; detail HTML fallback"
   dana:
     adapter: dana
     enabled: true
@@ -277,7 +332,8 @@ sources:
     tier: nightly
     bonus: 2
     zombie_after_days: 21
-    notes: "API api.career.dana.id/api/career/jobs (kategori+job+description); 15 kategori"
+    detail_strategy: listing_api_html
+    notes: "API api.career.dana.id/api/career/jobs (kategori+job+description); 15 kategori; detail HTML fallback"
   traveloka:
     adapter: traveloka
     enabled: true
@@ -286,7 +342,8 @@ sources:
     tier: nightly
     bonus: 1
     zombie_after_days: 21
-    notes: "API careers.traveloka.com/api/career/jobs/search?limit=100; total 100; description belum ada"
+    detail_strategy: html_detail
+    notes: "API careers.traveloka.com/api/career/jobs/search?limit=100; total 100; detail page Job Description section"
   goto:
     adapter: lever
     enabled: true
@@ -295,7 +352,8 @@ sources:
     tier: nightly
     bonus: 1
     zombie_after_days: 21
-    notes: "Lever GoToGroup; 29 postings (Jakarta/Singapore/Surabaya); descriptionPlain"
+    detail_strategy: lever_api_html
+    notes: "Lever GoToGroup; 29 postings (Jakarta/Singapore/Surabaya); descriptionPlain; detail HTML fallback"
   blibli:
     adapter: blibli
     enabled: true
@@ -304,7 +362,8 @@ sources:
     tier: nightly
     bonus: 1
     zombie_after_days: 21
-    notes: "careers.blibli.com/ext/api/fetch-jobs; 412 jobs (filter active); tanpa description"
+    detail_strategy: html_detail
+    notes: "careers.blibli.com/ext/api/fetch-jobs; 412 jobs (filter active); detail JSON-LD/HTML description"
   maganghub:
     adapter: maganghub
     enabled: true
@@ -313,7 +372,8 @@ sources:
     tier: nightly
     bonus: 1
     zombie_after_days: 14
-    notes: "Maganghub Kemnaker; 18/halaman; server-rendered; lokasi default Indonesia"
+    detail_strategy: html_detail
+    notes: "Maganghub Kemnaker; 18/halaman; server-rendered; lokasi default Indonesia; detail JSON-LD/HTML description"
   bca:
     adapter: bca
     enabled: true
@@ -322,7 +382,8 @@ sources:
     tier: nightly
     bonus: 2
     zombie_after_days: 21
-    notes: "API karir.bca.co.id/candidate/api/job-information; 10 public jobs; program fresh graduate"
+    detail_strategy: html_detail
+    notes: "API karir.bca.co.id/candidate/api/job-information; 10 public jobs; program fresh graduate; detail HTML/JSON-LD"
   karircom:
     adapter: karircom
     enabled: true
@@ -331,7 +392,8 @@ sources:
     tier: nightly
     bonus: 1
     zombie_after_days: 14
-    notes: "gateway2-beta.karir.com POST /v2/search/opportunities; 144 jobs; tanpa description"
+    detail_strategy: karircom_detail_api
+    notes: "gateway2-beta.karir.com POST /v2/search/opportunities; 144 jobs; detail POST /v1/opportunity/detail description"
   techinasia:
     adapter: techinasia
     enabled: true
@@ -340,4 +402,5 @@ sources:
     tier: nightly
     bonus: 1
     zombie_after_days: 21
-    notes: "Algolia job_postings (app 219WX3MPV4); 271 Indonesia; description HTML + expires_at"
+    detail_strategy: algolia_listing_html
+    notes: "Algolia job_postings (app 219WX3MPV4); 271 Indonesia; description HTML + expires_at; detail JSON-LD fallback"
