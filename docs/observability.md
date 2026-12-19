@@ -25,7 +25,7 @@ Service names (resource `service.name`, JSON log `service`, and Prometheus
 | SvelteKit app | `loker-app` | `:3000/metrics` | Server OTel `handle` hook; `handleError` logs safe error type only |
 | Go API | `loker-api` | `:8080/metrics` | HTTP server/client spans, W3C propagation, `otelpgx` Postgres query spans, `GET /readyz` runs `SELECT 1` |
 | Python AI API | `loker-ai` | `:8080/metrics` | FastAPI instrumentation, `httpx`/`psycopg` instrumentation, Go client propagates W3C context |
-| Python worker | `loker-worker` | `:9100/metrics` | Heartbeat gauge, queue probe, `worker.poll`/`queue.probe`/`job.process` spans |
+| Python worker | `loker-worker` | `:9100/metrics` | Heartbeat gauge, queue probe, `worker.poll`/`queue.probe`/`job.process`/`cv.*` spans; CV parse/dead-letter metrics (no raw CV/PII) |
 
 Smoke path: `web` request middleware starts a server span and propagates
 `traceparent` through `GET /api/status` → Go `GET /api/v1/status` → AI
@@ -47,10 +47,11 @@ JSON logs so Loki can be filtered by trace ID.
 | `GO_API_URL` | web, Python | Go API base URL for server-side calls; tracing headers are injected |
 | `DATABASE_URL` | Go API | Postgres DSN; enables query spans and connection gauges |
 | `QUEUE_DATABASE_URL` / `DATABASE_URL` | Python worker | Postgres DSN for the queue probe (`QUEUE_DATABASE_URL` preferred) |
-| `QUEUE_TABLE` | Python worker | Queue table for depth/age probe, default `job_queue` (expects `status`, `created_at`) |
-| `WORKER_METRICS_PORT` / `WORKER_METRICS_HOST` | Python worker | Worker `/metrics` + `/healthz` listener, defaults `9100` / `0.0.0.0` |
-| `WORKER_POLL_INTERVAL_SECONDS` | Python worker | Heartbeat/queue probe interval, default `30` |
-| `LLM_SPEND_CAP_USD` | Python AI/worker | Spend cap gauge and 80% alert threshold; `0`/unset disables cap alert |
+| `QUEUE_TABLE` | Python worker | Queue table for depth/age probe, default `app.queue_job` (expects `status`, `created_at`) |
+ | `WORKER_METRICS_PORT` / `WORKER_METRICS_HOST` | Python worker | Worker `/metrics` + `/healthz` listener, defaults `9100` / `0.0.0.0` |
+ | `WORKER_POLL_INTERVAL_SECONDS` | Python worker | Heartbeat/queue probe interval, default `30` |
+ | `CV_PARSER_VERSION`, `CV_DELETE_RAW_AFTER_PARSE`, `WORKER_LEASE_SECONDS`, `WORKER_RETRY_BASE_SECONDS`, `WORKER_RETRY_MAX_SECONDS`, `WORKER_MAX_JOBS_PER_TICK`, `WORKER_ALERT_WEBHOOK_URL` | Python worker | CV parse/retention/retry/dead-letter alert config ([`cv-parsing.md`](cv-parsing.md), [`env-inventory.md`](env-inventory.md)) |
+ | `LLM_SPEND_CAP_USD` | Python AI/worker | Spend cap gauge and 80% alert threshold; `0`/unset disables cap alert |
 
 ### Local / dev disable
 
@@ -69,14 +70,23 @@ JSON logs continue to work and no network export is attempted.
   - `loker_http_requests_total{method,route,status}` and
     `loker_http_request_duration_seconds{method,route}` (Go, Python API, web, app)
   - `loker_db_connections_{open,in_use,idle,max}` (Go API)
-  - `loker_queue_depth{queue,state}` and `loker_queue_oldest_age_seconds{queue}` (worker)
+  - `loker_queue_depth{queue,state}` (`pending`, `processing`, `dead`) and
+    `loker_queue_oldest_age_seconds{queue}` (worker)
   - `loker_worker_heartbeat_timestamp_seconds`, `loker_worker_jobs_total{job_kind,status}`,
-    `loker_worker_job_duration_seconds{job_kind}` (worker)
+    `loker_worker_job_duration_seconds{job_kind}`,
+    `loker_worker_dead_letters_total{job_kind}`,
+    `loker_worker_queue_wait_seconds{job_kind}` (worker)
+  - `loker_cv_parse_total{status}` (`success`, `duplicate`, `failure`) and
+    `loker_cv_parse_duration_seconds` (worker CV parsing, metadata only)
   - `loker_llm_calls_total{model,status}`, `loker_llm_tokens_total{model,token_type}`,
     `loker_llm_call_duration_seconds{model}`, `loker_llm_cost_usd_total{model}`,
     `loker_llm_spend_cap_usd` (Python AI)
 - **Trace attributes**: `service.name`, `service.version`,
   `deployment.environment.name`; HTTP spans use method/route/status only.
+  Worker CV spans (`worker.poll`, `job.process`, `cv.fetch`, `cv.extract`,
+  `cv.proposals`, `cv.raw_delete`) carry safe ids/counts only — never CV bytes,
+  object keys, file names, extracted text, snippets, or contact PII. See
+  [`cv-parsing.md`](cv-parsing.md).
 - **Log fields**: `time`, `level`, `msg`, `service`, `env`, `version`,
   `trace_id`, `span_id`, plus allowlisted safe fields (method, route, status,
   duration, error type, safe identifiers).
@@ -103,7 +113,8 @@ All files are committed under [`observability/`](../observability/):
   (file provider path `/var/lib/grafana/dashboards/loker`).
 - **Prometheus alerts**: `observability/prometheus/rules/loker-alerts.yml` —
   `LokerServiceDown` (scrape down 2m), `LokerHigh5xxRate` (>5% for 5m),
-  `LokerQueueBacklog` (pending >100 for 10m), `LokerLLMSpendNearCap` (>80% cap
+  `LokerQueueBacklog` (pending >100 for 10m), `LokerDeadLetterJobs`
+  (dead-letter counter increase over 10m), `LokerLLMSpendNearCap` (>80% cap
   for 10m).
 - **Prometheus scrape example**: `observability/prometheus/scrape-loker.yml`.
 - **Promtool alert test**: `observability/prometheus/tests/loker-alerts.test.yml`

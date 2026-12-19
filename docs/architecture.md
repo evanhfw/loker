@@ -34,12 +34,12 @@ See [`motion.md`](motion.md): expressive GSAP/ScrollTrigger on landing only; fas
 `packages/ui` can hold Svelte 5 primitives and design tokens shared by `web/` and `app/` once both have real screens; avoid premature coupling before the first beta screens exist.
 
 ### Go API (`go/`)
-System of record for app auth/session and CRUD. Owns Google OAuth callback, magic-link verification, rate limits, user/profile/preferences, job read API, CV metadata, application tracker, and writes approved facts to `resume_facts`. Exposes `/healthz`.
+System of record for app auth/session and CRUD. Owns Google OAuth callback, magic-link verification, rate limits, user/profile/preferences, job read API, CV metadata, application tracker, and writes approved facts to `resume_facts` (including approving/rejecting `app.fact_proposal` candidates). Exposes `/healthz`. Queue contract: [`cv-parsing.md`](cv-parsing.md).
 
 ### Python AI service + worker (`python/`)
 One Python codebase, two processes:
 - **API**: FastAPI endpoints called by Go for chat/plan/refine requests; validates inputs, returns proposals; never writes profile facts directly.
-- **Worker**: consumes Postgres queue jobs for CV parsing, embeddings, AI tailoring, cover-letter generation, daily picks generation, email digest building.
+- **Worker**: consumes Postgres queue jobs for CV parsing, embeddings, AI tailoring, cover-letter generation, daily picks generation, email digest building. CV parsing extracts PDF/DOCX text by R2 object key, writes pending `app.fact_proposal` candidates for Go API approval, retries/dead-letters on failure, and deletes raw CVs per retention policy; see [`cv-parsing.md`](cv-parsing.md).
 
 LangGraph orchestrates multi-step graph/interrupt workflows (Plan with AI, Bank Profile chat, resume tailoring); human approval happens through Go API + UI diff cards. No autonomous writes to a user’s profile.
 

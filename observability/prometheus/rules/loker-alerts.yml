@@ -36,6 +36,15 @@ groups:
           summary: "Loker queue {{ $labels.queue }} backlog above threshold in {{ $labels.env }}"
           description: "Pending jobs in {{ $labels.queue }} (env={{ $labels.env }}) exceed 100 for 10 minutes."
 
+      - alert: LokerDeadLetterJobs
+        expr: sum by (env, job_kind) (increase(loker_worker_dead_letters_total[10m])) > 0
+        labels:
+          severity: warning
+          team: loker
+        annotations:
+          summary: "Loker dead-letter jobs for {{ $labels.job_kind }} in {{ $labels.env }}"
+          description: "One or more {{ $labels.job_kind }} jobs dead-lettered in {{ $labels.env }} in the last 10 minutes."
+
       - alert: LokerLLMSpendNearCap
         expr: |
           (

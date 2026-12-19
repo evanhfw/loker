@@ -6,14 +6,14 @@ Staging and production run on **sumo-jkt** (`100.105.109.12`) with the same GHCR
 
 | Environment | Host path | Compose project | Compose file in repo | Services | Loopback host ports |
 | --- | --- | --- | --- | --- | --- |
-| Staging | `/opt/loker-staging` | `loker-staging` | `deploy/compose.staging.yml` | `web`, `app`, `api`, `ai` | web `28421`, app `28300`, api `28080`, ai `28081` |
+| Staging | `/opt/loker-staging` | `loker-staging` | `deploy/compose.staging.yml` | `web`, `app`, `api`, `ai`, `worker` | web `28421`, app `28300`, api `28080`, ai `28081` |
 | Production | `/opt/loker` | `loker-prod` | `deploy/compose.production.yml` | `web`, `app`, `api`, `ai`, `worker` | web `18421`, app `18300`, api `18080`, ai `18081` |
 
 - Each directory contains `compose.yml` (uploaded from `deploy/` by CI), `deploy.sh` (`deploy/remote-deploy.sh`), host-local `.env` (mode `600`), and `.release` (current deployed SHA). Nothing is checked out from git on the host.
 - Containers listen on fixed internal ports (`web` 4321, `app` 3000, `api`/`ai` 8080). Published ports bind `127.0.0.1` only.
 - All containers attach to the external Docker network `pg-shared-net`; Postgres is `pg-shared:5432`. The host network must already exist.
 - Container names are unique per environment (`loker-prod-ai`, `loker-staging-ai`, etc.) because the network is shared by both Compose projects. Internal API -> AI calls use `http://loker-<env>-ai:8080` rather than a bare service name.
-- **Staging never runs the worker.** Its `QUEUE_DATABASE_URL` could point at production jobs, so a staging worker could consume them. Add it only after queue/database isolation exists.
+- **Staging worker is staging-only.** Its `QUEUE_DATABASE_URL` must use `loker_ai_staging` on `loker_app_staging` (never production credentials/DB); the separate staging DB/queue isolation lets staging CV parsing smoke tests run without touching production jobs ([`cv-parsing.md`](cv-parsing.md)).
 - **Optional migrate job**: no migration service is defined yet because the app schema/migration command does not exist. When it does, add a one-off service under Compose profile `migrate` (no restart policy) and run it before `up -d`.
 
 ## Public route, domains, and session cookies
@@ -140,7 +140,7 @@ Hard per-container RAM limits (`mem_limit`); restart policy `unless-stopped`; js
 | `app` | 192 MiB | 128 MiB |
 | `api` | 96 MiB | 64 MiB |
 | `ai` | 512 MiB | 384 MiB |
-| `worker` | 512 MiB | not deployed |
-| **Total** | **1504 MiB** | **704 MiB** |
+| `worker` | 512 MiB | 384 MiB |
+| **Total** | **1504 MiB** | **1088 MiB** |
 
-Combined Loker budget is **2208 MiB (~2.16 GiB)**, leaving roughly 5.3 GiB of the 7.5 GiB host for existing monitoring, Scoreboard, shared Postgres, Alloy/OS. Recheck actual usage with `docker stats --no-stream` after deploying real workloads and before raising these caps.
+Combined Loker budget is **2592 MiB (~2.53 GiB)**, leaving roughly 5.0 GiB of the 7.5 GiB host for existing monitoring, Scoreboard, shared Postgres, Alloy/OS. Recheck actual usage with `docker stats --no-stream` after deploying real workloads and before raising these caps.

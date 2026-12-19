@@ -1,4 +1,14 @@
-from loker_ai.config import llm_spend_cap_usd, load_config, normalize_env
+from loker_ai.config import (
+    cv_delete_raw_after_parse,
+    cv_parser_version,
+    llm_spend_cap_usd,
+    load_config,
+    normalize_env,
+    worker_lease_seconds,
+    worker_max_jobs_per_tick,
+    worker_retry_base_seconds,
+    worker_retry_max_seconds,
+)
 
 
 def test_normalize_env_maps_aliases():
@@ -62,3 +72,20 @@ def test_llm_spend_cap_parsing():
     assert llm_spend_cap_usd({"LLM_SPEND_CAP_USD": "-1"}) == 0.0
     assert llm_spend_cap_usd({"LLM_SPEND_CAP_USD": "bad"}) == 0.0
     assert llm_spend_cap_usd({}) == 0.0
+
+
+def test_worker_and_cv_config_parsing():
+    assert cv_delete_raw_after_parse({}) is True
+    assert cv_delete_raw_after_parse({"CV_DELETE_RAW_AFTER_PARSE": "false"}) is False
+    assert cv_delete_raw_after_parse({"CV_DELETE_RAW_AFTER_PARSE": "0"}) is False
+    assert cv_parser_version({}) == "rules-v1"
+    assert cv_parser_version({"CV_PARSER_VERSION": "rules-v2"}) == "rules-v2"
+    assert worker_lease_seconds({}) == 300.0
+    assert worker_lease_seconds({"WORKER_LEASE_SECONDS": "90"}) == 90.0
+    assert worker_lease_seconds({"WORKER_LEASE_SECONDS": "0"}) == 300.0
+    assert worker_retry_base_seconds({}) == 30.0
+    assert worker_retry_base_seconds({"WORKER_RETRY_BASE_SECONDS": "0"}) == 0.0
+    assert worker_retry_max_seconds({"WORKER_RETRY_MAX_SECONDS": "bad"}) == 3600.0
+    assert worker_max_jobs_per_tick({}) == 10
+    assert worker_max_jobs_per_tick({"WORKER_MAX_JOBS_PER_TICK": "3"}) == 3
+    assert worker_max_jobs_per_tick({"WORKER_MAX_JOBS_PER_TICK": "0"}) == 10

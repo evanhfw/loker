@@ -39,6 +39,9 @@ SAFE_LOG_FIELDS = (
     "output_tokens",
     "cost_usd",
     "worker_status",
+    "attempts",
+    "proposal_count",
+    "outcome",
 )
 
 

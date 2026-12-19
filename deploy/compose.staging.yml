@@ -1,6 +1,6 @@
 # Staging stack for /opt/loker-staging on sumo-jkt.
 # Host-local .env (mode 600) supplies the ${...} values; never commit it.
-# No worker here: staging must not consume production queue jobs.
+# Worker consumes only the staging app DB/queue (loker_app_staging), never prod.
 name: loker-staging
 
 x-logging: &default-logging
@@ -127,6 +127,37 @@ services:
     healthcheck:
       <<: *healthcheck-base
       test: ["CMD", "/usr/bin/python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=4)"]
+    networks: [pg-shared-net]
+
+  worker:
+    image: ghcr.io/evanhfw/loker-ai:${IMAGE_TAG:?set IMAGE_TAG to the 40-char commit SHA}
+    container_name: loker-staging-worker
+    command: ["-m", "loker_ai.worker"]
+    restart: unless-stopped
+    mem_limit: 384m
+    logging: *default-logging
+    environment:
+      APP_ENV: staging
+      DATABASE_URL: "${DATABASE_URL:?set DATABASE_URL in .env}"
+      QUEUE_DATABASE_URL: "${QUEUE_DATABASE_URL:?set QUEUE_DATABASE_URL in .env}"
+      QUEUE_TABLE: "${QUEUE_TABLE:-app.queue_job}"
+      OVMS_ENDPOINT: "${OVMS_ENDPOINT:-}"
+      LLM_API_KEY: "${LLM_API_KEY:-}"
+      R2_ACCOUNT_ID: "${R2_ACCOUNT_ID:-}"
+      R2_ENDPOINT: "${R2_ENDPOINT:-}"
+      R2_ACCESS_KEY_ID: "${R2_ACCESS_KEY_ID:-}"
+      R2_SECRET_ACCESS_KEY: "${R2_SECRET_ACCESS_KEY:-}"
+      R2_BUCKET_CVS: "${R2_BUCKET_CVS:-loker-cvs}"
+      R2_BUCKET_EXPORTS: "${R2_BUCKET_EXPORTS:-loker-exports}"
+      CV_PARSER_VERSION: "${CV_PARSER_VERSION:-rules-v1}"
+      CV_DELETE_RAW_AFTER_PARSE: "${CV_DELETE_RAW_AFTER_PARSE:-true}"
+      WORKER_LEASE_SECONDS: "${WORKER_LEASE_SECONDS:-300}"
+      WORKER_RETRY_BASE_SECONDS: "${WORKER_RETRY_BASE_SECONDS:-30}"
+      WORKER_RETRY_MAX_SECONDS: "${WORKER_RETRY_MAX_SECONDS:-3600}"
+      WORKER_MAX_JOBS_PER_TICK: "${WORKER_MAX_JOBS_PER_TICK:-10}"
+      WORKER_ALERT_WEBHOOK_URL: "${WORKER_ALERT_WEBHOOK_URL:-}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
+      OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-loker}-worker"
     networks: [pg-shared-net]
 
 networks:
