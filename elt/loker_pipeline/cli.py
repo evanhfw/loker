@@ -8,7 +8,7 @@ import pathlib
 import subprocess
 import sys
 
-from . import alerts, backfill as backfill_mod, db, emit as emit_mod, ingest, verdicts
+from . import alerts, backfill as backfill_mod, db, emit as emit_mod, extract, ingest, verdicts
 from .config import ROOT, load_env, sync_config
 
 
@@ -73,6 +73,8 @@ def cmd_digest(args):
                 if not args.skip_ingest:
                     ingest.run_ingest(conn, "discovery", only_source=args.only_source,
                                       limit_queries=args.limit_queries)
+                if not args.skip_extract:
+                    extract.run_extract(conn)
                 _dbt_build()
                 emit_mod.emit(conn, dry_run=args.dry_run, limit=args.limit)
                 if not args.dry_run:
@@ -99,11 +101,13 @@ def cmd_nightly(args):
                 sw = {} if args.skip_sweep else ingest.run_sweep(conn, budget=args.sweep_budget)
                 stales = ingest.stale_update(conn)
                 zombies = ingest.zombie_update(conn)
+                ex = {} if args.skip_extract else extract.run_extract(conn)
                 _dbt_build()
                 pr = ingest.prune_raw(conn, retention_days=args.prune_days)
                 fired = alerts.check_alerts(conn, run_id=ing["run_id"])
                 print(json.dumps({"ingest": ing, "sweep": sw, "stale": stales, "zombies": zombies,
-                                  "prune": pr, "alerts": fired}, ensure_ascii=False, default=str))
+                                  "extract": ex, "prune": pr, "alerts": fired},
+                                 ensure_ascii=False, default=str))
             except Exception as e:
                 try:
                     alerts.notify_failure(conn, "nightly_failed", str(e))
@@ -127,6 +131,16 @@ def cmd_ingest(args):
     try:
         print(json.dumps(ingest.run_ingest(conn, args.tier, only_source=args.only_source,
                                           limit_queries=args.limit_queries),
+                         ensure_ascii=False, default=str))
+    finally:
+        conn.close()
+
+
+def cmd_extract(args):
+    conn = _connect()
+    try:
+        print(json.dumps(extract.run_extract(conn, limit=args.limit, force=args.force,
+                                             source=args.source),
                          ensure_ascii=False, default=str))
     finally:
         conn.close()
@@ -197,6 +211,8 @@ def cmd_status(args):
                 ("emitted", "select count(*) as n from ops.session_emit"),
                 ("verdicts", "select count(*) as n from ops.session_verdict"),
                 ("digest_candidates", "select count(*) as n from gold.digest_candidate"),
+                ("job_extracts", "select count(*) as n from silver.job_extract"),
+                ("extracted_active", "select count(distinct j.job_key) as n from silver.job j join silver.job_extract e on e.content_hash = j.content_hash where j.status='active'"),
             ]:
                 cur.execute(sql)
                 out[name] = cur.fetchone()["n"]
@@ -220,12 +236,14 @@ def build_parser():
     d = sub.add_parser("digest", help="alur cron 08:00: discovery + load verdicts + dbt + emit")
     d.add_argument("--dry-run", action="store_true")
     d.add_argument("--skip-ingest", action="store_true")
+    d.add_argument("--skip-extract", action="store_true")
     d.add_argument("--limit", type=int, default=60)
     d.add_argument("--limit-queries", type=int)
     d.add_argument("--only-source")
 
     n = sub.add_parser("nightly", help="alur cron 02:00: nightly queries + sweep + zombie + dbt + prune + alerts")
     n.add_argument("--skip-sweep", action="store_true")
+    n.add_argument("--skip-extract", action="store_true")
     n.add_argument("--sweep-budget", type=int, default=1500)
     n.add_argument("--prune-days", type=int, default=21)
     n.add_argument("--limit-queries", type=int)
@@ -249,6 +267,11 @@ def build_parser():
     en.add_argument("--eligible-only", action="store_true",
                     help="hanya job eligible active (untuk backfill prioritas)")
 
+    x = sub.add_parser("extract", help="ekstrak JD terstruktur (cache per content_hash) untuk semua job active")
+    x.add_argument("--limit", type=int)
+    x.add_argument("--source")
+    x.add_argument("--force", action="store_true", help="abaikan cache content_hash")
+
     s = sub.add_parser("sweep", help="jalankan sweeper saja")
     s.add_argument("--budget", type=int, default=1500)
 
@@ -271,6 +294,7 @@ HANDLERS = {
     "emit": cmd_emit,
     "ingest": cmd_ingest,
     "enrich": cmd_enrich,
+    "extract": cmd_extract,
     "sweep": cmd_sweep,
     "load-verdicts": cmd_load_verdicts,
     "prune": cmd_prune,

@@ -29,3 +29,34 @@ models:
     columns:
       - name: source
         data_tests: [not_null, unique]
+  - name: public_job
+    columns:
+      - name: job_key
+        data_tests: [not_null, unique]
+      - name: url
+        data_tests: [not_null]
+      - name: skills
+        data_tests: [not_null]
+      - name: level
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [internship, entry, junior, mid, senior]
+      - name: work_arrangement
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [remote, hybrid, onsite]
+      - name: employment_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [full_time, part_time, contract, internship, temporary, freelance]
+  - name: extraction_coverage
+    columns:
+      - name: source
+        data_tests: [not_null, unique]
+      - name: active_jobs
+        data_tests: [not_null]
+      - name: extracted_jobs
+        data_tests: [not_null]

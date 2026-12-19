@@ -54,9 +54,12 @@ Schema:
   kolom `role_family`, `location_focus`, `is_remote`, `fresh_flag`, `score`, `eligible`,
   `reject_reason`, `first_seen`, `last_seen`, `status` (active/zombie/closed), `content_hash`
 - `silver.job_query_hit`: lineage job ↔ query (`hit_count`, first/last seen)
+- `silver.job_extract`: cache JD extractor per `content_hash` (`payload` JSON publik,
+  `evidence` internal; migration `0005_jd_extract.sql`); lihat
+  [`docs/jd-extraction.md`](../docs/jd-extraction.md)
 - `silver.ingest_error`
 - `gold`: hasil dbt — `digest_candidate`, `job_cluster`, `role_family`, `source_funnel`,
-  `source_quality`, `job_freshness`
+  `source_quality`, `job_freshness`, `public_job`, `extraction_coverage`
 - `ops`: `run`, `run_query_stat`, `session`, `session_emit` (penanda emitted), `session_verdict`,
   `verdict_raw`, `legacy_seen`, `alert_log`
 
@@ -110,6 +113,8 @@ digest/nightly). Jangan edit tabel `config.*` manual.
 ```bash
 cd ~/developer/personal/loker/elt
 uv run loker-pipeline status
+uv run loker-pipeline extract              # ekstrak JD terstruktur (cache per content_hash)
+uv run loker-pipeline extract --source linkedin --limit 50 --force
 uv run loker-pipeline config-sync
 uv run loker-pipeline migrate            # jalankan sql/migrations/*.sql (idempotent)
 uv run loker-pipeline digest --dry-run   # preview tanpa menandai emitted / tanpa nulis sesi
@@ -135,7 +140,8 @@ Project di `dbt/` (profile `loker`, target schema `gold`, env var `LOKER_PG_*`).
 Dari root `elt/`: `uv run dbt build --project-dir dbt --profiles-dir dbt` (atau dari `dbt/`:
 `uv run dbt build --profiles-dir .`), atau lewat CLI `digest`/`nightly`.
 Model gold: `job_cluster` (table), `digest_candidate`, `role_family`, `source_funnel`,
-`source_quality`, `job_freshness`; tests di `models/schema.yml`. dbt-postgres dipin `<1.11`
+`source_quality`, `job_freshness`, `public_job`, `extraction_coverage`; tests di
+`models/schema.yml` + `dbt/tests/`. dbt-postgres dipin `<1.11`
 (dbt-core 1.12.8; hindari build `dbt-core-experimental-parser` yang gagal SSL).
 
 ## Emit & kompatibilitas

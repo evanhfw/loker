@@ -85,8 +85,10 @@ detail-page adapter untuk semua sumber aktif. Pipeline data v1 sudah live.
       (terbanyak linkedin 31, jobstreet 22, jobicy 19, pwc_campus 18, dbs 14, accenture 13,
       glints 11, talentics 11, himalayas 10, ntt 10, remoteok 10, pwc 9); lalu sisa active
       non-eligible (2.774)
-- [ ] JD extractor terstruktur (`skills[]`, `min_years`, `level`, `summary_2sent`) dari
-      `description` — 1x per content_hash; bisa rule+taxonomy atau LLM murah
+- [x] JD extractor terstruktur (`skills[]`, `min_years`, `max_years`, `level`,
+      `summary_2sent`, `work_arrangement`, `employment_type`, salary source-only) dari
+      `description` — rules + taxonomy; cache per `content_hash` (`silver.job_extract`);
+      sample review 40 job; lihat [`docs/jd-extraction.md`](../docs/jd-extraction.md)
 - [ ] Fallback: **"paste JD manual"** di CV builder kalau detail-fetch suatu source gagal
 
 ### P0.2 Freshness & expiry (harus terbukti `closed > 0`)
@@ -112,9 +114,9 @@ detail-page adapter untuk semua sumber aktif. Pipeline data v1 sudah live.
 
 ### P0.3 Kontrak data & sinkronisasi publik
 
-- [ ] `gold.public_job` — metadata + ringkasan 2–3 kalimat + skill tags + `apply_url` +
-      `last_verified_at`; hide `closed`/`stale`; raw JD tidak ditampilkan di UI
-      (`gold.overview` sudah ada untuk dashboard; `gold.public_job` belum)
+- [x] `gold.public_job` — metadata + ringkasan 2 kalimat + skill tags + `apply_url` +
+      `last_verified_at` + `extraction` JSON; hanya `active`; raw JD/evidence tidak
+      ditampilkan di UI; coverage di `gold.extraction_coverage`
 - [ ] `gold.job_private` (atau kolom privat) — raw `description` + embedding untuk internal
 - [ ] Embedding job & profil via **OVMS z6**: `POST http://127.0.0.1:18000/v1/embeddings`
       model `OpenVINO/Qwen3-Embedding-0.6B-int8-ov` (1024-dim, GPU) — batch offline di z6
@@ -158,7 +160,8 @@ detail-page adapter untuk semua sumber aktif. Pipeline data v1 sudah live.
       0.05*freshness`
 - [ ] Explainability tanpa LLM di list: `matched_skills`, `missing_skills`, tier
       `Strong`/`Good`/`Stretch` (pakai persentil, bukan cosine mentah yang numpuk 0.72–0.88)
-- [ ] Normalisasi sinonim skill ID–EN (ML/Machine Learning, Postgres/PostgreSQL, dll)
+- [x] Normalisasi sinonim skill ID–EN di `config/taxonomy.yaml` (`skills`: ML/Machine
+      Learning, Postgres/PostgreSQL, PowerBI/Power BI, dll)
 - [ ] Evaluasi kalibrasi: label manual 30–50 job (profil Evan + 2 dummy), ukur `Precision@10`
 - [ ] Halaman match list + filter + sort; job detail (metadata, ringkasan, skill tags, deep
       link `apply_url`, `last_verified_at`, tombol "Lapor tutup")

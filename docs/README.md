@@ -4,6 +4,7 @@
 - [`motion.md`](motion.md) — animation guidelines for public site and app.
 - [`containers.md`](containers.md) — multi-stage distroless Dockerfiles, image build contracts and smoke-test results.
 - [`database.md`](database.md) — `pg-shared` app databases, least-privilege roles, migrations, backups/restore.
+- [`jd-extraction.md`](jd-extraction.md) — structured JD extractor schema, taxonomy, cache, public contract and validation.
 - [`deployment.md`](deployment.md) — staging/production Compose deploy, promotion, rollback, routing and resource budget.
 - [`runbooks/deploy.md`](runbooks/deploy.md) — build, staging auto-deploy, production promotion by SHA, health checks, rollback.
 - [`runbooks/backup-restore.md`](runbooks/backup-restore.md) — pg-shared dump location/timer, scratch restore test, R2 offsite status.
