@@ -95,4 +95,11 @@ models:
       - name: source
         data_tests: [not_null, unique]
       - name: eligible_coverage
+  - name: extraction_coverage
+    columns:
+      - name: source
+        data_tests: [not_null, unique]
+      - name: active_jobs
+        data_tests: [not_null]
+      - name: extracted_jobs
         data_tests: [not_null]

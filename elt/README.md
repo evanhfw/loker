@@ -57,16 +57,22 @@ Schema:
   `reject_reason`, `first_seen`, `last_seen`, `status` (active/zombie/closed), `content_hash`
   (`content_hash` dihitung ulang saat enrichment mengubah `description`/metadata)
 - `silver.job_query_hit`: lineage job ↔ query (`hit_count`, first/last seen)
+- `silver.job_extract`: cache JD extractor per `content_hash` (`payload` JSON publik,
+  `evidence` internal; migration `0007_jd_extract.sql`); lihat
+  [`docs/jd-extraction.md`](../docs/jd-extraction.md)
 - `silver.ingest_error`
 - `gold`: hasil dbt — `public_job` (kontrak publik aman; aktif/fresh/dedupe via
-  `job_cluster`), `job_private` (raw JD internal saja), `digest_candidate`, `job_cluster`,
-  `role_family`, `source_funnel`, `source_quality`, `job_freshness`, `overview`, `jd_coverage`
+  `job_cluster`; `summary`/`skill_tags`/`level` dari `silver.job_extract`), `job_private`
+  (raw JD internal saja), `digest_candidate`, `job_cluster`, `role_family`, `source_funnel`,
+  `source_quality`, `job_freshness`, `overview`, `jd_coverage`, `extraction_coverage`
   (agregat coverage per source; raw `description` tetap privat di `silver.job`, tidak pernah
   masuk view/table gold yang dibaca publik)
 - Migration `0005_public_job_contract.sql`: kolom aman internal (`summary`, `skill_tags`,
   `level`, `company_domain`, `company_logo_url`, `company_verified`) + grant
   `loker_gold_ro` hanya `gold.public_job` (default privileges dicabut; hook dbt
   `gold.grant_public_job_read()` / `gold.protect_job_private()`)
+- Migration `0006_jd_enrichment.sql`: strategi detail + snapshot coverage; migration
+  `0007_jd_extract.sql`: cache extractor `silver.job_extract` (keyed by `content_hash`)
 - `ops`: `run`, `run_query_stat`, `session`, `session_emit` (penanda emitted), `session_verdict`,
   `verdict_raw`, `legacy_seen`, `alert_log`, `jd_coverage_snapshot` (riwayat coverage untuk alert drop)
 
@@ -138,6 +144,8 @@ digest/nightly). Jangan edit tabel `config.*` manual.
 ```bash
 cd ~/developer/personal/loker/elt
 uv run loker-pipeline status
+uv run loker-pipeline extract              # ekstrak JD terstruktur (cache per content_hash)
+uv run loker-pipeline extract --source linkedin --limit 50 --force
 uv run loker-pipeline config-sync
 uv run loker-pipeline migrate            # jalankan sql/migrations/*.sql (idempotent)
 uv run loker-pipeline digest --dry-run   # preview tanpa menandai emitted / tanpa nulis sesi
@@ -166,8 +174,8 @@ Dari root `elt/`: `uv run dbt build --project-dir dbt --profiles-dir dbt` (atau 
 `uv run dbt build --profiles-dir .`), atau lewat CLI `digest`/`nightly`.
 Model gold: `job_cluster` (table), `public_job` (view kontrak publik), `job_private` (view
 raw JD internal), `digest_candidate`, `role_family`, `source_funnel`, `source_quality`,
-`job_freshness`, `jd_coverage`; tests di `models/schema.yml` + `tests/` (required/URL/domain/salary/enum,
-freshness/TTL, dedupe, raw JD boundary). Kontrak field/tipe/policy:
+`job_freshness`, `jd_coverage`, `extraction_coverage`; tests di `models/schema.yml` + `tests/`
+(required/URL/domain/salary/enum, freshness/TTL, dedupe, raw JD boundary). Kontrak field/tipe/policy:
 [`docs/public-job-contract.md`](../docs/public-job-contract.md). dbt-postgres dipin `<1.11`
 (dbt-core 1.12.8; hindari build `dbt-core-experimental-parser` yang gagal SSL).
 

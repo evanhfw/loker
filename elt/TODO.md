@@ -90,8 +90,11 @@ detail-page adapter untuk semua sumber aktif. Pipeline data v1 sudah live.
       diperbarui saat description berubah; jalankan di host dengan env (tanpa akses board
       dari test): `loker-pipeline enrich --source all --limit 500` lalu `coverage`.
       Snapshot host sebelum backfill: eligible **291/493** (sisa 202), active 1.172/3.266.
-- [ ] JD extractor terstruktur (`skills[]`, `min_years`, `level`, `summary_2sent`) dari
-      `description` — 1x per content_hash; bisa rule+taxonomy atau LLM murah
+- [x] JD extractor terstruktur (`skills[]`, `min_years`, `max_years`, `level`,
+      `summary_2sent`, `work_arrangement`, `employment_type`, salary source-only) dari
+      `description` — rules + taxonomy; cache per `content_hash` (`silver.job_extract`,
+      migration `0007_jd_extract.sql`); sample review 40 job; lihat
+      [`docs/jd-extraction.md`](../docs/jd-extraction.md)
 - [x] Coverage metrics + alert: `loker-pipeline coverage`, `gold.jd_coverage` per source,
       alert exception-only `jd_coverage_low` (<95% target, override `LOKER_JD_COVERAGE_TARGET`)
       dan `jd_coverage_drop` (≥5pp vs `ops.jd_coverage_snapshot`).
@@ -125,8 +128,8 @@ detail-page adapter untuk semua sumber aktif. Pipeline data v1 sudah live.
 - [x] `gold.public_job` — kontrak field aman (metadata + summary + skill tags + `apply_url` +
       `last_verified_at`) di [`docs/public-job-contract.md`](../docs/public-job-contract.md);
       hide `closed`/`stale`/`zombie`, dedupe via `job_cluster`, grant `loker_gold_ro` hanya
-      `public_job`; fallback summary metadata-only, kolom extractor (`summary`, `skill_tags`,
-      `level`) siap diisi
+      `public_job`; kolom extractor (`summary`, `skill_tags`, `level`) diisi dari
+      `silver.job_extract`; coverage di `gold.extraction_coverage` / `gold.jd_coverage`.
 - [ ] `gold.job_private` (atau kolom privat) — raw `description` + embedding untuk internal
       (view `gold.job_private` untuk raw `description` sudah ada & tidak di-grant ke publik;
       embedding belum)
@@ -172,7 +175,8 @@ detail-page adapter untuk semua sumber aktif. Pipeline data v1 sudah live.
       0.05*freshness`
 - [ ] Explainability tanpa LLM di list: `matched_skills`, `missing_skills`, tier
       `Strong`/`Good`/`Stretch` (pakai persentil, bukan cosine mentah yang numpuk 0.72–0.88)
-- [ ] Normalisasi sinonim skill ID–EN (ML/Machine Learning, Postgres/PostgreSQL, dll)
+- [x] Normalisasi sinonim skill ID–EN di `config/taxonomy.yaml` (`skills`: ML/Machine
+      Learning, Postgres/PostgreSQL, PowerBI/Power BI, dll)
 - [ ] Evaluasi kalibrasi: label manual 30–50 job (profil Evan + 2 dummy), ukur `Precision@10`
 - [ ] Halaman match list + filter + sort; job detail (metadata, ringkasan, skill tags, deep
       link `apply_url`, `last_verified_at`, tombol "Lapor tutup")
