@@ -44,7 +44,7 @@ One Python codebase, two processes:
 LangGraph orchestrates multi-step graph/interrupt workflows (Plan with AI, Bank Profile chat, resume tailoring); human approval happens through Go API + UI diff cards. No autonomous writes to a user’s profile.
 
 ### ELT (`elt/`)
-Existing Python + dbt-postgres pipeline moved into the monorepo. Bronze → silver → gold jobs and dbt marts stay in the shared Postgres. Systemd timers and environment files remain host-local. Live cutover to monorepo paths is tracked as an issue.
+Python + dbt-postgres pipeline in the monorepo. Bronze → silver → gold jobs and dbt marts stay in the shared Postgres. Live z6 systemd timers and CLI run from `~/developer/personal/loker/elt`; unit files live in `elt/systemd/`. Environment files remain host-local and unchanged (`~/.config/loker-pipeline/env`, mode 600). The old private `loker-pipeline` repo is legacy/rollback-only and no runtime depends on it. The UI prototype lives at `prototype/web/` as a design reference only and is not served publicly.
 
 ## Shared Postgres (sumo-jkt `pg-shared`)
 

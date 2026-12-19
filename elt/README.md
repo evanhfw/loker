@@ -1,8 +1,9 @@
-# loker-pipeline
+# loker-pipeline (monorepo `elt/`)
 
 Pipeline data lowongan Loker: **bronze → silver → gold** di PostgreSQL (`pg-shared`, DB `loker`),
-config-driven, dengan dbt untuk layer gold. Menggantikan `loker_fetch.py` lama (lihat
-`~/.hermes/profiles/loker/scripts/loker_fetch_legacy.py` untuk rollback).
+config-driven, dengan dbt untuk layer gold. Runtime live z6 berjalan dari monorepo
+`~/developer/personal/loker/elt`; repo lama `evanhfw/loker-pipeline` hanya legacy-private/rollback.
+Lihat `loker_fetch.py` lama (`~/.hermes/profiles/loker/scripts/loker_fetch_legacy.py`) untuk rollback.
 
 ## Arsitektur
 
@@ -40,8 +41,10 @@ supplement browser; semua sumber (LinkedIn & JobStreet) sudah masuk dari pipelin
 Role: `loker_etl` (owner, ditulis pipeline), `loker_web` (SELECT gold + ops, untuk Grafana),
 `loker_gold_ro` / `loker_gold_ro_staging` (SELECT `gold.*` saja untuk public reads; lihat
 [`docs/database.md`](../docs/database.md)).
-Env/DSN: `~/.config/loker-pipeline/env` (mode 600, tidak di-commit; berisi `LOKER_PG_*`,
-`LOKER_WEB_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SSL_CERT_FILE`).
+Env/DSN: `~/.config/loker-pipeline/env` (host-local, mode 600, tidak di-commit; berisi `LOKER_PG_*`,
+`LOKER_WEB_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SSL_CERT_FILE`). Tidak ada
+`.env`, `dbt/.user.yml`, `dbt/target`, atau `dbt/logs` yang disimpan di repo; handling secret
+`pg-shared` tidak berubah.
 
 Schema:
 - `config`: `source`, `query`, `taxonomy`, `title_rule`, `location` (disinkron satu arah dari YAML)
@@ -105,7 +108,7 @@ digest/nightly). Jangan edit tabel `config.*` manual.
 ## Perintah CLI
 
 ```bash
-cd ~/developer/personal/loker-pipeline
+cd ~/developer/personal/loker/elt
 uv run loker-pipeline status
 uv run loker-pipeline config-sync
 uv run loker-pipeline migrate            # jalankan sql/migrations/*.sql (idempotent)
@@ -129,7 +132,8 @@ butuh `SSL_CERT_FILE=...`).
 ## dbt
 
 Project di `dbt/` (profile `loker`, target schema `gold`, env var `LOKER_PG_*`).
-`uv run dbt build --profiles-dir .` dari folder `dbt/` atau lewat CLI `digest`/`nightly`.
+Dari root `elt/`: `uv run dbt build --project-dir dbt --profiles-dir dbt` (atau dari `dbt/`:
+`uv run dbt build --profiles-dir .`), atau lewat CLI `digest`/`nightly`.
 Model gold: `job_cluster` (table), `digest_candidate`, `role_family`, `source_funnel`,
 `source_quality`, `job_freshness`; tests di `models/schema.yml`. dbt-postgres dipin `<1.11`
 (dbt-core 1.12.8; hindari build `dbt-core-experimental-parser` yang gagal SSL).
@@ -171,7 +175,85 @@ Model gold: `job_cluster` (table), `digest_candidate`, `role_family`, `source_fu
 `pg-shared/backup/nightly.sh` (repo `~/docker/pg-shared/backup/`) sudah memasukkan DB `loker`
 ke daftar dump harian; retensi 14 hari di `~/docker/pg-shared/backup/daily/`.
 
+## Cutover monorepo `elt/` (z6)
+
+- Runtime live: `~/developer/personal/loker/elt` (virtualenv `.venv` dibuat dengan `uv sync`).
+- Unit source di `elt/systemd/` (`loker-nightly.service`, `loker-enrich.service`,
+  `loker-nightly.timer`, `loker-enrich.timer`, `loker-pg-tunnel.service`); salinan terpasang di
+  `~/.config/systemd/user/`.
+- Env/DSN tetap host-local `~/.config/loker-pipeline/env` (mode 600); tidak ada config lokal
+  yang disalin dari repo lama.
+- Repo lama `evanhfw/loker-pipeline` ditandai legacy-private (disimpan selama rollback window);
+  tidak ada runtime yang boleh bergantung padanya.
+- Prototype ada di `prototype/web/` sebagai referensi saja dan tidak di-serve publik
+  (nonaktifkan `loker-prototype.service` dan hapus mapping `tailscale serve :9130` di host).
+- Cron digest 08:00 memakai wrapper `~/.hermes/profiles/loker/scripts/loker_fetch.py`; salin
+  versi monorepo `elt/scripts/loker_fetch.py` (konstanta `REPO` menunjuk `~/developer/personal/loker/elt`).
+
+Install/update unit di host (backup dulu):
+
+```bash
+cd ~/developer/personal/loker/elt
+uv sync
+mkdir -p ~/.config/systemd/user/loker-units-pre-cutover
+cp -a ~/.config/systemd/user/loker-nightly.service \
+      ~/.config/systemd/user/loker-enrich.service \
+      ~/.config/systemd/user/loker-nightly.timer \
+      ~/.config/systemd/user/loker-enrich.timer \
+      ~/.config/systemd/user/loker-units-pre-cutover/
+cp systemd/loker-nightly.service systemd/loker-enrich.service \
+   systemd/loker-nightly.timer systemd/loker-enrich.timer \
+   ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now loker-nightly.timer loker-enrich.timer
+systemctl --user list-timers loker-nightly.timer loker-enrich.timer
+```
+
+### Safe shard/test sebelum nightly berikutnya
+
+Jangan jalankan `nightly` penuh manual. Muat env host tanpa mencetak nilai secret, lalu jalankan
+satu shard + dbt build + cek status:
+
+```bash
+cd ~/developer/personal/loker/elt
+set -a; . ~/.config/loker-pipeline/env; set +a
+uv run loker-pipeline status
+uv run dbt parse --project-dir dbt --profiles-dir dbt
+uv run loker-pipeline ingest --tier nightly --only-source karirhub --limit-queries 1
+uv run dbt build --project-dir dbt --profiles-dir dbt
+uv run loker-pipeline status
+```
+
+Bukti jadwal dan DB (log/timestamp):
+
+```bash
+systemctl --user list-timers loker-nightly.timer loker-enrich.timer
+systemctl --user cat loker-nightly.service loker-enrich.service
+journalctl --user -u loker-enrich.service -n 20 --no-pager
+journalctl --user -u loker-nightly.service -n 20 --no-pager
+psql "$LOKER_PG_DSN" -c \
+  "SELECT run_id, kind, status, started_at, finished_at FROM ops.run ORDER BY started_at DESC LIMIT 5;"
+psql "$LOKER_PG_DSN" -c \
+  "SELECT 'job_cluster' AS model, count(*) FROM gold.job_cluster
+   UNION ALL SELECT 'role_family', count(*) FROM gold.role_family
+   UNION ALL SELECT 'source_funnel', count(*) FROM gold.source_funnel
+   UNION ALL SELECT 'source_quality', count(*) FROM gold.source_quality
+   UNION ALL SELECT 'job_freshness', count(*) FROM gold.job_freshness
+   UNION ALL SELECT 'overview', count(*) FROM gold.overview;"
+```
+
 ## Rollback
+
+Cutover path (restore backup unit, lalu reload/restart; repo lama tetap legacy-private selama
+rollback window):
+
+1. `cp ~/.config/systemd/user/loker-units-pre-cutover/loker-{nightly,enrich}.{service,timer} ~/.config/systemd/user/`
+2. `systemctl --user daemon-reload && systemctl --user restart loker-nightly.timer loker-enrich.timer`
+3. `systemctl --user list-timers loker-nightly.timer loker-enrich.timer` dan cek
+   `systemctl --user cat loker-nightly.service loker-enrich.service` menunjuk path lama.
+4. Restore wrapper Hermes (`loker_fetch.py`) dari backup sebelum cutover jika sudah diubah.
+
+Rollback legacy fetch:
 
 1. `cp ~/.hermes/profiles/loker/scripts/loker_fetch_legacy.py ~/.hermes/profiles/loker/scripts/loker_fetch.py`
 2. `systemctl --user disable --now loker-nightly.timer loker-pg-tunnel.service` (opsional)
