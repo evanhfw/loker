@@ -14,6 +14,7 @@
 - [`deployment.md`](deployment.md) — staging/production Compose deploy, promotion, rollback, routing and resource budget.
 - [`observability.md`](observability.md) — OTLP endpoints, telemetry env vars, metrics/log/alert catalog, dashboard provisioning, local disable.
 - [`security.md`](security.md) — threat model, XSS/prompt-injection/upload/quota guardrails, privacy lifecycle, PII redaction, and staging security checklist ([`../SECURITY.md`](../SECURITY.md) reporting path).
+- [`qa.md`](qa.md) — test pyramid, shared synthetic fixtures, test DB lifecycle, Playwright e2e/accessibility smoke, AI eval harness (factuality/injection/matching/summary), perf/Lighthouse budgets, beta exit thresholds and recorded results.
 - [`object-storage.md`](object-storage.md) — private Cloudflare R2 buckets, keys/presigned URLs, lifecycle/CORS, and encrypted offsite backups.
 - [`runbooks/deploy.md`](runbooks/deploy.md) — build, staging auto-deploy, production promotion by SHA, health checks, rollback.
 - [`runbooks/backup-restore.md`](runbooks/backup-restore.md) — pg-shared dump location/timer, scratch restore test, R2 encrypted offsite backup/restore.

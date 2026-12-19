@@ -124,7 +124,7 @@
 			</button>
 		</form>
 
-		<div class="flex items-center gap-3 text-xs font-medium uppercase tracking-wide text-slate-400">
+		<div class="flex items-center gap-3 text-xs font-medium uppercase tracking-wide text-slate-500">
 			<span class="h-px flex-1 bg-slate-200" aria-hidden="true"></span>
 			or
 			<span class="h-px flex-1 bg-slate-200" aria-hidden="true"></span>
