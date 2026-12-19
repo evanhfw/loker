@@ -1,24 +1,22 @@
 <section class="mx-auto max-w-4xl px-6 py-20">
-	<p class="text-sm font-semibold uppercase tracking-wide text-indigo-600">
-		SvelteKit · Svelte 5 · Tailwind v4 · Bun
-	</p>
-	<h1 class="mt-3 text-4xl font-bold tracking-tight text-slate-900">Loker workspace</h1>
+	<p class="text-sm font-semibold uppercase tracking-wide text-indigo-600">Loker</p>
+	<h1 class="mt-3 text-4xl font-bold tracking-tight text-slate-900">Your job search workspace</h1>
 	<p class="mt-4 max-w-2xl text-lg text-slate-600">
-		Authenticated app skeleton for onboarding, Bank Profil, Resume Studio, Daily Picks, and
-		application tracking. Public job pages live in the Astro <code>web/</code> app.
+		Sign in to upload your CV, review extracted facts before they enter your profile, and keep your
+		job preferences in one place. Nothing is written to your profile without your approval.
 	</p>
 	<div class="mt-8 flex flex-wrap gap-3">
 		<a
 			href="/login"
-			class="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-700"
+			class="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
 		>
 			Sign in
 		</a>
 		<a
-			href="http://localhost:4321"
-			class="rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:border-indigo-200"
+			href="/login#how-it-works"
+			class="rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:border-indigo-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
 		>
-			Public jobs site
+			How it works
 		</a>
 	</div>
 </section>

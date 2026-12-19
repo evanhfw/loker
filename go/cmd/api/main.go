@@ -18,6 +18,7 @@ import (
 	"github.com/evanhfw/loker/go/internal/aiclient"
 	"github.com/evanhfw/loker/go/internal/auth"
 	"github.com/evanhfw/loker/go/internal/core"
+	"github.com/evanhfw/loker/go/internal/cvstorage"
 	"github.com/evanhfw/loker/go/internal/database"
 	"github.com/evanhfw/loker/go/internal/email"
 	jobsvc "github.com/evanhfw/loker/go/internal/jobs"
@@ -152,6 +153,24 @@ func main() {
 	if jobs != nil {
 		jobResolver = coreJobResolver{store: jobs}
 	}
+	r2Cfg := cvstorage.LoadFromEnv()
+	var cvStore *cvstorage.R2Store
+	if r2Cfg.Configured() {
+		cvStore = cvstorage.NewR2Store(r2Cfg, &http.Client{
+			Timeout:   10 * time.Second,
+			Transport: telemetry.NewHTTPTransport(nil),
+		})
+	} else {
+		logger.Info("R2 CV storage not configured; CV upload endpoint disabled")
+	}
+	parserVersion := strings.TrimSpace(os.Getenv("CV_PARSER_VERSION"))
+	if parserVersion == "" {
+		parserVersion = "rules-v1"
+	}
+	var cvStoragePort core.CVStorage
+	if cvStore != nil {
+		cvStoragePort = cvStore
+	}
 	handler := server.NewHandler(server.Deps{
 		Config:  cfg,
 		Logger:  logger,
@@ -187,6 +206,8 @@ func main() {
 				Auth:               authHandler,
 				Store:              coreStore,
 				Jobs:               jobResolver,
+				Storage:            cvStoragePort,
+				ParserVersion:      parserVersion,
 				Logger:             logger,
 				Limits:             core.LoadLimits(),
 				DisableReportRoute: true,

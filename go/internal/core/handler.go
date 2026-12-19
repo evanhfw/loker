@@ -1,15 +1,22 @@
 package core
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/evanhfw/loker/go/internal/auth"
 )
@@ -21,9 +28,11 @@ type JobResolver interface {
 
 // Deps are the runtime dependencies of the core data routes.
 type Deps struct {
-	Auth  *auth.Handler
-	Store *Store
-	Jobs  JobResolver
+	Auth          *auth.Handler
+	Store         *Store
+	Jobs          JobResolver
+	Storage       CVStorage
+	ParserVersion string
 	// DisableReportRoute lets the public jobs API own POST /v1/jobs/{slug}/report
 	// (issue #11 public report + ELT tombstone flow); core tests can keep exercising
 	// the authenticated handler directly.
@@ -35,13 +44,15 @@ type Deps struct {
 
 // Handler serves authenticated user data endpoints.
 type Handler struct {
-	auth    *auth.Handler
-	store   *Store
-	jobs    JobResolver
-	logger  *slog.Logger
-	limiter *Limiter
-	limits  Limits
-	now     func() time.Time
+	auth          *auth.Handler
+	store         *Store
+	jobs          JobResolver
+	storage       CVStorage
+	parserVersion string
+	logger        *slog.Logger
+	limiter       *Limiter
+	limits        Limits
+	now           func() time.Time
 }
 
 // NewHandler constructs a core handler.
@@ -55,14 +66,20 @@ func NewHandler(deps Deps) *Handler {
 		now = time.Now
 	}
 	limits := deps.Limits.withDefaults()
+	parserVersion := strings.TrimSpace(deps.ParserVersion)
+	if parserVersion == "" {
+		parserVersion = "rules-v1"
+	}
 	return &Handler{
-		auth:    deps.Auth,
-		store:   deps.Store,
-		jobs:    deps.Jobs,
-		logger:  logger,
-		limiter: NewLimiter(limits),
-		limits:  limits,
-		now:     now,
+		auth:          deps.Auth,
+		store:         deps.Store,
+		jobs:          deps.Jobs,
+		storage:       deps.Storage,
+		parserVersion: parserVersion,
+		logger:        logger,
+		limiter:       NewLimiter(limits),
+		limits:        limits,
+		now:           now,
 	}
 }
 
@@ -84,8 +101,13 @@ var routes = []routeSpec{
 	{http.MethodPatch, "/v1/me/facts/{id}", true, (*Handler).handlePatchFact},
 	{http.MethodDelete, "/v1/me/facts/{id}", true, (*Handler).handleDeleteFact},
 	{http.MethodPost, "/v1/me/facts/{id}/approve", true, (*Handler).handleApproveFact},
+	{http.MethodGet, "/v1/me/fact-proposals", false, (*Handler).handleListProposals},
+	{http.MethodPost, "/v1/me/fact-proposals/{id}/approve", true, (*Handler).handleApproveProposal},
+	{http.MethodPost, "/v1/me/fact-proposals/{id}/reject", true, (*Handler).handleRejectProposal},
+	{http.MethodPost, "/v1/me/onboarding/complete", true, (*Handler).handleCompleteOnboarding},
 	{http.MethodGet, "/v1/me/cvs", false, (*Handler).handleListCVs},
 	{http.MethodPost, "/v1/me/cvs", true, (*Handler).handleCreateCV},
+	{http.MethodPost, "/v1/me/cvs/upload", true, (*Handler).handleUploadCV},
 	{http.MethodGet, "/v1/me/cvs/{id}", false, (*Handler).handleGetCV},
 	{http.MethodPatch, "/v1/me/cvs/{id}", true, (*Handler).handlePatchCV},
 	{http.MethodDelete, "/v1/me/cvs/{id}", true, (*Handler).handleDeleteCV},
@@ -207,6 +229,8 @@ func (h *Handler) writeStoreError(w http.ResponseWriter, r *http.Request, err er
 		writeError(w, http.StatusConflict, "version conflict")
 	case errors.Is(err, ErrAlreadyExists):
 		writeError(w, http.StatusConflict, "resource already exists")
+	case errors.Is(err, ErrProposalReviewed):
+		writeError(w, http.StatusConflict, "proposal already reviewed")
 	case errors.Is(err, ErrReferenceNotFound):
 		writeError(w, http.StatusBadRequest, "referenced resource not found")
 	case writeValidation(w, err):
@@ -446,6 +470,245 @@ func (h *Handler) handleApproveFact(w http.ResponseWriter, r *http.Request, user
 		return
 	}
 	writeJSON(w, http.StatusOK, fact)
+}
+
+func readOptionalJSONBody(w http.ResponseWriter, r *http.Request, dst any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return validationErr("request body too large")
+		}
+		return validationErr("invalid request body")
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return validationErr("invalid request body")
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return validationErr("invalid request body")
+	}
+	return nil
+}
+
+func (h *Handler) handleListProposals(w http.ResponseWriter, r *http.Request, user auth.User) {
+	limit, offset, err := parsePagination(r)
+	if err != nil {
+		writeValidation(w, err)
+		return
+	}
+	status := r.URL.Query().Get("status")
+	if status == "" {
+		status = "pending"
+	}
+	if status != "pending" && status != "approved" && status != "rejected" {
+		writeError(w, http.StatusBadRequest, "status is invalid")
+		return
+	}
+	proposals, total, err := h.store.ListProposals(r.Context(), user.ID, status, limit, offset)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page(proposals, limit, offset, total))
+}
+
+func (h *Handler) handleApproveProposal(w http.ResponseWriter, r *http.Request, user auth.User) {
+	id, ok := validatePathID(w, r)
+	if !ok {
+		return
+	}
+	var in proposalApproveInput
+	if err := readOptionalJSONBody(w, r, &in); err != nil {
+		writeValidation(w, err)
+		return
+	}
+	result, err := h.store.ApproveProposal(r.Context(), user.ID, id, in)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *Handler) handleRejectProposal(w http.ResponseWriter, r *http.Request, user auth.User) {
+	id, ok := validatePathID(w, r)
+	if !ok {
+		return
+	}
+	proposal, err := h.store.RejectProposal(r.Context(), user.ID, id)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, proposal)
+}
+
+func (h *Handler) handleCompleteOnboarding(w http.ResponseWriter, r *http.Request, user auth.User) {
+	profile, err := h.store.CompleteOnboarding(r.Context(), user.ID)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, profile)
+}
+
+const (
+	maxCVBytes      = 2 * 1024 * 1024
+	maxCVUploadBody = maxCVBytes + 512<<10
+)
+
+func sanitizeUploadFileName(raw string) string {
+	name := strings.TrimSpace(raw)
+	if idx := strings.LastIndexAny(name, `/\`); idx >= 0 {
+		name = name[idx+1:]
+	}
+	return strings.TrimSpace(name)
+}
+
+func detectCVType(ext string, data []byte) (string, bool) {
+	switch strings.ToLower(ext) {
+	case ".pdf":
+		if bytes.HasPrefix(data, []byte("%PDF-")) {
+			return "application/pdf", true
+		}
+	case ".docx":
+		reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			return "", false
+		}
+		for _, file := range reader.File {
+			if file.Name == "word/document.xml" {
+				return "application/vnd.openxmlformats-officedocument.wordprocessingml.document", true
+			}
+		}
+	}
+	return "", false
+}
+
+func (h *Handler) handleUploadCV(w http.ResponseWriter, r *http.Request, user auth.User) {
+	if h.storage == nil {
+		writeError(w, http.StatusServiceUnavailable, "cv storage unavailable")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxCVUploadBody)
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "file must be 2 MB or smaller")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "invalid upload")
+		return
+	}
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "file is required")
+		return
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxCVBytes+1))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "could not read file")
+		return
+	}
+	if len(data) == 0 {
+		writeError(w, http.StatusBadRequest, "file is empty")
+		return
+	}
+	if len(data) > maxCVBytes {
+		writeError(w, http.StatusRequestEntityTooLarge, "file must be 2 MB or smaller")
+		return
+	}
+	fileName := sanitizeUploadFileName(header.Filename)
+	if fileName == "" {
+		writeError(w, http.StatusBadRequest, "file_name is required")
+		return
+	}
+	ext := ""
+	if dot := strings.LastIndexByte(fileName, '.'); dot >= 0 {
+		ext = strings.ToLower(fileName[dot:])
+	}
+	if ext != ".pdf" && ext != ".docx" {
+		writeError(w, http.StatusBadRequest, "only PDF and DOCX files are supported")
+		return
+	}
+	mimeType, ok := detectCVType(ext, data)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "file content does not match PDF or DOCX")
+		return
+	}
+	include := true
+	if raw := strings.TrimSpace(r.FormValue("include_in_ai_memory")); raw != "" {
+		parsed, err := strconv.ParseBool(raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "include_in_ai_memory must be true or false")
+			return
+		}
+		include = parsed
+	}
+	var roleTag *string
+	if raw := r.FormValue("role_tag"); strings.TrimSpace(raw) != "" {
+		value := raw
+		roleTag = &value
+	}
+	objectKey := "cvs/" + user.ID + "/" + uuid.NewString() + ext
+	sum := sha256.Sum256(data)
+	shaHex := hex.EncodeToString(sum[:])
+	size := int64(len(data))
+	create, err := validateCVInput(user.ID, cvInput{
+		FileName:          fileName,
+		RoleTag:           roleTag,
+		MimeType:          mimeType,
+		SizeBytes:         &size,
+		SHA256:            &shaHex,
+		R2ObjectKey:       objectKey,
+		IncludeInAIMemory: &include,
+	})
+	if err != nil {
+		writeValidation(w, err)
+		return
+	}
+	if !h.limiter.Allow(user.ID, actionCVUpload, h.now()) {
+		w.Header().Set("Retry-After", strconv.Itoa(h.limiter.RetryAfter()))
+		writeError(w, http.StatusTooManyRequests, "rate limit exceeded")
+		return
+	}
+	active, err := h.store.CountActiveCVs(r.Context(), user.ID)
+	if err != nil {
+		h.writeStoreError(w, r, err)
+		return
+	}
+	if active >= h.limits.CVActiveQuota {
+		writeError(w, http.StatusTooManyRequests, "cv quota exceeded")
+		return
+	}
+	if err := h.storage.Put(r.Context(), create.R2ObjectKey, data, create.MimeType); err != nil {
+		h.logError(r, "cv storage upload failed", err)
+		writeError(w, http.StatusServiceUnavailable, "cv storage unavailable")
+		return
+	}
+	cv, err := h.store.CreateCVWithJob(r.Context(), user.ID, create, h.parserVersion)
+	if err != nil {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		if delErr := h.storage.Delete(cleanupCtx, create.R2ObjectKey); delErr != nil {
+			h.logError(r, "cv storage cleanup failed", delErr)
+		}
+		cancel()
+		h.writeStoreError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, cv)
 }
 
 func (h *Handler) handleListCVs(w http.ResponseWriter, r *http.Request, user auth.User) {

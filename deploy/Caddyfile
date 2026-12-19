@@ -21,7 +21,7 @@ loker.evanhfw.my.id {
 		reverse_proxy 127.0.0.1:38080
 	}
 
-	@app path /login* /logout* /onboarding* /studio* /bank* /picks* /tracker* /settings* /_app/*
+	@app path /login* /logout* /onboarding* /profile* /studio* /bank* /picks* /tracker* /settings* /api/app/* /_app/*
 	handle @app {
 		reverse_proxy 127.0.0.1:18300
 	}
@@ -49,7 +49,7 @@ loker-staging.evanhfw.my.id {
 		reverse_proxy 127.0.0.1:28080
 	}
 
-	@app path /login* /logout* /onboarding* /studio* /bank* /picks* /tracker* /settings* /_app/*
+	@app path /login* /logout* /onboarding* /profile* /studio* /bank* /picks* /tracker* /settings* /api/app/* /_app/*
 	handle @app {
 		reverse_proxy 127.0.0.1:28300
 	}

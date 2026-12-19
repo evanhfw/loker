@@ -12,6 +12,8 @@ go run ./cmd/migrate
 
 Environment: `PORT` (default `8080`), `DATABASE_URL` (app Postgres queries, `/readyz`, auth storage), `GOLD_DATABASE_URL` (read-only `gold.public_job` access as `loker_gold_ro` / `loker_gold_ro_staging`; if unset, read endpoints return 503 while `/healthz` stays available), `ELT_DATABASE_URL` (ELT `loker` DB narrow grants for close-report writes and closed/stale tombstone reads; falls back to `GOLD_DATABASE_URL`), optional `LOKER_REPORT_HASH_SALT` (shared API+ELT opaqueness salt), `AI_BASE_URL` (Python AI service for `/api/v1/status`), `OTEL_EXPORTER_OTLP_ENDPOINT`, `APP_ENV`, `APP_VERSION`, `OTEL_SDK_DISABLED`. Metrics are exposed on `/metrics`; see [`../docs/observability.md`](../docs/observability.md).
 
+Optional core limits: `CORE_RATE_WINDOW_SECONDS` (default `3600`), `CV_UPLOAD_LIMIT` (`10`), `CV_ACTIVE_QUOTA` (`20`), `TAILOR_LIMIT` (`20`), `REPORT_LIMIT` (`20`). CV upload uses `R2_ENDPOINT` (or `R2_ACCOUNT_ID`), `R2_BUCKET_CVS`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `CV_PARSER_VERSION` (default `rules-v1`); if R2 is unconfigured, `POST /v1/me/cvs/upload` fails closed with `503 cv storage unavailable`. Metrics are exposed on `/metrics`; see [`../docs/observability.md`](../docs/observability.md).
+
 Public job endpoints (contract in [`docs/public-job-contract.md`](../docs/public-job-contract.md)):
 
 - `GET /v1/jobs?limit=20` — active safe jobs from `gold.public_job`; `limit` 1..100 (default 20).
@@ -81,6 +83,11 @@ Authenticated routes require the `loker_session` cookie; state-changing routes r
 | `GET`, `PATCH`, `DELETE` | `/v1/me/facts/{id}` | Get, versioned edit, or soft-delete a fact. |
 | `POST` | `/v1/me/facts/{id}/approve` | Approves/verifies a fact (optional `?version=`); idempotent once verified. |
 | `GET`, `POST` | `/v1/me/cvs` | CV metadata list/register. `POST` validates filename, PDF/DOCX MIME, 1..2 MiB size, optional SHA-256, and `cvs/{user_id}/` R2 key; enforces per-user upload rate limit and active CV quota (`429` + `Retry-After` for windowed limit). |
+| `POST` | `/v1/me/cvs/upload` | Multipart `file` (PDF/DOCX, max 2 MiB, content-validated) plus optional `role_tag`/`include_in_ai_memory`. Stores bytes in private R2 under `cvs/{user_id}/`, inserts `cv_document` + `cv_parse` queue job in one transaction, and returns `201 CV`. Fails closed `503` when R2 is unconfigured/unavailable. |
+| `GET` | `/v1/me/fact-proposals` | Paginated `app.fact_proposal` candidates (`status=pending|approved|rejected`, default `pending`) with plain-text source snippets for UI review. |
+| `POST` | `/v1/me/fact-proposals/{id}/approve` | Optional JSON reviewer edits; validates the merged fact, rejects `[X]`/`[N]` placeholder values and empty facts (`400`), atomically creates a verified `fact_bank_item` (`source=cv`) and marks the proposal approved. Re-approving is idempotent. |
+| `POST` | `/v1/me/fact-proposals/{id}/reject` | Marks a pending proposal rejected (discard); idempotent for rejected, `409` after approval. |
+| `POST` | `/v1/me/onboarding/complete` | Stamps `user_profile.onboarding_completed_at` once and returns the profile (idempotent). |
 | `GET`, `PATCH`, `DELETE` | `/v1/me/cvs/{id}` | Get, versioned metadata edit (`file_name`, `role_tag`, `include_in_ai_memory`), soft-delete. |
 | `GET`, `POST` | `/v1/me/saved-jobs` | Bookmark list; `POST` upserts by `job_key` (201 created / 200 updated). |
 | `PATCH`, `DELETE` | `/v1/me/saved-jobs/{job_key}` | Versioned note/snapshot edit or delete. |
@@ -89,7 +96,7 @@ Authenticated routes require the `loker_session` cookie; state-changing routes r
 | `GET` | `/v1/me/export` | Full user data export hook (profile, preferences, facts, CV metadata/R2 keys, saved jobs, applications, tailored resumes, close reports). |
 | `POST` | `/v1/jobs/{slug}/report` | Close report (see above). |
 
-Rate/quota hooks: `core.Limits` / `core.Limiter` enforce CV upload and close-report windows plus the active CV quota; `Limiter.AllowTailor` is the hook ready for tailoring endpoints in the AI workflow issue. Both use in-memory fixed windows (`shortcut: per-process counters; replace with shared storage before running multiple API replicas.`).
+Rate/quota hooks: `core.Limits` / `core.Limiter` enforce CV upload and close-report windows plus the active CV quota; `Limiter.AllowTailor` is the hook ready for tailoring endpoints in the AI workflow issue. Both use in-memory fixed windows (`shortcut: per-process counters; replace with shared storage before running multiple API replicas.`). CV uploads stage an object in R2 before transactionally recording metadata + queue job; if the DB write fails, the uploaded object is best-effort deleted. Raw CV bytes are never stored in Postgres, queue results, logs, or traces.
 
 ### Tests (Postgres integration)
 
@@ -100,4 +107,4 @@ cd go
 TEST_DATABASE_URL='postgres://postgres@127.0.0.1:5432/loker_app?sslmode=disable' go test ./...
 ```
 
-Never point mutating integration tests at shared staging/production. Live staging verification (documented for the deploy follow-up): run `go run ./cmd/migrate` with the staging owner env (applies `0005_core_data.sql`), then check `/healthz`, `/readyz`, `GET /v1/auth/csrf`, and OpenAPI-backed endpoints with a staging session; no live staging run was performed from this repo issue.
+Never point mutating integration tests at shared staging/production. Live staging verification (documented for the deploy follow-up): run `go run ./cmd/migrate` with the staging owner env (applies any pending migrations; #18 adds no schema migration), then check `/healthz`, `/readyz`, `GET /v1/auth/csrf`, and OpenAPI-backed endpoints with a staging session. Confirm R2 CV env and `CV_PARSER_VERSION` are set on `api` and that the staging worker is running before testing upload → parse → approval → onboarding complete. No live staging run was performed from this repo issue.

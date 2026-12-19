@@ -35,6 +35,12 @@ const (
 		source, verified, verified_at, metadata::text, version,
 		created_at, updated_at`
 
+	proposalColumns = `id::text, source_cv_id::text, parser_version, kind,
+		organization, title, location, to_char(start_date, 'YYYY-MM-DD'),
+		to_char(end_date, 'YYYY-MM-DD'), is_current, bullets::text,
+		to_jsonb(skills)::text, source_snippet, confidence::float8, status,
+		fact_bank_item_id::text, reviewed_at, created_at, updated_at`
+
 	cvColumns = `id::text, file_name, role_tag, mime_type, size_bytes, sha256,
 		r2_object_key, status, parse_error, include_in_ai_memory, uploaded_at,
 		parsed_at, deleted_at, version, created_at, updated_at`
@@ -259,6 +265,36 @@ func scanFact(sc rowScanner) (Fact, error) {
 	f.VerifiedAt = timePtr(verifiedAt)
 	f.Metadata = decodeJSON(metadata)
 	return f, nil
+}
+
+func scanProposal(sc rowScanner) (FactProposal, error) {
+	var (
+		p                                   FactProposal
+		sourceCV, org, title, location      sql.NullString
+		startDate, endDate, bullets, skills sql.NullString
+		factBankID                          sql.NullString
+		reviewedAt                          sql.NullTime
+	)
+	err := sc.Scan(
+		&p.ID, &sourceCV, &p.ParserVersion, &p.Kind,
+		&org, &title, &location, &startDate, &endDate, &p.IsCurrent,
+		&bullets, &skills, &p.SourceSnippet, &p.Confidence, &p.Status,
+		&factBankID, &reviewedAt, &p.CreatedAt, &p.UpdatedAt,
+	)
+	if err != nil {
+		return FactProposal{}, err
+	}
+	p.SourceCVID = strPtr(sourceCV)
+	p.Organization = strPtr(org)
+	p.Title = strPtr(title)
+	p.Location = strPtr(location)
+	p.StartDate = strPtr(startDate)
+	p.EndDate = strPtr(endDate)
+	p.Bullets = decodeStringList(bullets)
+	p.Skills = decodeStringList(skills)
+	p.FactBankItemID = strPtr(factBankID)
+	p.ReviewedAt = timePtr(reviewedAt)
+	return p, nil
 }
 
 func scanCV(sc rowScanner) (CV, error) {
@@ -870,6 +906,224 @@ func (s *Store) DeleteFact(ctx context.Context, userID, id string, expectedVersi
 		return nil
 	}
 	return s.classifyFactMiss(ctx, s.db, userID, id)
+}
+
+// ListProposals lists fact proposals for a user filtered by status.
+func (s *Store) ListProposals(ctx context.Context, userID, status string, limit, offset int) ([]FactProposal, int, error) {
+	var total int
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT count(*) FROM app.fact_proposal
+		WHERE user_id = $1::uuid AND status = $2`, userID, status).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+proposalColumns+` FROM app.fact_proposal
+		WHERE user_id = $1::uuid AND status = $2
+		ORDER BY created_at DESC, id DESC
+		LIMIT $3 OFFSET $4`, userID, status, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	proposals := make([]FactProposal, 0)
+	for rows.Next() {
+		p, err := scanProposal(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		proposals = append(proposals, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return proposals, total, nil
+}
+
+// ApproveProposal atomically creates a verified fact and marks the proposal
+// approved. Reviewer edits are applied before validation; placeholders and
+// empty facts are rejected. Re-approving an approved proposal is idempotent.
+func (s *Store) ApproveProposal(ctx context.Context, userID, proposalID string, in proposalApproveInput) (FactProposalReviewResult, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return FactProposalReviewResult{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	proposal, err := scanProposal(tx.QueryRowContext(ctx, `
+		SELECT `+proposalColumns+` FROM app.fact_proposal
+		WHERE id = $1::uuid AND user_id = $2::uuid
+		FOR UPDATE`, proposalID, userID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return FactProposalReviewResult{}, ErrNotFound
+	}
+	if err != nil {
+		return FactProposalReviewResult{}, err
+	}
+	switch proposal.Status {
+	case "approved":
+		var fact Fact
+		if proposal.FactBankItemID != nil {
+			fact, err = scanFact(tx.QueryRowContext(ctx, `
+				SELECT `+factColumns+` FROM app.fact_bank_item
+				WHERE id = $1::uuid AND user_id = $2::uuid AND deleted_at IS NULL`,
+				*proposal.FactBankItemID, userID))
+			if errors.Is(err, sql.ErrNoRows) {
+				return FactProposalReviewResult{Proposal: proposal}, nil
+			}
+			if err != nil {
+				return FactProposalReviewResult{}, err
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return FactProposalReviewResult{}, err
+		}
+		return FactProposalReviewResult{Proposal: proposal, Fact: &fact}, nil
+	case "rejected":
+		return FactProposalReviewResult{}, ErrProposalReviewed
+	}
+	factInputValue, err := mergeProposalInput(proposal, in)
+	if err != nil {
+		return FactProposalReviewResult{}, err
+	}
+	meta, err := json.Marshal(map[string]any{
+		"proposal_id":    proposal.ID,
+		"parser_version": proposal.ParserVersion,
+		"confidence":     proposal.Confidence,
+		"source_snippet": proposal.SourceSnippet,
+	})
+	if err != nil {
+		return FactProposalReviewResult{}, err
+	}
+	fact, err := scanFact(tx.QueryRowContext(ctx, `
+		INSERT INTO app.fact_bank_item (
+			user_id, kind, organization, title, location, start_date, end_date,
+			is_current, bullets, skills, source_cv_id, source, verified,
+			verified_at, metadata
+		) VALUES (
+			$1::uuid, $2, $3, $4, $5, $6::date, $7::date,
+			$8, $9::jsonb,
+			ARRAY(SELECT jsonb_array_elements_text($10::jsonb)),
+			$11::uuid, $12, true, now(), $13::jsonb
+		) RETURNING `+factColumns,
+		userID, factInputValue.Kind, nullableString(factInputValue.Organization),
+		nullableString(factInputValue.Title), nullableString(factInputValue.Location),
+		nullableString(factInputValue.StartDate), nullableString(factInputValue.EndDate),
+		factInputValue.IsCurrent, jsonList(factInputValue.Bullets),
+		jsonList(factInputValue.Skills), nullableString(factInputValue.SourceCVID),
+		factInputValue.Source, string(meta)))
+	if err != nil {
+		return FactProposalReviewResult{}, err
+	}
+	proposal, err = scanProposal(tx.QueryRowContext(ctx, `
+		UPDATE app.fact_proposal
+		SET status = 'approved', fact_bank_item_id = $3::uuid, reviewed_at = now()
+		WHERE id = $1::uuid AND user_id = $2::uuid AND status = 'pending'
+		RETURNING `+proposalColumns, proposalID, userID, fact.ID))
+	if err != nil {
+		return FactProposalReviewResult{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return FactProposalReviewResult{}, err
+	}
+	return FactProposalReviewResult{Proposal: proposal, Fact: &fact}, nil
+}
+
+// RejectProposal marks a pending proposal rejected (discard). Repeating a
+// rejection is idempotent; already-approved proposals return ErrProposalReviewed.
+func (s *Store) RejectProposal(ctx context.Context, userID, proposalID string) (FactProposal, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return FactProposal{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	proposal, err := scanProposal(tx.QueryRowContext(ctx, `
+		SELECT `+proposalColumns+` FROM app.fact_proposal
+		WHERE id = $1::uuid AND user_id = $2::uuid
+		FOR UPDATE`, proposalID, userID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return FactProposal{}, ErrNotFound
+	}
+	if err != nil {
+		return FactProposal{}, err
+	}
+	switch proposal.Status {
+	case "rejected":
+		if err := tx.Commit(); err != nil {
+			return FactProposal{}, err
+		}
+		return proposal, nil
+	case "approved":
+		return FactProposal{}, ErrProposalReviewed
+	}
+	proposal, err = scanProposal(tx.QueryRowContext(ctx, `
+		UPDATE app.fact_proposal
+		SET status = 'rejected', reviewed_at = now()
+		WHERE id = $1::uuid AND user_id = $2::uuid AND status = 'pending'
+		RETURNING `+proposalColumns, proposalID, userID))
+	if err != nil {
+		return FactProposal{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return FactProposal{}, err
+	}
+	return proposal, nil
+}
+
+// CompleteOnboarding stamps onboarding_completed_at once and returns profile.
+func (s *Store) CompleteOnboarding(ctx context.Context, userID string) (Profile, error) {
+	if err := s.ensureProfile(ctx, s.db, userID); err != nil {
+		return Profile{}, err
+	}
+	profile, err := scanProfile(s.db.QueryRowContext(ctx, `
+		UPDATE app.user_profile
+		SET onboarding_completed_at = COALESCE(onboarding_completed_at, now()),
+		    version = version + CASE WHEN onboarding_completed_at IS NULL THEN 1 ELSE 0 END
+		WHERE user_id = $1::uuid
+		RETURNING `+profileColumns, userID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Profile{}, ErrNotFound
+	}
+	return profile, err
+}
+
+// CreateCVWithJob stores CV metadata and enqueues one cv_parse job in one
+// transaction; raw bytes stay in object storage only.
+func (s *Store) CreateCVWithJob(ctx context.Context, userID string, in cvCreate, parserVersion string) (CV, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return CV{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	cv, err := scanCV(tx.QueryRowContext(ctx, `
+		INSERT INTO app.cv_document (
+			user_id, file_name, role_tag, mime_type, size_bytes, sha256,
+			r2_object_key, include_in_ai_memory
+		) VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8)
+		RETURNING `+cvColumns,
+		userID, in.FileName, nullableString(in.RoleTag), in.MimeType, in.SizeBytes,
+		nullableString(in.SHA256), in.R2ObjectKey, in.IncludeInAIMemory))
+	if err != nil {
+		return CV{}, err
+	}
+	payload, err := json.Marshal(map[string]any{
+		"cv_document_id": cv.ID,
+		"user_id":        userID,
+		"r2_object_key":  in.R2ObjectKey,
+		"sha256":         nullableString(in.SHA256),
+		"parser_version": parserVersion,
+	})
+	if err != nil {
+		return CV{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO app.queue_job (user_id, kind, dedupe_key, payload, status, priority, max_attempts)
+		VALUES ($1::uuid, 'cv_parse', $2, $3::jsonb, 'queued', 0, 3)`,
+		userID, "cv_parse:"+cv.ID, string(payload)); err != nil {
+		return CV{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return CV{}, err
+	}
+	return cv, nil
 }
 
 // CountActiveCVs returns the user's active CV quota usage.

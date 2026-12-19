@@ -38,7 +38,7 @@ Rotation owner for all rows below is **Evan (`@evanhfw`)** (repo owner/host admi
 | `AI_PORT` | Python AI (reserved) | Declared AI port; current Dockerfile CMD uses `8080` | `STAGING_ENV` / `PROD_ENV` if set | No | Keep aligned when AI port wiring lands |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | All app services | Alloy OTLP endpoint (`http://100.105.109.12:4318` placeholder in `.env.example`) | `STAGING_ENV` / `PROD_ENV` | No | disabled cleanly in dev/CI with `OTEL_SDK_DISABLED=true`; see #4 |
 | `OTEL_SERVICE_NAME` | Each app service | Distinguishable service label (`loker-web`, `loker-app`, `loker-api`, `loker-ai`, `loker-worker`) | `STAGING_ENV` / `PROD_ENV` (override per Compose service) | No | Set per service so #4 Loki/Prometheus labels are distinct |
-| `NODE_ENV`, `HOST` | `loker-web`, `loker-app` | Runtime mode/host; baked into Dockerfiles (`production`, `0.0.0.0`) | image defaults | No | No secret; listed for completeness |
+| `NODE_ENV`, `HOST`, `BODY_SIZE_LIMIT` | `loker-web`, `loker-app` | Runtime mode/host; app upload proxy body limit (`4M`, baked into app Dockerfile and compose default) | image defaults / compose | No | No secret; keep above 2 MB CV limit |
 | `CF_DNS_API_TOKEN` | Host Caddy systemd on sumo-jkt | Cloudflare DNS-01 token for Caddy certs | `CADDY_DNS_ENV` | **Yes** | Rotate scoped Cloudflare API token; update Caddy unit env; restart Caddy; never give Caddy the app `.env` |
 
 ## Auth and sessions
@@ -105,7 +105,7 @@ Optional tunables for the in-memory core limiter/quota defaults (`go/internal/co
 | `QUEUE_DATABASE_URL` | Python AI API and `worker` | Same app DB connection (`loker_ai` / `loker_ai_staging`) for queue and AI outputs | `STAGING_ENV` / `PROD_ENV` | **Yes** | Rotate `loker_ai` / `loker_ai_staging` password with `\password`; update env; restart `ai` + `worker` |
 | `GOLD_DATABASE_URL` | Go API | ELT `gold.public_job` read-only DSN (`loker_gold_ro` / `loker_gold_ro_staging`) | `STAGING_ENV` / `PROD_ENV` | **Yes** | Rotate `loker_gold_ro*` via `\password`; update env; restart `api` |
 | `QUEUE_TABLE` | Python worker | Postgres queue table (default `app.queue_job`) | `STAGING_ENV` / `PROD_ENV` | No | Keep `app.queue_job`; validated identifier |
-| `CV_PARSER_VERSION` | Python worker | Deterministic CV parser version stored with proposals (`rules-v1` default); bump to reparse | `STAGING_ENV` / `PROD_ENV` | No | Change only with parser migration; re-upload/reparse CVs as needed |
+| `CV_PARSER_VERSION` | Go API + Python worker | Deterministic CV parser version stored with proposals (`rules-v1` default) and queued CV parse job payloads; bump to reparse | `STAGING_ENV` / `PROD_ENV` | No | Change only with parser migration; re-upload/reparse CVs as needed |
 | `CV_DELETE_RAW_AFTER_PARSE` | Python worker | Delete raw R2 CV object after successful parse (`true` default; configurable retention) | `STAGING_ENV` / `PROD_ENV` | No | Set `false` only with approved retention exception; R2 object key is cleared when deleted |
 | `WORKER_LEASE_SECONDS` | Python worker | Claimed job lease before restart recovery (`300` default) | `STAGING_ENV` / `PROD_ENV` | No | Keep above max parse time |
 | `WORKER_RETRY_BASE_SECONDS` / `WORKER_RETRY_MAX_SECONDS` | Python worker | Exponential retry backoff base/cap (`30`/`3600` default) | `STAGING_ENV` / `PROD_ENV` | No | Tune only for queue backlog/outage policy |

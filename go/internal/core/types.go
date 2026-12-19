@@ -27,6 +27,9 @@ var ErrReferenceNotFound = errors.New("reference not found")
 // ErrJobNotFound means the public job slug is unknown.
 var ErrJobNotFound = errors.New("job not found")
 
+// ErrProposalReviewed means a fact proposal is no longer pending.
+var ErrProposalReviewed = errors.New("proposal already reviewed")
+
 // Optional distinguishes an omitted JSON field from an explicit null.
 type Optional[T any] struct {
 	Set   bool
@@ -109,6 +112,35 @@ type Fact struct {
 	Version      int             `json:"version"`
 	CreatedAt    time.Time       `json:"created_at"`
 	UpdatedAt    time.Time       `json:"updated_at"`
+}
+
+// FactProposal is a CV-extracted fact candidate awaiting explicit review.
+type FactProposal struct {
+	ID             string     `json:"id"`
+	SourceCVID     *string    `json:"source_cv_id"`
+	ParserVersion  string     `json:"parser_version"`
+	Kind           string     `json:"kind"`
+	Organization   *string    `json:"organization"`
+	Title          *string    `json:"title"`
+	Location       *string    `json:"location"`
+	StartDate      *string    `json:"start_date"`
+	EndDate        *string    `json:"end_date"`
+	IsCurrent      bool       `json:"is_current"`
+	Bullets        []string   `json:"bullets"`
+	Skills         []string   `json:"skills"`
+	SourceSnippet  string     `json:"source_snippet"`
+	Confidence     float64    `json:"confidence"`
+	Status         string     `json:"status"`
+	FactBankItemID *string    `json:"fact_bank_item_id"`
+	ReviewedAt     *time.Time `json:"reviewed_at"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+}
+
+// FactProposalReviewResult returns the reviewed proposal and created fact.
+type FactProposalReviewResult struct {
+	Proposal FactProposal `json:"proposal"`
+	Fact     *Fact        `json:"fact"`
 }
 
 // CV is CV file metadata; raw bytes live only in R2, never in Postgres.

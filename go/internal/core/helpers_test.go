@@ -60,9 +60,11 @@ func (f *fakeJobResolver) JobKeyBySlug(_ context.Context, slug string) (int64, e
 }
 
 type testOptions struct {
-	limits   Limits
-	clock    *testClock
-	resolver *fakeJobResolver
+	limits        Limits
+	clock         *testClock
+	resolver      *fakeJobResolver
+	storage       CVStorage
+	parserVersion string
 }
 
 type testUser struct {
@@ -247,12 +249,14 @@ func newTestEnv(t *testing.T, opts ...func(*testOptions)) *testEnv {
 	})
 	store := NewStore(db)
 	RegisterRoutes(mux, Deps{
-		Auth:   authHandler,
-		Store:  store,
-		Jobs:   o.resolver,
-		Logger: logger,
-		Limits: o.limits,
-		Now:    o.clock.Now,
+		Auth:          authHandler,
+		Store:         store,
+		Jobs:          o.resolver,
+		Storage:       o.storage,
+		ParserVersion: o.parserVersion,
+		Logger:        logger,
+		Limits:        o.limits,
+		Now:           o.clock.Now,
 	})
 	return &testEnv{
 		t:     t,

@@ -6,6 +6,18 @@ extracts deterministic fact **proposals** (never approved facts), and deletes ra
 CV bytes according to retention policy. No LLM, vectorization, or network call
 to z6 happens in request threads.
 
+The app uploads a CV through SvelteKit to Go API
+`POST /v1/me/cvs/upload` (multipart `file`, PDF/DOCX, max 2 MB, validated by
+extension and content signature). Go validates rate limit/quota, writes raw bytes
+to private R2 under `cvs/{user_id}/{uuid}.{pdf|docx}` using `R2_ENDPOINT` (or
+`R2_ACCOUNT_ID`), `R2_BUCKET_CVS`, `R2_ACCESS_KEY_ID`,
+`R2_SECRET_ACCESS_KEY`, then creates `cv_document` and a queued `cv_parse` job
+in one transaction (`payload` includes `cv_document_id`, `user_id`,
+`r2_object_key`, `sha256`, and `CV_PARSER_VERSION`). If R2 is unconfigured the
+upload endpoint fails closed with `503 cv storage unavailable`. The existing
+metadata-only `POST /v1/me/cvs` registration route remains for API compatibility;
+the app uses the upload route so parsing starts immediately.
+
 ## Queue contract (`app.queue_job`)
 
 Migration `0006_cv_parsing.sql` renames `run_after` to `available_at` and grants
@@ -93,10 +105,15 @@ write `app.fact_bank_item` or approve proposals.
 `app.fact_proposal` mirrors fact-bank fields (`kind`, organization/title/
 location/dates, bullets, skills, source snippet, confidence) plus `status`
 (`pending`/`approved`/`rejected`), `fact_bank_item_id`, `reviewed_at`,
-`cv_sha256`, `parser_version`, and `source_cv_id`. Go API should list pending
-rows for user review, then on explicit approval create/update verified
-`app.fact_bank_item` rows and set proposal status/`fact_bank_item_id`; reject
-sets `rejected`. Never auto-approve.
+`cv_sha256`, `parser_version`, and `source_cv_id`. Go API exposes
+`GET /v1/me/fact-proposals?status=pending` for app review cards,
+`POST /v1/me/fact-proposals/{id}/approve` (optional reviewer edits validated like
+a manual fact; rejects placeholder values such as `[X]%` and empty facts with
+`400`), and `POST /v1/me/fact-proposals/{id}/reject`. Approval atomically creates
+a verified `app.fact_bank_item` with `source='cv'`, sets proposal status and
+`fact_bank_item_id`, and is idempotent; repeat rejection is idempotent. Never
+auto-approve. `POST /v1/me/onboarding/complete` stamps
+`user_profile.onboarding_completed_at` after review/preferences in the app.
 
 ## Observability and privacy
 
@@ -133,7 +150,7 @@ user, uploads a tiny sanitized PDF to `R2_BUCKET_CVS`, inserts the
 pending proposals + no raw key/fact-bank rows, prints metadata counts only, and
 cleans up with `--cleanup` (omit it to inspect proposals; clean up SQL then).
 Requirements on staging host: migration `0006_cv_parsing.sql` applied, R2
-bucket/CORS/credentials and `QUEUE_DATABASE_URL` set, staging worker running the
+bucket/credentials set on both `api` and `worker` (`R2_*`), `QUEUE_DATABASE_URL` set, staging worker running the
 same image SHA as staging `api`/`ai`, and `WORKER_ALERT_WEBHOOK_URL` set if
 webhook alerts are desired. Verify queue metrics and no PII in Loki/Tempo before
 promoting production. No live staging/production commands are run from this
