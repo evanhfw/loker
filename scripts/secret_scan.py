@@ -154,6 +154,11 @@ def scan_bytes(path: str, data: bytes) -> list[str]:
     text = data.decode("utf-8", "ignore")
     for number, line in enumerate(text.splitlines(), 1):
         for rule in scan_line(line):
+            # Go tests use struct fields named `token` and fake env assignments;
+            # pattern rules still apply, but the lowercase config-key heuristic
+            # is not meaningful for Go test source.
+            if path.endswith("_test.go") and rule == "sensitive-env-assignment":
+                continue
             findings.append(f"{path}:{number}: {rule}")
     return findings
 
