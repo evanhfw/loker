@@ -329,12 +329,35 @@ jobs:
           for migration in sql/migrations/*.sql; do
             psql -v ON_ERROR_STOP=1 -f "$migration"
           done
+      - name: Seed sanitized dbt fixtures
+        working-directory: elt
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: loker_etl
+          PGDATABASE: loker
+        run: psql -v ON_ERROR_STOP=1 -f tests/fixtures/dbt_seed.sql
       - name: dbt parse
         working-directory: elt
         run: uv run --frozen dbt parse --project-dir dbt --profiles-dir dbt
       - name: dbt build
         working-directory: elt
         run: uv run --frozen dbt build --project-dir dbt --profiles-dir dbt
+      - name: Verify dbt tests catch a broken freshness rule
+        working-directory: elt
+        run: |
+          set -euo pipefail
+          broken_dir=$(mktemp -d)
+          cp -r dbt "$broken_dir/dbt"
+          sed -i "s/where j.status = 'active'/where true/" \
+            "$broken_dir/dbt/models/gold/public_job.sql"
+          if uv run --frozen dbt build \
+              --project-dir "$broken_dir/dbt" \
+              --profiles-dir "$broken_dir/dbt" \
+              --select public_job public_job_fresh_active; then
+            echo "::error::public_job_fresh_active did not catch a broken status filter"
+            exit 1
+          fi
 
   secret-scan:
     name: secret-scan (gitleaks)

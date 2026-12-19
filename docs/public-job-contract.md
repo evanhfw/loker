@@ -212,15 +212,25 @@ Defined in `elt/dbt/models/schema.yml` and `elt/dbt/tests/`:
 - Required non-empty fields and null rules (`public_job_fields_valid.sql`).
 - URL/domain formats, verified-only company metadata, salary range/currency,
   enum values, skill tag emptiness, `verified = true`, no future `posted_at`.
-- Status/freshness: only `active`, unexpired, verified within source TTL
-  (`public_job_fresh_active.sql`).
+- Status/freshness: only `active`, non-null `last_verified_at`, unexpired,
+  verified within source TTL (`public_job_fresh_active.sql`); freshness status
+  totals remain bounded/consistent (`job_freshness_statuses_valid.sql`).
+- Source coverage: JD description counters and rates stay bounded/consistent
+  per source and map to `config.source` (`jd_coverage_valid.sql`), plus
+  extraction rates (`assert_extraction_coverage_rates.sql`).
 - Privacy: `public_job` has no raw JD columns, `job_private.description` exists,
   and raw description text never appears in public `summary`
   (`public_job_no_raw_jd.sql`).
+- Field contract parity: `elt/tests/test_contract.py` + sample snapshots compare
+  docs, dbt `public_job` columns, `go/cmd/api/jobs.go` JSON tags/columns, and
+  sanitized web-facing API response snapshots.
 
-Run locally against Postgres:
+Run locally against Postgres (ephemeral only; never production):
 
 ```bash
 cd elt
+uv run dbt parse --project-dir dbt --profiles-dir dbt
+# optional deterministic sanitized fixtures make freshness/contract tests non-vacuous:
+psql "$LOKER_PG_DSN" -v ON_ERROR_STOP=1 -f tests/fixtures/dbt_seed.sql
 uv run dbt build --project-dir dbt --profiles-dir dbt
 ```

@@ -21,7 +21,7 @@ from html.parser import HTMLParser
 from zoneinfo import ZoneInfo
 
 from .config import load_cfg, sources_map
-from .fetcher import Fetcher, SourceBlocked
+from .fetcher import Fetcher, SourceBlocked, sanitize_error
 from .ingest import new_run_id
 from .normalize import job_content_hash
 
@@ -1326,7 +1326,7 @@ def run_enrich(conn, source: str = "linkedin", limit: int = 10, delay: float = 0
                         st["last_error"] = "no fields parsed"
                 except SourceBlocked as e:
                     st["failed"] += 1
-                    st["last_error"] = str(e)[:200]
+                    st["last_error"] = sanitize_error(e, 200)
                     break
                 except Exception as e:  # noqa: BLE001
                     try:
@@ -1334,7 +1334,7 @@ def run_enrich(conn, source: str = "linkedin", limit: int = 10, delay: float = 0
                     except Exception:
                         pass
                     st["failed"] += 1
-                    st["last_error"] = f"{type(e).__name__}: {str(e)[:160]}"
+                    st["last_error"] = sanitize_error(f"{type(e).__name__}: {e}", 160)
                 if delay > 0 and i < len(rows) - 1:
                     time.sleep(delay)
 
