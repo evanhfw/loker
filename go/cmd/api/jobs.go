@@ -57,7 +57,7 @@ const publicJobColumns = `
 	last_verified_at, posted_at`
 
 type publicJobStore interface {
-	List(ctx context.Context, limit int) ([]publicJob, error)
+	List(ctx context.Context, limit, offset int) ([]publicJob, error)
 	Get(ctx context.Context, slug string) (*publicJob, error)
 }
 
@@ -155,14 +155,14 @@ func nullInt64Ptr(v sql.NullInt64) *int64 {
 	return &n
 }
 
-func (s *pgJobStore) List(ctx context.Context, limit int) ([]publicJob, error) {
+func (s *pgJobStore) List(ctx context.Context, limit, offset int) ([]publicJob, error) {
 	rows, err := s.pool.Query(ctx,
 		`select `+publicJobColumns+`
 		 from gold.public_job
 		 where verified
 		 order by posted_at desc, last_verified_at desc, job_key desc
-		 limit $1`,
-		limit,
+		 limit $1 offset $2`,
+		limit, offset,
 	)
 	if err != nil {
 		return nil, err
@@ -306,13 +306,22 @@ func registerJobRoutes(mux *http.ServeMux, store publicJobStore, logger *slog.Lo
 			}
 			limit = n
 		}
-		jobs, err := store.List(r.Context(), limit)
+		offset := 0
+		if raw := r.URL.Query().Get("offset"); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n < 0 || n > 100000 {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "offset must be between 0 and 100000"})
+				return
+			}
+			offset = n
+		}
+		jobs, err := store.List(r.Context(), limit, offset)
 		if err != nil {
 			logger.Error("list public jobs failed", "error_type", fmt.Sprintf("%T", err))
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load jobs"})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"jobs": jobs, "count": len(jobs)})
+		writeJSON(w, http.StatusOK, map[string]any{"jobs": jobs, "count": len(jobs), "offset": offset})
 	})
 
 	mux.HandleFunc("GET /v1/jobs/{slug}", func(w http.ResponseWriter, r *http.Request) {

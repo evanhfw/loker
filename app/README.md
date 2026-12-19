@@ -15,7 +15,9 @@ bun test
 - `/login` — Google OAuth start and email magic-link request. Shows the magic-link sent state, OAuth cancelled/failed states (`?auth_error=`), and account-deletion notice.
 - `/login/verify` — consumes a magic-link token via the Go API and redirects to onboarding/profile; invalid, expired, and rate-limited links show clear messages.
 - `/onboarding` — 3-step flow: CV upload (drag/drop PDF/DOCX, max 2 MB, client + server validation), async parse polling, fact review diff cards (`+ New Fact` / `Before → After`) with approve/edit/discard and source evidence, and preferences. Finishing calls Go API `POST /v1/me/onboarding/complete`.
-- `/profile` — CV vault (max 5 CVs in UI, remove with confirm), preferences form, and account entry points (sign out, delete account request). Full deletion cascade is tracked separately.
+- `/profile` — CV vault (max 5 CVs in UI, remove with confirm), preferences form (`#preferences`), and account entry points (sign out, delete account request). Full deletion cascade is tracked separately.
+- `/picks` — Daily Picks tab under Jobs: segmented `Daily Picks (n)` | `All Jobs`, unreviewed nav dot, Today's Picks cards with `Why this pick` reasons and `Tailor / Apply`, `Save`, `Not for me` reason chips, empty states, and a `Yesterday's Picks` accordion. Motion and actions respect reduced motion.
+- `/settings` — redirects to Profile → Preferences (`/profile#preferences`), matching digest preference links.
 - `/` — unauthenticated landing; signed-in users are redirected to onboarding/profile. Magic-link tokens landing on the app base URL (`?token=`) are forwarded to `/login/verify`.
 
 All writes go through the Go API. The app never writes facts directly and never trusts AI candidates without explicit approval; Go API validates and creates verified `fact_bank_item` rows from approved proposals. Placeholder values such as `[X]%` are rejected before approval on both client and server.
@@ -29,6 +31,10 @@ Browser code only calls same-origin SvelteKit endpoints under `/api/app/*`:
 - `/api/app/proposals*` — pending proposals, approve (with optional edits), reject
 - `/api/app/preferences` — preferences PATCH
 - `/api/app/onboarding/complete` — onboarding completion
+- `/api/app/daily-picks/review` — mark today's new picks read
+- `/api/app/daily-picks/[id]/viewed` — mark one pick read
+- `/api/app/daily-picks/[id]/save` — save the pick's job and mark saved
+- `/api/app/daily-picks/[id]/dismiss` — dismiss with a reason chip (`not_relevant|wrong_role|wrong_location|wrong_level|other`), hiding the job from future batches
 
 `src/lib/server/go.ts` forwards cookies to `GO_API_URL`, ensures the Go CSRF cookie/header for state-changing calls, and applies `Set-Cookie` responses back to the browser. Session SSR guard runs in `hooks.server.ts` via `GET /v1/auth/session`; `/onboarding` and `/profile` are protected by the `(app)` layout server guard. No request bodies, tokens, CV text, or emails are logged in browser logs or server telemetry.
 
@@ -39,6 +45,7 @@ Browser code only calls same-origin SvelteKit endpoints under `/api/app/*`:
 - `GO_API_URL` — server-side Go API origin (fallback: `PUBLIC_API_ORIGIN`, then `http://127.0.0.1:8080`).
 - `PUBLIC_API_ORIGIN` — browser-facing Go API origin when needed by docs/config (the app itself proxies through `/api/app/*`).
 - `PUBLIC_APP_ORIGIN` — public app origin used as allowed OAuth/magic-link return URI.
+- `PUBLIC_WEB_ORIGIN` — optional public web origin for `Tailor / Apply` and `All Jobs` links (falls back to `/jobs/...`).
 - `BODY_SIZE_LIMIT` — adapter-node request body limit (default image value `4M`).
 - Observability env vars are in [`../docs/observability.md`](../docs/observability.md); secrets are host-provided ([`../.env.example`](../.env.example)).
 

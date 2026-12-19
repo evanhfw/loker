@@ -633,6 +633,16 @@
               "maximum": 100,
               "default": 20
             }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000,
+              "default": 0
+            }
           }
         ],
         "responses": {
@@ -655,6 +665,10 @@
                     },
                     "count": {
                       "type": "integer"
+                    },
+                    "offset": {
+                      "type": "integer",
+                      "minimum": 0
                     }
                   }
                 }
@@ -899,6 +913,223 @@
           }
         },
         "description": "Version is optional; when supplied, a stale version returns 409."
+      }
+    },
+    "/v1/me/daily-picks": {
+      "get": {
+        "tags": [
+          "me"
+        ],
+        "operationId": "getTodayDailyPicks",
+        "summary": "Get today's ranked Daily Picks (WIB date), excluding dismissed and expired picks",
+        "responses": {
+          "200": {
+            "description": "Daily Picks feed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyPicksFeed"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/v1/me/daily-picks/yesterday": {
+      "get": {
+        "tags": [
+          "me"
+        ],
+        "operationId": "getYesterdayDailyPicks",
+        "summary": "Get yesterday's ranked Daily Picks (WIB date)",
+        "responses": {
+          "200": {
+            "description": "Yesterday's Daily Picks feed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyPicksFeed"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/v1/me/daily-picks/review": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "operationId": "reviewDailyPicks",
+        "summary": "Mark all of today's new Daily Picks reviewed/read",
+        "responses": {
+          "200": {
+            "description": "Updated Daily Picks feed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyPicksFeed"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/v1/me/daily-picks/{id}/viewed": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "operationId": "markDailyPickViewed",
+        "summary": "Mark one owned Daily Pick reviewed/read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ResourceID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated Daily Pick",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyPick"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/v1/me/daily-picks/{id}/dismiss": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "operationId": "dismissDailyPick",
+        "summary": "Dismiss an owned Daily Pick with a reason chip; hides the job from future batches",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ResourceID"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DailyPickDismissRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Dismissed Daily Pick",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyPick"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/v1/me/daily-picks/{id}/save": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "operationId": "saveDailyPick",
+        "summary": "Save an owned Daily Pick's job and mark the pick saved",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ResourceID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Saved Daily Pick",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyPick"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
       }
     },
     "/v1/me/facts": {
@@ -4227,6 +4458,188 @@
           "exported_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "DailyPickWhy": {
+        "type": "object",
+        "required": [
+          "skills"
+        ],
+        "properties": {
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "role": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          }
+        }
+      },
+      "DailyPick": {
+        "type": "object",
+        "required": [
+          "id",
+          "job_key",
+          "pick_date",
+          "rank",
+          "reason",
+          "matched_skills",
+          "why",
+          "status",
+          "job_snapshot",
+          "expires_at",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "job_key": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pick_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "rank": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reason": {
+            "type": "string"
+          },
+          "matched_skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "why": {
+            "$ref": "#/components/schemas/DailyPickWhy"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "viewed",
+              "saved",
+              "dismissed",
+              "applied"
+            ]
+          },
+          "dismissed_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "not_relevant",
+              "wrong_role",
+              "wrong_location",
+              "wrong_level",
+              "other",
+              null
+            ]
+          },
+          "job_snapshot": {
+            "type": "object"
+          },
+          "viewed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "dismissed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DailyPicksFeed": {
+        "type": "object",
+        "required": [
+          "pick_date",
+          "timezone",
+          "items",
+          "total",
+          "unreviewed_count",
+          "reviewed"
+        ],
+        "properties": {
+          "pick_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "timezone": {
+            "type": "string",
+            "enum": [
+              "Asia/Jakarta"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DailyPick"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unreviewed_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reviewed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DailyPickDismissRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "not_relevant",
+              "wrong_role",
+              "wrong_location",
+              "wrong_level",
+              "other"
+            ]
           }
         }
       },

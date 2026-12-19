@@ -176,7 +176,11 @@
 		{/if}
 	</section>
 
-	<section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="prefs-heading">
+	<section
+		id="preferences"
+		class="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
+		aria-labelledby="prefs-heading"
+	>
 		<h2 id="prefs-heading" class="text-lg font-semibold text-slate-900">Job preferences</h2>
 		<p class="mt-1 text-sm text-slate-600">
 			Used for matching and Daily Picks. Update these anytime.

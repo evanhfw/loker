@@ -46,7 +46,7 @@ JSON logs so Loki can be filtered by trace ID.
 | `AI_BASE_URL` | Go API | Python AI base URL for `/api/v1/status` |
 | `R2_STORAGE_MODE`, `R2_SIGNED_URL_TTL_SECONDS` | Go API + Python worker/AI | Private R2 mode (`test` default, `live` staging/prod, `disabled` fail closed) and short presigned URL TTL (30..900s; default 300); see [`object-storage.md`](object-storage.md) |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT` | Go API + Python worker/AI | Scoped runtime R2 credentials for CV/exports buckets (host-local mode `600`); storage errors emit `loker_storage_errors_total` without secrets |
-| `GO_API_URL` | web, Python | Go API base URL for server-side calls; tracing headers are injected |
+| `GO_API_URL` | web, Python AI/worker | Go API base URL for server-side calls and worker Daily Picks public-job paging; tracing headers are injected |
 | `DATABASE_URL` | Go API | Postgres DSN; enables query spans and connection gauges |
 | `QUEUE_DATABASE_URL` / `DATABASE_URL` | Python worker | Postgres DSN for the queue probe (`QUEUE_DATABASE_URL` preferred) |
 | `QUEUE_TABLE` | Python worker | Queue table for depth/age probe, default `app.queue_job` (expects `status`, `created_at`) |
@@ -87,6 +87,8 @@ JSON logs continue to work and no network export is attempted.
     outbox delivery; no recipients/tokens/bodies)
   - `loker_storage_errors_total{operation,code}` (Go API and Python worker/AI;
     safe operation/error codes only, never object keys, signed URLs, or bytes)
+  - `loker_daily_picks_runs_total{status}` (`ok`, `failed`) (worker Daily Picks
+    batch; counts only)
   - `loker_llm_calls_total{model,status}`, `loker_llm_tokens_total{model,token_type}`,
     `loker_llm_call_duration_seconds{model}`, `loker_llm_cost_usd_total{model}`,
     `loker_llm_spend_cap_usd` (Python AI)
@@ -105,7 +107,8 @@ JSON logs continue to work and no network export is attempted.
   object keys, file names, extracted text, snippets, or contact PII. See
   [`cv-parsing.md`](cv-parsing.md). Email send spans (`email.send`) carry
   template/attempt/status only; audit logs omit recipients, bodies, tokens,
-  links, API keys and webhook secrets.
+  links, API keys and webhook secrets. `daily_picks.run` carries the WIB date
+  and count/status attributes only; no job titles, preferences, or user emails.
 - **Log fields**: `time`, `level`, `msg`, `service`, `env`, `version`,
   `trace_id`, `span_id`, plus allowlisted safe fields (method, route, status,
   duration, error type, safe identifiers).

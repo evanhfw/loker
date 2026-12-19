@@ -257,5 +257,6 @@ commands were executed as part of this issue.
   treated as test data and rotated/cleaned like logs.
 - Resend webhook covers `email.bounced`/`email.complained`; `email.failed`
   delivery failures are visible through outbox errors but not suppression.
-- Digest scheduling/daily-picks generation is owned by the Daily Picks issue;
-  this issue provides the builder, idempotent enqueue, template, and unsubscribe.
+- Digest scheduling/daily-picks generation is implemented by the Daily Picks
+  worker batch (#23, [`daily-picks.md`](daily-picks.md)); this issue provides
+  the builder, idempotent enqueue, template, and unsubscribe.

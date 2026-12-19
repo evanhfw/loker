@@ -150,6 +150,7 @@ services:
       APP_ENV: staging
       DATABASE_URL: "${DATABASE_URL:?set DATABASE_URL in .env}"
       QUEUE_DATABASE_URL: "${QUEUE_DATABASE_URL:?set QUEUE_DATABASE_URL in .env}"
+      GO_API_URL: "http://loker-staging-api:8080"
       QUEUE_TABLE: "${QUEUE_TABLE:-app.queue_job}"
       OVMS_ENDPOINT: "${OVMS_ENDPOINT:-}"
       LLM_API_KEY: "${LLM_API_KEY:-}"

@@ -179,6 +179,17 @@ Migration `0005_core_data.sql` adds optimistic-concurrency `version` columns for
 
 `close_report` stores user reports that a listing is closed. Migration `0007_close_report_v2.sql` adds opaque hashed `reporter_key` (no raw PII, emails, IPs, or free-text notes) with one report per reporter/job; authenticated `user_id` stays optional. Threshold: ≥2 unique reports, or 1 when the listing's `last_verified_at` is older than 3 days → Go API records the report in `app.close_report` and, through `ELT_DATABASE_URL`, in ELT `ops.close_report`, marking the job `stale` and queuing it for the priority sweeper. `fact_bank_item` is the single source of profile facts; Python AI has no write grant to it, and approval writes stay in Go API.
 
+Migration `0009_daily_picks.sql` adds `daily_pick.expires_at` (default now + 7
+days, backfilled for existing rows), `viewed_at`, `dismissed_at`,
+`reason_details` (JSONB why facets), and the dismissal reason check
+(`not_relevant|wrong_role|wrong_location|wrong_level|other`). It adds indexes
+for user/status, user/job, and expiry cleanup, creates `app.daily_pick_run`
+(one row per WIB date with run status/counts/error type), and grants
+`loker_ai*` DELETE on `app.daily_pick` (TTL cleanup) plus run-table
+SELECT/INSERT/UPDATE. Dismissed rows stay as durable exclusions while expired
+non-dismissed picks are cleaned up; `loker_api*` and `loker_web_ro*` can read
+the run table.
+
 Migration `0003_embeddings.sql` adds schema `loker_vectors` (`job_embedding`, `profile_embedding`, `sync_run`, owner-privilege `profile_source` view) for job and profile 1024-dim vectors with model/version/dim/content_hash. App roles get local `SELECT`; only `loker_embed_sync*` writes via the z6 batch sync. See [`embeddings.md`](embeddings.md).
 
 ELT migration `0009_freshness_v2.sql` adds `last_checked_at`/`closed_at`/`status_reason` to `silver.job`, `ops.close_report`, `ops.sweep_budget`, and narrow `loker_api*` grants for close-report writes and tombstone reads; `0004_gold_public_read.sql` remains the public-read boundary.

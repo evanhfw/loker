@@ -20,11 +20,15 @@ type fakeJobStore struct {
 	jobs []publicJob
 }
 
-func (f fakeJobStore) List(_ context.Context, limit int) ([]publicJob, error) {
-	if limit < len(f.jobs) {
-		return f.jobs[:limit], nil
+func (f fakeJobStore) List(_ context.Context, limit, offset int) ([]publicJob, error) {
+	if offset >= len(f.jobs) {
+		return []publicJob{}, nil
 	}
-	return f.jobs, nil
+	jobs := f.jobs[offset:]
+	if limit < len(jobs) {
+		return jobs[:limit], nil
+	}
+	return jobs, nil
 }
 
 func (f fakeJobStore) Get(_ context.Context, slug string) (*publicJob, error) {
@@ -86,12 +90,31 @@ func TestPublicJobsResponseIsSafeAndBounded(t *testing.T) {
 		t.Fatalf("unexpected slug %v", body.Jobs[0]["slug"])
 	}
 
-	for _, path := range []string{"/v1/jobs?limit=0", "/v1/jobs?limit=101", "/v1/jobs?limit=x"} {
+	for _, path := range []string{
+		"/v1/jobs?limit=0", "/v1/jobs?limit=101", "/v1/jobs?limit=x",
+		"/v1/jobs?offset=-1", "/v1/jobs?offset=x", "/v1/jobs?offset=100001",
+	} {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("%s status = %d, want 400", path, rec.Code)
 		}
+	}
+
+	// Pagination returns deterministic slices for worker batch fetches.
+	store.jobs = append(store.jobs, publicJob{JobKey: 8, Slug: "second-8", Verified: true})
+	mux = http.NewServeMux()
+	registerJobRoutes(mux, store, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/jobs?limit=1&offset=1", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("offset status = %d, want 200", rec.Code)
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode offset response: %v", err)
+	}
+	if body.Count != 1 || body.Jobs[0]["job_key"] != float64(8) {
+		t.Fatalf("unexpected offset page: %s", rec.Body.String())
 	}
 }
 
