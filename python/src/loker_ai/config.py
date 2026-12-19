@@ -307,3 +307,85 @@ def load_llm_config(env: Mapping[str, str] | None = None) -> LLMConfig:
         ),
         spend_cap_usd=llm_spend_cap_usd(source),
     )
+
+
+def llm_provider_name(env: Mapping[str, str] | None = None) -> str:
+    source = os.environ if env is None else env
+    return (_first_env(source, "LLM_PROVIDER", default="openai_compatible")).lower()
+
+
+def llm_base_url(env: Mapping[str, str] | None = None) -> str:
+    source = os.environ if env is None else env
+    return _first_env(source, "LLM_BASE_URL").rstrip("/")
+
+
+def llm_model(env: Mapping[str, str] | None = None) -> str:
+    source = os.environ if env is None else env
+    return _first_env(source, "LLM_MODEL")
+
+
+def llm_api_key(env: Mapping[str, str] | None = None) -> str:
+    source = os.environ if env is None else env
+    return _first_env(source, "LLM_API_KEY")
+
+
+def llm_timeout_seconds(env: Mapping[str, str] | None = None) -> float:
+    return _float_env(
+        os.environ if env is None else env, "LLM_TIMEOUT_SECONDS", 20.0, minimum=0.1
+    )
+
+
+def llm_max_retries(env: Mapping[str, str] | None = None) -> int:
+    source = os.environ if env is None else env
+    raw = (source.get("LLM_MAX_RETRIES") or "").strip()
+    if not raw:
+        return 2
+    try:
+        value = int(raw)
+    except ValueError:
+        return 2
+    return min(max(value, 0), 5)
+
+
+def llm_retry_backoff_seconds(env: Mapping[str, str] | None = None) -> float:
+    return _float_env(
+        os.environ if env is None else env, "LLM_RETRY_BACKOFF_SECONDS", 0.5, minimum=0.0
+    )
+
+
+def llm_input_cost_per_million(env: Mapping[str, str] | None = None) -> float:
+    source = os.environ if env is None else env
+    return _float_env(
+        source,
+        "LLM_INPUT_COST_PER_1M_USD",
+        _float_env(source, "LLM_INPUT_COST_PER_MILLION_USD", 0.0, minimum=0.0),
+        minimum=0.0,
+    )
+
+
+def llm_output_cost_per_million(env: Mapping[str, str] | None = None) -> float:
+    source = os.environ if env is None else env
+    return _float_env(
+        source,
+        "LLM_OUTPUT_COST_PER_1M_USD",
+        _float_env(source, "LLM_OUTPUT_COST_PER_MILLION_USD", 0.0, minimum=0.0),
+        minimum=0.0,
+    )
+
+
+def resume_max_repair_attempts(env: Mapping[str, str] | None = None) -> int:
+    source = os.environ if env is None else env
+    raw = (source.get("RESUME_MAX_REPAIR_ATTEMPTS") or "").strip()
+    if not raw:
+        return 1
+    try:
+        value = int(raw)
+    except ValueError:
+        return 1
+    return min(max(value, 0), 3)
+
+
+def resume_pdf_engine(env: Mapping[str, str] | None = None) -> str:
+    source = os.environ if env is None else env
+    value = (_first_env(source, "RESUME_PDF_ENGINE", default="auto")).lower()
+    return value if value in {"auto", "weasyprint", "typst"} else "auto"

@@ -49,3 +49,15 @@ safe in-memory test mode. Bucket CORS/lifecycle dry-run/apply/verify:
 `uv run --frozen python -m loker_ai.r2_admin plan|apply|verify`. Staging smoke:
 `APP_ENV=staging R2_STORAGE_MODE=live uv run --frozen python -m loker_ai.storage_smoke --confirm-staging`.
 Never log or commit object keys, signed URLs, dumps, or credentials.
+
+## Resume Studio AI (#20)
+
+Endpoints (internal, called by Go API): `POST /api/v1/ai/resume/plan`, `POST /api/v1/ai/resume/draft`, `POST /api/v1/ai/resume/verify`, `POST /api/v1/ai/resume/render/html`, and `POST /api/v1/ai/resume/render/pdf`. LangGraph workflows produce a plan first, then a draft whose every bullet carries a `fact_id` from the approved fact bank; `resume_verifier.py` deterministically checks companies, dates, metrics/percentages, named entities, skills, and fact IDs (red blocks approval, yellow flags missing user input/placeholders). The JD is wrapped in `<untrusted_jd>` and treated as data; prompt instructions inside it are ignored. LLM retries/timeouts/costs are recorded in `app.llm_usage` via `PostgresUsageRepository`; `LLM_PROVIDER=mock` is deterministic offline for tests/local evals and never used when production config is missing. `resume_templates.py` is the tenant template layer; PDF rendering prefers WeasyPrint and falls back to bundled Typst so distroless containers avoid Chromium. The worker also consumes optional `resume_tailor` jobs (payload IDs only). Full contract, env names, live steps, and privacy notes: [`../docs/resume-studio.md`](../docs/resume-studio.md).
+
+```bash
+cd python && uv sync --frozen
+uv run ruff check . && uv run pytest -q
+uv run python -m loker_ai.resume_eval tests/fixtures/resume_studio_seed.json tests/fixtures/resume_studio_golden.json
+```
+
+Golden fixtures: `tests/fixtures/resume_studio_seed.json` + `resume_studio_golden.json` (fact-ID preservation and no fabricated claims/forbidden metrics).

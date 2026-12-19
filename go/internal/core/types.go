@@ -30,6 +30,9 @@ var ErrJobNotFound = errors.New("job not found")
 // ErrProposalReviewed means a fact proposal is no longer pending.
 var ErrProposalReviewed = errors.New("proposal already reviewed")
 
+// ErrInvalidState means the resource is not in a state that allows the action.
+var ErrInvalidState = errors.New("invalid state")
+
 // Optional distinguishes an omitted JSON field from an explicit null.
 type Optional[T any] struct {
 	Set   bool
@@ -244,20 +247,25 @@ type CoverLetter struct {
 	UpdatedAt   time.Time       `json:"updated_at"`
 }
 
-// TailoredResume is exported with the user's data.
+// TailoredResume is exported with the user's data and returned by Resume Studio.
 type TailoredResume struct {
-	ID          string          `json:"id"`
-	JobKey      *int64          `json:"job_key"`
-	JobSnapshot json.RawMessage `json:"job_snapshot"`
-	CustomJD    *string         `json:"custom_jd"`
-	TargetTitle *string         `json:"target_title"`
-	Content     json.RawMessage `json:"content"`
-	FactCheck   json.RawMessage `json:"fact_check"`
-	Status      string          `json:"status"`
-	ApprovedAt  *time.Time      `json:"approved_at"`
-	Version     int             `json:"version"`
-	CreatedAt   time.Time       `json:"created_at"`
-	UpdatedAt   time.Time       `json:"updated_at"`
+	ID             string          `json:"id"`
+	JobKey         *int64          `json:"job_key"`
+	JobSnapshot    json.RawMessage `json:"job_snapshot"`
+	CustomJD       *string         `json:"custom_jd"`
+	TargetTitle    *string         `json:"target_title"`
+	Content        json.RawMessage `json:"content"`
+	FactCheck      json.RawMessage `json:"fact_check"`
+	Plan           json.RawMessage `json:"plan"`
+	Status         string          `json:"status"`
+	ApprovedAt     *time.Time      `json:"approved_at"`
+	PlanApprovedAt *time.Time      `json:"plan_approved_at"`
+	ShareActive    bool            `json:"share_active"`
+	SharedAt       *time.Time      `json:"shared_at"`
+	ExportedAt     *time.Time      `json:"exported_at"`
+	Version        int             `json:"version"`
+	CreatedAt      time.Time       `json:"created_at"`
+	UpdatedAt      time.Time       `json:"updated_at"`
 }
 
 // CloseReport is a user report that a public job listing is closed.

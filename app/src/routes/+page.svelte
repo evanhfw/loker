@@ -7,8 +7,14 @@
 	</p>
 	<div class="mt-8 flex flex-wrap gap-3">
 		<a
-			href="/login"
+			href="/resume-studio"
 			class="motion-press rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+		>
+			Open Resume Studio
+		</a>
+		<a
+			href="/login"
+			class="rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:border-indigo-200"
 		>
 			Sign in
 		</a>

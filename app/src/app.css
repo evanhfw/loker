@@ -6,13 +6,155 @@
 	--motion-base: 180ms;
 	--motion-slow: 220ms;
 	--motion-ease: cubic-bezier(0.16, 1, 0.3, 1);
+	--bg-canvas: #f8fafc;
+	--bg-surface: #ffffff;
+	--bg-tinted: #eef2ff;
+	--bg-subtle: #f1f5f9;
+	--border-default: #e2e8f0;
+	--border-hover: #c7d2fe;
+	--primary: #4f46e5;
+	--primary-hover: #4338ca;
+	--primary-soft-text: #3730a3;
+	--accent-ai: #0ea5e9;
+	--text-primary: #0f172a;
+	--text-secondary: #475569;
+	--text-muted: #64748b;
 }
 
 body {
 	margin: 0;
-	background: #f8fafc;
+	background: var(--bg-canvas);
+	color: var(--text-primary);
+	font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+.font-heading {
+	font-family: 'Plus Jakarta Sans', Inter, ui-sans-serif, system-ui, sans-serif;
+	letter-spacing: -0.02em;
+}
+
+.loker-card {
+	border-radius: 16px;
+	border: 1px solid var(--border-default);
+	background-color: var(--bg-surface);
+	box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.loker-card-interactive {
+	border-radius: 16px;
+	border: 1px solid var(--border-default);
+	background-color: var(--bg-surface);
+	box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+	transition:
+		transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+		border-color 180ms ease,
+		box-shadow 180ms ease;
+}
+
+.loker-card-interactive:hover {
+	transform: translateY(-2px);
+	border-color: var(--border-hover);
+	box-shadow:
+		0 10px 25px -5px rgba(79, 70, 229, 0.08),
+		0 4px 10px -6px rgba(15, 23, 42, 0.04);
+}
+
+.fade-panel {
+	animation: panel-in 180ms ease-out both;
+}
+
+@keyframes panel-in {
+	from {
+		opacity: 0;
+		transform: translateY(4px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+/* Single-column ATS resume preview and print stylesheet. */
+.ats-resume-sheet {
+	background: #ffffff;
 	color: #0f172a;
-	font-family: ui-sans-serif, system-ui, sans-serif;
+	font-family: Inter, 'Helvetica Neue', Arial, sans-serif;
+	font-size: 10.5pt;
+	line-height: 1.42;
+	max-width: 190mm;
+	margin: 0 auto;
+	padding: 14mm 16mm;
+	border: 1px solid var(--border-default);
+	border-radius: 12px;
+	box-shadow: 0 12px 30px -18px rgba(15, 23, 42, 0.25);
+}
+
+.ats-resume-sheet h1,
+.ats-resume-sheet h2,
+.ats-resume-sheet h3 {
+	font-family: 'Plus Jakarta Sans', Inter, 'Helvetica Neue', Arial, sans-serif;
+	letter-spacing: -0.01em;
+}
+
+.ats-resume-sheet h1 {
+	margin: 0;
+	font-size: 22pt;
+	line-height: 1.12;
+}
+
+.ats-resume-sheet h2 {
+	margin: 14pt 0 4pt;
+	font-size: 9.5pt;
+	letter-spacing: 0.09em;
+	text-transform: uppercase;
+	color: #4f46e5;
+}
+
+.ats-resume-sheet p {
+	margin: 2pt 0 0;
+}
+
+.ats-resume-sheet ul {
+	margin: 3pt 0 0;
+	padding-left: 16pt;
+}
+
+.ats-resume-sheet li {
+	margin: 1.5pt 0;
+}
+
+.ats-resume-sheet .ats-rule {
+	border: 0;
+	border-top: 1.5pt solid #4f46e5;
+	margin: 10pt 0 0;
+}
+
+.ats-resume-sheet .ats-muted {
+	color: #475569;
+}
+
+@media print {
+	@page {
+		size: A4 portrait;
+		margin: 14mm 16mm;
+	}
+
+	body {
+		background: #ffffff !important;
+		color: #000000 !important;
+	}
+
+	.no-print {
+		display: none !important;
+	}
+
+	.ats-resume-sheet {
+		border: none !important;
+		box-shadow: none !important;
+		padding: 0 !important;
+		margin: 0 !important;
+		max-width: none !important;
+	}
 }
 
 @keyframes loker-spin {
@@ -133,5 +275,9 @@ summary.motion-press {
 	.motion-tab[aria-pressed="true"] {
 		animation: none !important;
 		transform: none !important;
+	}
+
+	.loker-card-interactive:hover {
+		transform: none;
 	}
 }

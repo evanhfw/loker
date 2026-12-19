@@ -56,3 +56,15 @@ Public content pages (landing, jobs list/detail, SEO) stay in the Astro app at [
 ## Motion and accessibility
 
 Shared 150–220 ms ease-out tokens and primitives live in `src/lib/motion.ts`, `src/app.css`, and `components/StatusToast.svelte`; patterns, examples, and performance notes are documented in [`../docs/motion.md`](../docs/motion.md). Motion is transform/opacity only, uses Svelte built-ins (no animation library), and `prefers-reduced-motion` disables nonessential JS transition durations and CSS motion. All forms have labels, buttons are keyboard-operable with focus rings and `aria-busy`/`aria-live` pending status, diff cards expose text before/after values (not color alone), and CV/JD snippets render as escaped plain text.
+
+Server requests emit OpenTelemetry spans, JSON logs, and Prometheus metrics on `/metrics` (service `loker-app`). Observability env vars are in [`../docs/observability.md`](../docs/observability.md); secrets are host-provided ([`../.env.example`](../.env.example)).
+
+## Resume Studio UI (#20)
+
+New routes:
+
+- `/resume-studio` — choose a public job or paste a JD, run Plan with AI (5/day quota, one run at a time), and see drafts/status.
+- `/resume-studio/[id]` — approve/select plan facts before drafting; red/yellow fact-check findings; source-fact vs tailored-bullet diff review; edit header/summary/bullets/skills with re-verification; explicit warning acknowledgement; approve; export ATS PDF; create/revoke private share link; discard; ATS paper preview.
+- `/api/[...path]` — same-origin server proxy to the Go API; forwards session/CSRF cookies and safe headers (PDF, share HTML). Configure with `API_BASE_URL` (fallback: `GO_API_URL`, then `PUBLIC_API_ORIGIN`, then `http://127.0.0.1:8080`).
+
+`src/lib/studio.ts` holds shared API types, fact-check path mapping, and CSRF-aware fetch helpers. Motion uses the shared motion primitives and `prefers-reduced-motion` support; the ATS preview/print stylesheet stays single-column. See [`../docs/resume-studio.md`](../docs/resume-studio.md).

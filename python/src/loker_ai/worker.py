@@ -30,6 +30,14 @@ from .email_outbox import EmailOutboxProcessor, EmailOutboxStore
 from .email_provider import FixedWindowRateLimiter, build_sender
 from .metrics import Metrics
 from .queue import ClaimedJob, JobFailResult, QueueProbe, QueueStore, job_span
+from .resume_llm import build_llm_provider
+from .resume_repository import (
+    RESUME_TAILOR_JOB_KINDS,
+    PostgresUsageRepository,
+    ResumeRepository,
+    ResumeTailorProcessor,
+)
+from .resume_workflow import ResumeTailorWorkflow
 from .telemetry import TelemetryState, setup_telemetry
 
 logger = logging.getLogger("loker_ai.worker")
@@ -104,6 +112,7 @@ class Worker:
         log: logging.Logger | None = None,
         queue_store: QueueStore | None = None,
         job_processor: CVParseProcessor | None = None,
+        resume_processor: object | None = None,
         alerter: Callable[..., None] | None = None,
         max_jobs_per_tick: int = 10,
         worker_id: str | None = None,
@@ -117,6 +126,7 @@ class Worker:
         self.logger = log or logger
         self.queue_store = queue_store if queue_store and queue_store.configured else None
         self.job_processor = job_processor
+        self.resume_processor = resume_processor
         self.alerter = alerter
         self.max_jobs_per_tick = max(int(max_jobs_per_tick), 1)
         self.worker_id = worker_id or (
@@ -184,9 +194,14 @@ class Worker:
                 attempts=attempts,
                 max_attempts=max_attempts,
             )
-            if self.job_processor is not None:
+            terminal_processor = None
+            if kind in RESUME_TAILOR_JOB_KINDS:
+                terminal_processor = self.resume_processor
+            else:
+                terminal_processor = self.job_processor
+            if terminal_processor is not None:
                 try:
-                    self.job_processor.on_terminal_failure(dead_job, "lease_expired")
+                    terminal_processor.on_terminal_failure(dead_job, "lease_expired")
                 except Exception:  # noqa: BLE001
                     pass
             self._alert_dead(
@@ -204,11 +219,19 @@ class Worker:
             else:
                 self.metrics.record_cv_parse("failure", duration)
 
+    def _processors_for(self, job: ClaimedJob) -> object | None:
+        if job.kind in CV_PARSE_JOB_KINDS and self.job_processor is not None:
+            return self.job_processor
+        if job.kind in RESUME_TAILOR_JOB_KINDS and self.resume_processor is not None:
+            return self.resume_processor
+        return None
+
     def _handle_failure(
         self,
         job: ClaimedJob,
         error: CVJobError,
         duration: float,
+        processor: object | None = None,
     ) -> None:
         store = self.queue_store
         if store is None:
@@ -245,9 +268,10 @@ class Worker:
             },
         )
         if status == "dead":
-            if self.job_processor is not None:
+            terminal_processor = processor or self.job_processor
+            if terminal_processor is not None:
                 try:
-                    self.job_processor.on_terminal_failure(job, error.code)
+                    terminal_processor.on_terminal_failure(job, error.code)
                 except Exception:  # noqa: BLE001
                     pass
             self._alert_dead(
@@ -263,10 +287,11 @@ class Worker:
         try:
             with job_span(job.id, job.kind, tracer=self.state.tracer) as span:
                 span.set_attribute("loker.job.attempts", job.attempts)
-                if job.kind not in CV_PARSE_JOB_KINDS or self.job_processor is None:
+                processor = self._processors_for(job)
+                if processor is None:
                     raise CVJobError("unsupported_job_kind", retryable=False)
                 try:
-                    result = self.job_processor.process(job)
+                    result = processor.process(job)
                 except CVJobError as exc:
                     span.set_attribute("loker.job.error_code", exc.code)
                     raise
@@ -278,13 +303,19 @@ class Worker:
                     int(result.get("proposals_created") or 0),
                 )
         except CVJobError as exc:
-            self._handle_failure(job, exc, time.perf_counter() - started)
+            self._handle_failure(
+                job,
+                exc,
+                time.perf_counter() - started,
+                processor=self._processors_for(job),
+            )
             return
         except Exception as exc:  # noqa: BLE001 - isolate one bad job
             self._handle_failure(
                 job,
                 CVJobError("internal_error", retryable=True),
                 time.perf_counter() - started,
+                processor=self._processors_for(job),
             )
             self.logger.warning(
                 "job internal error",
@@ -331,7 +362,9 @@ class Worker:
         )
 
     def _drain_queue(self) -> None:
-        if self.queue_store is None or self.job_processor is None:
+        if self.queue_store is None or (
+            self.job_processor is None and self.resume_processor is None
+        ):
             return
         self._recover_expired()
         processed = 0
@@ -423,6 +456,7 @@ def main() -> None:
     ).strip()
     queue_store: QueueStore | None = None
     processor: CVParseProcessor | None = None
+    resume_processor: ResumeTailorProcessor | None = None
     storage: ObjectStorage | None = None
     alerter: DeadLetterAlerter | None = None
     email_processor: EmailOutboxProcessor | None = None
@@ -441,6 +475,16 @@ def main() -> None:
                 storage,
                 tracer=state.tracer,
                 config=CVProcessorConfig.from_env(),
+            )
+            resume_workflow = ResumeTailorWorkflow(
+                build_llm_provider(),
+                usage_sink=PostgresUsageRepository(queue_dsn),
+                tracer=state.tracer,
+            )
+            resume_processor = ResumeTailorProcessor(
+                ResumeRepository(queue_dsn),
+                resume_workflow,
+                tracer=state.tracer,
             )
             alerter = DeadLetterAlerter(
                 logger,
@@ -492,6 +536,7 @@ def main() -> None:
         log=logger,
         queue_store=queue_store,
         job_processor=processor,
+        resume_processor=resume_processor,
         alerter=alerter,
         max_jobs_per_tick=worker_max_jobs_per_tick(),
         worker_id=f"{socket.gethostname()}:{os.getpid()}",

@@ -59,8 +59,10 @@ const (
 		next_follow_up_at, version, created_at, updated_at`
 
 	tailoredResumeColumns = `id::text, job_key, job_snapshot::text, custom_jd,
-		target_title, content::text, fact_check::text, status, approved_at,
-		version, created_at, updated_at`
+		target_title, content::text, fact_check::text, plan::text, status,
+		approved_at, plan_approved_at,
+		(share_token_hash IS NOT NULL AND share_revoked_at IS NULL) AS share_active,
+		shared_at, exported_at, version, created_at, updated_at`
 
 	coverLetterColumns = `id::text, job_key, job_snapshot::text, custom_jd,
 		title, content, status, approved_at, version, created_at, updated_at`
@@ -483,12 +485,15 @@ func scanTailoredResume(sc rowScanner) (TailoredResume, error) {
 		r                        TailoredResume
 		jobKey                   sql.NullInt64
 		snap, content, factCheck sql.NullString
+		plan                     sql.NullString
 		customJD, targetTitle    sql.NullString
-		approvedAt               sql.NullTime
+		approvedAt, planApprove  sql.NullTime
+		sharedAt, exportedAt     sql.NullTime
 	)
 	err := sc.Scan(
 		&r.ID, &jobKey, &snap, &customJD, &targetTitle, &content,
-		&factCheck, &r.Status, &approvedAt, &r.Version,
+		&factCheck, &plan, &r.Status, &approvedAt, &planApprove,
+		&r.ShareActive, &sharedAt, &exportedAt, &r.Version,
 		&r.CreatedAt, &r.UpdatedAt,
 	)
 	if err != nil {
@@ -500,7 +505,11 @@ func scanTailoredResume(sc rowScanner) (TailoredResume, error) {
 	r.TargetTitle = strPtr(targetTitle)
 	r.Content = decodeJSON(content)
 	r.FactCheck = decodeJSON(factCheck)
+	r.Plan = decodeJSON(plan)
 	r.ApprovedAt = timePtr(approvedAt)
+	r.PlanApprovedAt = timePtr(planApprove)
+	r.SharedAt = timePtr(sharedAt)
+	r.ExportedAt = timePtr(exportedAt)
 	return r, nil
 }
 
