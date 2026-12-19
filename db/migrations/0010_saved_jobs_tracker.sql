@@ -1,4 +1,4 @@
--- 0009_saved_jobs_tracker.sql — saved-job tracker timeline and reminder preference.
+-- 0010_saved_jobs_tracker.sql — saved-job tracker timeline and reminder preference.
 -- Runs after 0007_close_report_v2.sql as the env owner role.
 -- Adds immutable application timeline events (owned through the application/user
 -- FK cascade) and an opt-in email reminder preference. Reminder delivery uses
