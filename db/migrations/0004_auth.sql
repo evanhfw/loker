@@ -1,4 +1,4 @@
--- 0003_auth.sql — Google OAuth identity link and normalized-email guard.
+-- 0004_auth.sql — Google OAuth identity link and normalized-email guard.
 
 ALTER TABLE app.users ADD COLUMN IF NOT EXISTS google_sub text;
 

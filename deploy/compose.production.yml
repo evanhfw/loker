@@ -29,6 +29,7 @@ services:
       PUBLIC_WEB_ORIGIN: "${PUBLIC_WEB_ORIGIN:?set PUBLIC_WEB_ORIGIN in .env}"
       PUBLIC_APP_ORIGIN: "${PUBLIC_APP_ORIGIN:?set PUBLIC_APP_ORIGIN in .env}"
       PUBLIC_API_ORIGIN: "${PUBLIC_API_ORIGIN:?set PUBLIC_API_ORIGIN in .env}"
+      GO_API_URL: "${GO_API_URL:-}"
       OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
       OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-loker}-web"
     ports:
@@ -53,6 +54,7 @@ services:
       PUBLIC_WEB_ORIGIN: "${PUBLIC_WEB_ORIGIN:?set PUBLIC_WEB_ORIGIN in .env}"
       PUBLIC_APP_ORIGIN: "${PUBLIC_APP_ORIGIN:?set PUBLIC_APP_ORIGIN in .env}"
       PUBLIC_API_ORIGIN: "${PUBLIC_API_ORIGIN:?set PUBLIC_API_ORIGIN in .env}"
+      GO_API_URL: "${GO_API_URL:-}"
       OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
       OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-loker}-app"
     ports:
@@ -72,7 +74,6 @@ services:
       APP_ENV: production
       PORT: "8080"
       DATABASE_URL: "${DATABASE_URL:?set DATABASE_URL in .env}"
-      QUEUE_DATABASE_URL: "${QUEUE_DATABASE_URL:?set QUEUE_DATABASE_URL in .env}"
       GOLD_DATABASE_URL: "${GOLD_DATABASE_URL:-}"
       GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
       GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
@@ -109,7 +110,6 @@ services:
     environment:
       APP_ENV: production
       PORT: "8080"
-      DATABASE_URL: "${DATABASE_URL:?set DATABASE_URL in .env}"
       QUEUE_DATABASE_URL: "${QUEUE_DATABASE_URL:?set QUEUE_DATABASE_URL in .env}"
       OVMS_ENDPOINT: "${OVMS_ENDPOINT:-}"
       LLM_API_KEY: "${LLM_API_KEY:-}"
@@ -137,7 +137,6 @@ services:
     logging: *default-logging
     environment:
       APP_ENV: production
-      DATABASE_URL: "${DATABASE_URL:?set DATABASE_URL in .env}"
       QUEUE_DATABASE_URL: "${QUEUE_DATABASE_URL:?set QUEUE_DATABASE_URL in .env}"
       OVMS_ENDPOINT: "${OVMS_ENDPOINT:-}"
       LLM_API_KEY: "${LLM_API_KEY:-}"
@@ -149,6 +148,10 @@ services:
       R2_BUCKET_EXPORTS: "${R2_BUCKET_EXPORTS:-loker-exports}"
       OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
       OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-loker}-worker"
+      WORKER_METRICS_PORT: "9100"
+      QUEUE_TABLE: app.queue_job
+    ports:
+      - "127.0.0.1:19100:9100"
     networks: [pg-shared-net]
 
 networks:

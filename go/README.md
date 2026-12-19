@@ -56,7 +56,7 @@ Offline tests cover the full flows with fake Google OAuth, fake email sender, an
 
 Live staging setup (not run from repo/CI; no real secrets in repo):
 
-1. Run migration `0003_auth.sql` with the owner env (`go run ./cmd/migrate`).
+1. Run migration `0004_auth.sql` with the owner env (`go run ./cmd/migrate`).
 2. In Google Cloud console create an OAuth Web client with redirect URI `${PUBLIC_API_ORIGIN}/v1/auth/google/callback` (or `GOOGLE_REDIRECT_URI`); set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and allowed frontend return URIs in `AUTH_ALLOWED_REDIRECT_URIS` in the host-only mode `600` env file.
 3. Generate random `SESSION_SECRET` and `MAGIC_LINK_SECRET`; set `SESSION_COOKIE_DOMAIN`, `AUTH_BASE_URL`, `PUBLIC_APP_ORIGIN`, `PUBLIC_API_ORIGIN`. Set `AUTH_TRUST_PROXY=true` only behind Caddy/Cloudflare.
 4. Keep `EMAIL_PROVIDER=test` in staging until #24 supplies a real provider and explicit real-send configuration; real magic-link delivery requires that follow-up.
