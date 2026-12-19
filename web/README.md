@@ -14,7 +14,7 @@ bun run build
 
 | Route | Rendering | Notes |
 | --- | --- | --- |
-| `/` | SSR | Landing page; server-rendered hero/search + latest verified jobs. Landing animation is tracked separately. |
+| `/` | SSR | Landing page with hero, how it works, latest verified jobs, resume/cover-letter value, and CTA sections. Svelte 5 `LandingMotion` island (`client:visible`) loads GSAP/ScrollTrigger only on this route via a dedicated lazily imported module; all content renders and works without JS. |
 | `/jobs` | SSR | Verified job list with search, filters (`q`, `location`, `work`, `role_family`, `level`, `employment_type`), sort (`recent`, `verified`, `salary_desc`), and pagination (`page`). Works as a plain GET form without JS. |
 | `/jobs/[slug]` | SSR | Job detail from `GET /v1/jobs/{slug}`: summary, structured fields, skill tags, apply link (`rel="noopener noreferrer nofollow"`, new tab), similar roles, and "Report closed". Closed/missing slugs show the closed banner + active similar roles with a 404 status. |
 | `/sitemap.xml`, `/robots.txt` | SSR endpoints | Sitemap lists `/`, `/jobs`, and verified job URLs from the API (up to the API's 100-row list cap). |
@@ -48,6 +48,7 @@ cd web
 bun test                 # contract/privacy, filter/sort/pagination, API, SEO tests
 bunx astro check
 bun run build
+bun run check:budget     # landing JS gzip budgets + no animation library on job pages
 
 # E2E (Playwright) with mock Go API fixture
 bun run test:e2e:install # downloads Chromium once (or set PLAYWRIGHT_CHROMIUM_EXECUTABLE)
@@ -59,6 +60,20 @@ PUBLIC_API_ORIGIN=http://127.0.0.1:8080 PUBLIC_WEB_ORIGIN=http://127.0.0.1:4321 
 ```
 
 The Playwright smoke covers `/` → `/jobs` → detail → filter/keyboard GET state → report closed (JS + no-JS fallback) → robots/sitemap/404, with JS disabled assertions for meaningful SSR HTML, no raw JD sentinel, hidden closed/stale jobs, canonical/robots metadata, apply-link `rel` attributes, and valid `JobPosting` JSON-LD.
+
+### Landing performance budget
+
+Landing budgets are documented in [`../docs/motion.md`](../docs/motion.md) and enforced by `bun run check:budget` (CI runs it after `bun run build`): landing total JS ≤ 75 KiB gzip, animation JS ≤ 50 KiB gzip, and zero GSAP/ScrollTrigger on `/jobs` and `/jobs/[slug]`. `tests/e2e/landing.pw.ts` also covers no-JS visibility, reduced motion, local-only assets, keyboard focus, and throttled mobile LCP < 2.5s / CLS < 0.1 (4G + 4x CPU).
+
+```bash
+# after build + standalone server + seeded/mock API
+bunx lighthouse@12.8.2 http://127.0.0.1:4321/ \
+  --only-categories=performance,accessibility,best-practices,seo \
+  --form-factor=mobile --screenEmulation.mobile \
+  --chrome-flags="--headless=new --no-sandbox" --output=json --output-path=/tmp/lighthouse-landing.json
+```
+
+Reference local mobile result against the mock API (node standalone, uncompressed): performance 92, accessibility/best-practices/SEO 100, LCP 1.8s, CLS 0. Record fresh measured scores in the PR description; the repo has no committed Lighthouse artifact.
 
 ### Lighthouse and accessibility check
 
