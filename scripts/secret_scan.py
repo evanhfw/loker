@@ -71,7 +71,7 @@ PATTERNS = (
     ("llm-api-key", re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b")),
     ("slack-token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
 )
-ASSIGNMENT_RE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*([:=])\s*(.*)$")
+ASSIGNMENT_RE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*([:=])(?!=)\s*(.*)$")
 INLINE_SENSITIVE_RE = re.compile(
     r"""(?:^|[^A-Za-z0-9_])["']?(?:export\s+)?"""
     r"""((?:[A-Z][A-Z0-9_]*_)?(?:API_KEY|APIKEY|ACCESS_KEY_ID|ACCESS_KEY|"""
