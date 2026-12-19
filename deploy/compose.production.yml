@@ -95,7 +95,7 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
       OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-loker}-api"
     ports:
-      - "127.0.0.1:18080:8080"
+      - "127.0.0.1:38080:8080"
     healthcheck:
       <<: *healthcheck-base
       test: ["CMD", "/app/loker-api", "-healthcheck"]
@@ -122,7 +122,7 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
       OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-loker}-ai"
     ports:
-      - "127.0.0.1:18081:8080"
+      - "127.0.0.1:38081:8080"
     healthcheck:
       <<: *healthcheck-base
       test: ["CMD", "/usr/bin/python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=4)"]

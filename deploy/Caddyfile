@@ -18,7 +18,7 @@ loker.evanhfw.my.id {
 
 	@api path /v1/* /api/v1/* /auth/* /api/auth/*
 	handle @api {
-		reverse_proxy 127.0.0.1:18080
+		reverse_proxy 127.0.0.1:38080
 	}
 
 	@app path /login* /logout* /onboarding* /studio* /bank* /picks* /tracker* /settings* /_app/*

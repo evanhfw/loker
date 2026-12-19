@@ -7,7 +7,7 @@ Staging and production run on **sumo-jkt** (`100.105.109.12`) with the same GHCR
 | Environment | Host path | Compose project | Compose file in repo | Services | Loopback host ports |
 | --- | --- | --- | --- | --- | --- |
 | Staging | `/opt/loker-staging` | `loker-staging` | `deploy/compose.staging.yml` | `web`, `app`, `api`, `ai`, `worker` | web `28421`, app `28300`, api `28080`, ai `28081` |
-| Production | `/opt/loker` | `loker-prod` | `deploy/compose.production.yml` | `web`, `app`, `api`, `ai`, `worker` | web `18421`, app `18300`, api `18080`, ai `18081` |
+| Production | `/opt/loker` | `loker-prod` | `deploy/compose.production.yml` | `web`, `app`, `api`, `ai`, `worker` | web `18421`, app `18300`, api `38080`, ai `38081` |
 
 - Each directory contains `compose.yml` (uploaded from `deploy/` by CI), `deploy.sh` (`deploy/remote-deploy.sh`), host-local `.env` (mode `600`), and `.release` (current deployed SHA). Nothing is checked out from git on the host.
 - Containers listen on fixed internal ports (`web` 4321, `app` 3000, `api`/`ai` 8080). Published ports bind `127.0.0.1` only.
@@ -125,8 +125,8 @@ Remote deploy (`deploy/remote-deploy.sh`) checks the SHA, `/opt/loker*/.env` mod
   docker ps --filter label=com.docker.compose.project=loker-prod
   curl -fsS http://127.0.0.1:18421/healthz
   curl -fsS http://127.0.0.1:18300/healthz
-  curl -fsS http://127.0.0.1:18080/healthz
-  curl -fsS http://127.0.0.1:18081/healthz
+  curl -fsS http://127.0.0.1:38080/healthz
+  curl -fsS http://127.0.0.1:38081/healthz
   docker logs --tail=20 loker-prod-worker
   ```
 
