@@ -28,7 +28,7 @@ Domain convention (replace `.example.com` with the real domain in the host `.env
 
 Routing decision:
 
-- **Production public ingress:** Cloudflare Tunnel (`cloudflared` on sumo-jkt, credentials host-local) terminates public TLS at Cloudflare and forwards `loker.<domain>`, `app.loker.<domain>`, and `api.loker.<domain>` to **Caddy** on `127.0.0.1:8088`. Caddy (`deploy/Caddyfile`) routes by `Host` header to the production loopback ports (`18421` web, `18300` app, `18080` api). No inbound firewall ports are opened on sumo-jkt.
+- **Production public ingress:** Cloudflare Tunnel (`cloudflared` on sumo-jkt, credentials host-local) terminates public TLS at Cloudflare and forwards `loker.<domain>`, `app.loker.<domain>`, and `api.loker.<domain>` to **Caddy** on `127.0.0.1:8088`. Caddy (`deploy/Caddyfile`) routes by `Host` header to the production loopback ports (`18421` web, `18300` app, `38080` api). No inbound firewall ports are opened on sumo-jkt.
 - **Staging access:** tailnet only. Reach loopback ports through an SSH tunnel to sumo-jkt; staging is never added to Cloudflare Tunnel ingress.
 - **Internal AI/worker:** not publicly routed; `ai` is reached by the Go API over `pg-shared-net` at `http://loker-<env>-ai:8080`. Its loopback host port is for health/debug only.
 - **Tailscale** is used for deploy SSH and tailnet-only staging access.

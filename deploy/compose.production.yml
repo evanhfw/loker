@@ -157,7 +157,6 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
       OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-loker}-worker"
       WORKER_METRICS_PORT: "9100"
-      QUEUE_TABLE: app.queue_job
     ports:
       - "127.0.0.1:19100:9100"
     networks: [pg-shared-net]
