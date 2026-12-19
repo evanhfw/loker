@@ -11,4 +11,4 @@ bun run check
 
 Public content pages (landing, jobs list/detail, SEO) stay in the Astro app at [`../web`](../web). This app owns onboarding, Bank Profil, Resume Studio, Daily Picks, tracker, settings.
 
-Current state: minimal scaffold (root + `/login` placeholder). Real screens and Go API integration are tracked in GitHub Issues. Secrets are host-provided; see [`../.env.example`](../.env.example).
+Current state: minimal scaffold (root + `/login` placeholder). Server requests emit OpenTelemetry spans, JSON logs, and Prometheus metrics on `/metrics` (service `loker-app`). Real screens and Go API integration are tracked in GitHub Issues. Observability env vars are in [`../docs/observability.md`](../docs/observability.md); secrets are host-provided ([`../.env.example`](../.env.example)).

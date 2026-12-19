@@ -68,6 +68,6 @@ All app workloads use `pg-shared:5432` inside the `pg-shared-net` Docker network
 
 ## Observability
 
-All apps export OpenTelemetry traces (OTLP) to Alloy at `100.105.109.12:4317` (gRPC) or `:4318` (HTTP). Alloy forwards traces to Tempo (`127.0.0.1:3320` UI/API, loopback ports `4327`/`4328` for OTLP). Grafana has Tempo datasource `tempo`, Prometheus datasource `prometheus`, Loki `loki`, and Loker Postgres datasource `loker`.
+All apps export OpenTelemetry traces (OTLP/HTTP) to Alloy at `100.105.109.12:4318` (`:4317` gRPC also available). Alloy forwards traces to Tempo (`127.0.0.1:3320` UI/API, loopback ports `4327`/`4328` for OTLP). Grafana has Tempo datasource `tempo`, Prometheus datasource `prometheus`, Loki `loki`, and Loker Postgres datasource `loker`.
 
-Tempo endpoint verified with a smoke span on 2026-12-19. Application instrumentation is tracked in issues.
+Each service emits Prometheus metrics on `/metrics` with `service=loker-*` and `env=staging|production` labels, and structured JSON logs correlated by `trace_id`/`span_id`. Traces propagate W3C `traceparent` from web → Go API → Python AI. Instrumentation, dashboard/alerts provisioning (`observability/`), and local disable instructions are documented in [`observability.md`](observability.md). Tempo endpoint verified with a smoke span on 2026-12-19.

@@ -7,4 +7,4 @@ go run ./cmd/api
 go test ./...
 ```
 
-Environment: `PORT` (default `8080`). Secrets are supplied by the host environment, never committed ([`.env.example`](../.env.example)).
+Environment: `PORT` (default `8080`), `AI_BASE_URL` (Python AI service for `/api/v1/status`), `DATABASE_URL` (Postgres query spans and `/readyz`), `OTEL_EXPORTER_OTLP_ENDPOINT`, `APP_ENV`, `APP_VERSION`, `OTEL_SDK_DISABLED`. Metrics are exposed on `/metrics`; see [`../docs/observability.md`](../docs/observability.md). Secrets are supplied by the host environment, never committed ([`.env.example`](../.env.example)).

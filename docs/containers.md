@@ -25,7 +25,7 @@ Each app has `.dockerignore` to keep `.env*`, `node_modules`, `.venv`, build out
 ## Runtime contracts
 
 - **loker-api**: listens on `PORT` (default 8080); `GET /healthz`.
-- **loker-ai**: default command runs `uvicorn loker_ai.main:app --host 0.0.0.0 --port 8080`; worker uses the same image with `command: ["-m", "loker_ai.worker"]`. `GET /healthz`.
+- **loker-ai**: default command runs `uvicorn loker_ai.main:app --host 0.0.0.0 --port 8080`; worker uses the same image with `command: ["-m", "loker_ai.worker"]`. API exposes `GET /healthz` and `/metrics` on 8080; worker exposes `/healthz` and `/metrics` on `WORKER_METRICS_PORT` (default 9100).
 - **loker-web**: Astro adapter-node standalone; reads `HOST` (0.0.0.0) and `PORT` (4321); serves `/`.
 - **loker-app**: SvelteKit adapter-node; reads `HOST` (0.0.0.0) and `PORT` (3000); serves `/` and placeholder `/login`.
 

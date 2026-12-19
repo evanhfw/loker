@@ -8,4 +8,4 @@ uv run uvicorn loker_ai.main:app --host 127.0.0.1 --port 8080
 uv run python -m loker_ai.worker
 ```
 
-The skeleton exposes `GET /healthz`. Queue schema, Graph workflows and model-serving integration are tracked as GitHub issues. Secrets come from the host environment only.
+Endpoints: API exposes `GET /healthz`, `GET /api/v1/ai/ping`, and `GET /metrics`; the worker exposes `/metrics` and `/healthz` on `WORKER_METRICS_PORT` (default `9100`) with heartbeat/queue metrics. Telemetry: OTLP/HTTP traces (`OTEL_EXPORTER_OTLP_ENDPOINT`), JSON logs correlated by `trace_id`, `AI_BASE_URL`/`GO_API_URL` propagation, and `LLM_SPEND_CAP_USD`. Queue schema, Graph workflows and model-serving integration are tracked as GitHub issues; see [`../docs/observability.md`](../docs/observability.md). Secrets come from the host environment only.

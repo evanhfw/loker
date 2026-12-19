@@ -1,0 +1,150 @@
+"""Prometheus metrics shared by the Loker AI API and worker."""
+
+from __future__ import annotations
+
+from prometheus_client import (
+    CONTENT_TYPE_LATEST,
+    CollectorRegistry,
+    Counter,
+    Gauge,
+    Histogram,
+    generate_latest,
+)
+
+HTTP_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10)
+LLM_BUCKETS = (0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60)
+JOB_BUCKETS = (0.1, 0.5, 1, 5, 15, 30, 60, 300)
+
+
+class Metrics:
+    """Process-local metrics with service/env labels on every series."""
+
+    def __init__(self, service: str, env: str, version: str = "dev", registry: CollectorRegistry | None = None):
+        self.service = service
+        self.env = env
+        self.version = version
+        self.registry = registry or CollectorRegistry()
+
+        self.http_requests = Counter(
+            "loker_http_requests_total",
+            "Total HTTP requests handled by Loker services.",
+            ["service", "env", "method", "route", "status"],
+            registry=self.registry,
+        )
+        self.http_duration = Histogram(
+            "loker_http_request_duration_seconds",
+            "HTTP request duration in seconds.",
+            ["service", "env", "method", "route"],
+            buckets=HTTP_BUCKETS,
+            registry=self.registry,
+        )
+        self.queue_depth = Gauge(
+            "loker_queue_depth",
+            "Current queue jobs by state.",
+            ["service", "env", "queue", "state"],
+            registry=self.registry,
+        )
+        self.queue_oldest_age = Gauge(
+            "loker_queue_oldest_age_seconds",
+            "Age in seconds of the oldest pending queue job.",
+            ["service", "env", "queue"],
+            registry=self.registry,
+        )
+        self.worker_heartbeat = Gauge(
+            "loker_worker_heartbeat_timestamp_seconds",
+            "Unix timestamp of the most recent worker heartbeat.",
+            ["service", "env"],
+            registry=self.registry,
+        )
+        self.worker_jobs = Counter(
+            "loker_worker_jobs_total",
+            "Total worker jobs processed by kind and status.",
+            ["service", "env", "job_kind", "status"],
+            registry=self.registry,
+        )
+        self.worker_job_duration = Histogram(
+            "loker_worker_job_duration_seconds",
+            "Worker job processing duration in seconds.",
+            ["service", "env", "job_kind"],
+            buckets=JOB_BUCKETS,
+            registry=self.registry,
+        )
+        self.llm_calls = Counter(
+            "loker_llm_calls_total",
+            "Total LLM calls by model and status.",
+            ["service", "env", "model", "status"],
+            registry=self.registry,
+        )
+        self.llm_tokens = Counter(
+            "loker_llm_tokens_total",
+            "Total LLM tokens by model and type.",
+            ["service", "env", "model", "token_type"],
+            registry=self.registry,
+        )
+        self.llm_call_duration = Histogram(
+            "loker_llm_call_duration_seconds",
+            "LLM call latency in seconds.",
+            ["service", "env", "model"],
+            buckets=LLM_BUCKETS,
+            registry=self.registry,
+        )
+        self.llm_cost = Counter(
+            "loker_llm_cost_usd_total",
+            "Cumulative LLM cost in USD by model.",
+            ["service", "env", "model"],
+            registry=self.registry,
+        )
+        self.llm_spend_cap = Gauge(
+            "loker_llm_spend_cap_usd",
+            "Configured LLM spend cap in USD (0 means unconfigured).",
+            ["service", "env"],
+            registry=self.registry,
+        )
+        self.llm_spend_cap.labels(service=self.service, env=self.env).set(0)
+
+    def observe_http(self, method: str, route: str, status: int, duration_seconds: float) -> None:
+        labels = {"service": self.service, "env": self.env, "method": method, "route": route or "unmatched"}
+        self.http_requests.labels(**labels, status=str(status)).inc()
+        self.http_duration.labels(**labels).observe(duration_seconds)
+
+    def set_queue_depth(self, queue: str, state: str, count: float) -> None:
+        self.queue_depth.labels(service=self.service, env=self.env, queue=queue, state=state).set(count)
+
+    def set_queue_oldest_age(self, queue: str, seconds: float) -> None:
+        self.queue_oldest_age.labels(service=self.service, env=self.env, queue=queue).set(seconds)
+
+    def set_worker_heartbeat(self, timestamp: float) -> None:
+        self.worker_heartbeat.labels(service=self.service, env=self.env).set(timestamp)
+
+    def record_worker_job(self, job_kind: str, status: str, duration_seconds: float) -> None:
+        labels = {"service": self.service, "env": self.env, "job_kind": job_kind or "unknown"}
+        self.worker_jobs.labels(**labels, status=status).inc()
+        self.worker_job_duration.labels(**labels).observe(duration_seconds)
+
+    def set_llm_spend_cap(self, cap_usd: float) -> None:
+        self.llm_spend_cap.labels(service=self.service, env=self.env).set(max(cap_usd, 0.0))
+
+    def record_llm_call(
+        self,
+        model: str,
+        *,
+        status: str = "ok",
+        duration_seconds: float = 0.0,
+        input_tokens: int = 0,
+        output_tokens: int = 0,
+        cost_usd: float = 0.0,
+    ) -> None:
+        model_label = model or "unknown"
+        base = {"service": self.service, "env": self.env, "model": model_label}
+        self.llm_calls.labels(**base, status=status).inc()
+        self.llm_call_duration.labels(**base).observe(max(duration_seconds, 0.0))
+        self.llm_tokens.labels(**base, token_type="input").inc(max(input_tokens, 0))
+        self.llm_tokens.labels(**base, token_type="output").inc(max(output_tokens, 0))
+        self.llm_cost.labels(**base).inc(max(cost_usd, 0.0))
+
+    @property
+    def content_type(self) -> str:
+        return CONTENT_TYPE_LATEST
+
+    def render(self) -> bytes:
+        return generate_latest(self.registry)
