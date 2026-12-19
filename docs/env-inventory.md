@@ -45,6 +45,13 @@ Rotation owner for all rows below is **Evan (`@evanhfw`)** (repo owner/host admi
 | --- | --- | --- | --- | --- | --- |
 | `DATABASE_URL` | Go API runtime; owner override for `go/cmd/migrate` | App DB connection DSN (`loker_api` / `loker_api_staging` runtime; owner role for migrations) | Runtime: `STAGING_ENV` / `PROD_ENV`. Migration owner override: `STAGING_OWNER_ENV` / `PROD_OWNER_ENV` | **Yes** | Rotate role password with interactive `psql` `\password` on sumo-jkt; update both applicable files; restart `api` / rerun migration |
 | `QUEUE_DATABASE_URL` | Python AI API and `worker` | Same app DB connection (`loker_ai` / `loker_ai_staging`) for queue and AI outputs | `STAGING_ENV` / `PROD_ENV` | **Yes** | Rotate `loker_ai` / `loker_ai_staging` password with `\password`; update env; restart `ai` + `worker` |
+| `QUEUE_TABLE` | Python worker | Postgres queue table (default `app.queue_job`) | `STAGING_ENV` / `PROD_ENV` | No | Keep `app.queue_job`; validated identifier |
+| `CV_PARSER_VERSION` | Python worker | Deterministic CV parser version stored with proposals (`rules-v1` default); bump to reparse | `STAGING_ENV` / `PROD_ENV` | No | Change only with parser migration; re-upload/reparse CVs as needed |
+| `CV_DELETE_RAW_AFTER_PARSE` | Python worker | Delete raw R2 CV object after successful parse (`true` default; configurable retention) | `STAGING_ENV` / `PROD_ENV` | No | Set `false` only with approved retention exception; R2 object key is cleared when deleted |
+| `WORKER_LEASE_SECONDS` | Python worker | Claimed job lease before restart recovery (`300` default) | `STAGING_ENV` / `PROD_ENV` | No | Keep above max parse time |
+| `WORKER_RETRY_BASE_SECONDS` / `WORKER_RETRY_MAX_SECONDS` | Python worker | Exponential retry backoff base/cap (`30`/`3600` default) | `STAGING_ENV` / `PROD_ENV` | No | Tune only for queue backlog/outage policy |
+| `WORKER_MAX_JOBS_PER_TICK` | Python worker | Jobs drained per poll tick (`10` default) | `STAGING_ENV` / `PROD_ENV` | No | Keep bounded to avoid starving heartbeat/metrics |
+| `WORKER_ALERT_WEBHOOK_URL` | Python worker | Optional dead-letter webhook; sends safe metadata only (no payload/PII) | `STAGING_ENV` / `PROD_ENV` | **Yes** | Treat URL as secret; rotate at webhook provider/update env/restart `worker`; blank to disable |
 | `LOKER_PG_HOST` | ELT/dbt on z6 | Postgres host for ELT/dbt (`127.0.0.1` default in profile) | `Z6_ELT_ENV` | No | Keep tunnel/host topology per [`database.md`](database.md) |
 | `LOKER_PG_PORT` | ELT/dbt on z6 | Postgres port | `Z6_ELT_ENV` | No | Match host tunnel/Postgres port |
 | `LOKER_PG_USER` | ELT/dbt on z6 | ELT DB role (`loker_etl`) | `Z6_ELT_ENV` | No | Least-privilege ELT role |

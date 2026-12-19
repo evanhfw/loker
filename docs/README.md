@@ -7,6 +7,7 @@
 - [`public-job-contract.md`](public-job-contract.md) — `gold.public_job` fields/types, status/dedupe policy, privacy boundary, grants and Go/web/Python consumer contract.
 - [`jd-extraction.md`](jd-extraction.md) — structured JD extractor schema, taxonomy, cache, public contract and validation.
 - [`embeddings.md`](embeddings.md) — OVMS embeddings on z6, batch sync/auth to sumo Postgres (`loker_vectors`), canonical text/cache, schedule, fallback, monitoring and benchmark.
+- [`cv-parsing.md`](cv-parsing.md) — Postgres CV parse queue contract, R2 fetch/retention, deterministic PDF/DOCX fact proposals, retries/dead-letter, metrics/traces and staging smoke test.
 - [`deployment.md`](deployment.md) — staging/production Compose deploy, promotion, rollback, routing and resource budget.
 - [`observability.md`](observability.md) — OTLP endpoints, telemetry env vars, metrics/log/alert catalog, dashboard provisioning, local disable.
 - [`runbooks/deploy.md`](runbooks/deploy.md) — build, staging auto-deploy, production promotion by SHA, health checks, rollback.

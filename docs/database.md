@@ -15,7 +15,7 @@ Bootstrap source: [`db/bootstrap.sql`](../db/bootstrap.sql) (cluster-level, supe
 | --- | --- | ---: | --- |
 | `loker_app_owner` / `loker_app_staging_owner` | prod / staging | 2 | Owns its database; runs migrations as a one-off step |
 | `loker_api` / `loker_api_staging` | prod / staging | 20 / 10 | Go API: `SELECT, INSERT, UPDATE, DELETE` on `app.*` tables and sequences |
-| `loker_ai` / `loker_ai_staging` | prod / staging | 15 / 8 | Python AI API/worker: `SELECT` on app inputs except `app.sessions`; queue/AI output writes (`queue_job`, `tailored_resume`, `cover_letter`, `daily_pick`, `llm_usage`, `email_outbox`, CV parse fields). No writes to users/profile/fact bank/sessions/application |
+| `loker_ai` / `loker_ai_staging` | prod / staging | 15 / 8 | Python AI API/worker: `SELECT` on app inputs except `app.sessions`; queue/AI output writes (`queue_job`, `fact_proposal` pending inserts, `tailored_resume`, `cover_letter`, `daily_pick`, `llm_usage`, `email_outbox`, CV parse fields). No writes to users/profile/fact bank/sessions/application and cannot approve proposals |
 | `loker_web_ro` / `loker_web_ro_staging` | prod / staging | 5 / 3 | Read-only web/analytics: `SELECT` on app tables except `app.sessions`, plus `SELECT` on `loker_vectors.*`; no writes |
 | `loker_gold_ro` / `loker_gold_ro_staging` | prod / staging | 10 / 5 | `SELECT` on ELT `gold.public_job` only in database `loker` (`gold.job_private`, other gold tables and all other schemas denied; no writes) |
 | `loker_embed_sync` / `loker_embed_sync_staging` | prod / staging | 2 / 2 | z6 embedding batch sync only: `USAGE` on `loker_vectors`, read/write on `job_embedding`/`profile_embedding`/`sync_run`, `SELECT` on owner view `loker_vectors.profile_source`; no `app.*` base-table, ELT or admin access |
@@ -41,7 +41,7 @@ psql -p 5433 -d postgres
 Keep credentials in host-only `.env` files with mode `600`. Variable names are:
 
 - `DATABASE_URL` — Go API connection (prod `loker_api` / staging `loker_api_staging`) to its app database.
-- `QUEUE_DATABASE_URL` — Python AI API/worker connection (prod `loker_ai` / staging `loker_ai_staging`) to the same app database; the Postgres queue lives in `app.queue_job`.
+- `QUEUE_DATABASE_URL` — Python AI API/worker connection (prod `loker_ai` / staging `loker_ai_staging`) to the same app database; the Postgres queue lives in `app.queue_job` (`QUEUE_TABLE` defaults to `app.queue_job`). CV parse worker env (`CV_PARSER_VERSION`, `CV_DELETE_RAW_AFTER_PARSE`, `WORKER_LEASE_SECONDS`, `WORKER_RETRY_BASE_SECONDS`, `WORKER_RETRY_MAX_SECONDS`, `WORKER_MAX_JOBS_PER_TICK`, `WORKER_ALERT_WEBHOOK_URL`) is documented in [`cv-parsing.md`](cv-parsing.md).
 - `LOKER_PG_PASSWORD` — host-only ELT/gold credential password (existing ELT convention; `.env` mode `600`).
 - `LOKER_VECTORS_DSN` — z6 embedding sync connection to the app DB (`loker_embed_sync` / `loker_embed_sync_staging`) over Tailscale/SSH; host-only z6 env mode `600`, see [`embeddings.md`](embeddings.md).
 
@@ -91,6 +91,8 @@ cd elt && uv run loker-pipeline migrate
 Run the bootstrap before ELT `0004_gold_public_read.sql`, because that migration grants access to the new `loker_gold_ro` roles. Run ELT migration `0005_public_job_contract.sql` before the next `dbt build`, which builds `gold.public_job` / `gold.job_private` and refreshes the narrow grant via the model post-hook.
 
 App migration `0003_embeddings.sql` runs after `0002_grants.sql` and creates schema `loker_vectors` with guarded pgvector/array fallback and grants for `loker_embed_sync*` + local read roles; see [`embeddings.md`](embeddings.md).
+
+Migration `0004_cv_parsing.sql` runs after `0003_embeddings.sql`. It renames `app.queue_job.run_after` to `available_at` (same claim contract: `payload` JSON, `status`, `attempts`, `available_at`, `locked_at`/`lease_expires_at`), adds `cv_document.raw_deleted_at`/`parse_version`, and creates `app.fact_proposal` with `pending`/`approved`/`rejected` status. `loker_ai*` may insert/read pending proposals and update parse fields but cannot write `app.fact_bank_item` or approve proposals; `loker_api*` owns approval/rejection and verified fact writes. See [`cv-parsing.md`](cv-parsing.md).
 
 ## Backups and restore smoke test
 
@@ -169,6 +171,6 @@ See [`public-job-contract.md`](public-job-contract.md) for `gold.public_job` fie
 
 Defined in [`db/migrations/0001_schema.sql`](../db/migrations/0001_schema.sql) under schema `app`: `users`, `sessions`, `user_profile`, `cv_document`, `fact_bank_item` (the `resume_fact` fact bank), `tailored_resume`, `cover_letter`, `job_preference`, `saved_job`, `application`, `daily_pick`, `queue_job`, `llm_usage`, `email_outbox`, `close_report`. Job references (`job_key`) are logical references to ELT `silver.job`/`gold` rows because the app database is separate; each table keeps a `job_snapshot` JSONB for display.
 
-`close_report` stores user reports that a listing is closed (`unique(user_id, job_key)` supports the ≥2 unique reports rule). `fact_bank_item` is the single source of profile facts; Python AI has no write grant to it, and approval writes stay in Go API.
+`close_report` stores user reports that a listing is closed (`unique(user_id, job_key)` supports the ≥2 unique reports rule). `fact_bank_item` is the single source of profile facts; Python AI has no write grant to it, and approval writes stay in Go API. CV parsing stores pending candidates in `fact_proposal` until the Go API approval flow writes verified facts ([`cv-parsing.md`](cv-parsing.md)).
 
 Migration `0003_embeddings.sql` adds schema `loker_vectors` (`job_embedding`, `profile_embedding`, `sync_run`, owner-privilege `profile_source` view) for job and profile 1024-dim vectors with model/version/dim/content_hash. App roles get local `SELECT`; only `loker_embed_sync*` writes via the z6 batch sync. See [`embeddings.md`](embeddings.md).

@@ -1,4 +1,4 @@
-"""Loker AI background worker: heartbeat, queue metrics endpoint, OTel spans."""
+"""Loker AI background worker: heartbeat, queue metrics, CV parse jobs, OTel spans."""
 
 from __future__ import annotations
 
@@ -6,13 +6,26 @@ import json
 import logging
 import os
 import signal
+import socket
 import threading
 import time
+import uuid
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .config import llm_spend_cap_usd
+from .config import (
+    llm_spend_cap_usd,
+    worker_lease_seconds,
+    worker_max_jobs_per_tick,
+    worker_retry_base_seconds,
+    worker_retry_max_seconds,
+)
+from .cv_alerts import DeadLetterAlerter
+from .cv_processor import CVJobError, CVParseProcessor, CVProcessorConfig, CV_PARSE_JOB_KINDS
+from .cv_repository import CVRepository
+from .cv_storage import R2CvStore
 from .metrics import Metrics
-from .queue import QueueProbe
+from .queue import ClaimedJob, JobFailResult, QueueProbe, QueueStore, job_span
 from .telemetry import TelemetryState, setup_telemetry
 
 logger = logging.getLogger("loker_ai.worker")
@@ -85,12 +98,246 @@ class Worker:
         *,
         interval_seconds: float = 30.0,
         log: logging.Logger | None = None,
+        queue_store: QueueStore | None = None,
+        job_processor: CVParseProcessor | None = None,
+        alerter: Callable[..., None] | None = None,
+        max_jobs_per_tick: int = 10,
+        worker_id: str | None = None,
     ):
         self.state = state
         self.metrics = metrics
         self.queue_probe = queue_probe if queue_probe and queue_probe.configured else None
         self.interval = max(interval_seconds, 0.1)
         self.logger = log or logger
+        self.queue_store = queue_store if queue_store and queue_store.configured else None
+        self.job_processor = job_processor
+        self.alerter = alerter
+        self.max_jobs_per_tick = max(int(max_jobs_per_tick), 1)
+        self.worker_id = worker_id or (
+            f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
+        )
+        self.last_processed = 0
+
+    def _alert_dead(self, *, job_id: str, job_kind: str, attempts: int, error_code: str) -> None:
+        self.metrics.record_dead_letter(job_kind)
+        self.logger.error(
+            "job dead-lettered",
+            extra={
+                "job_kind": job_kind or "unknown",
+                "job_id": job_id,
+                "attempts": attempts,
+                "error_type": error_code,
+            },
+        )
+        if self.alerter is not None:
+            try:
+                self.alerter(
+                    job_id=job_id,
+                    job_kind=job_kind,
+                    attempts=attempts,
+                    error_code=error_code,
+                )
+            except Exception as exc:  # noqa: BLE001 - alert failure must not crash worker
+                self.logger.warning(
+                    "dead-letter alert failed",
+                    extra={
+                        "job_kind": job_kind or "unknown",
+                        "job_id": job_id,
+                        "error_type": type(exc).__name__,
+                    },
+                )
+
+    def _recover_expired(self) -> None:
+        if self.queue_store is None:
+            return
+        try:
+            rows = self.queue_store.recover_expired()
+        except Exception as exc:  # noqa: BLE001 - queue probe/recovery must not crash worker
+            self.logger.warning(
+                "queue recovery failed", extra={"error_type": type(exc).__name__}
+            )
+            return
+        for row in rows:
+            if str(row.get("status")) != "dead":
+                continue
+            job_id = str(row.get("id") or "")
+            kind = str(row.get("kind") or "unknown")
+            attempts = int(row.get("attempts") or 0)
+            payload = row.get("payload")
+            if not isinstance(payload, dict):
+                payload = {}
+            max_attempts = int(row.get("max_attempts") or attempts)
+            dead_job = ClaimedJob(
+                id=job_id,
+                kind=kind,
+                payload=payload,
+                attempts=attempts,
+                max_attempts=max_attempts,
+            )
+            if self.job_processor is not None:
+                try:
+                    self.job_processor.on_terminal_failure(dead_job, "lease_expired")
+                except Exception:  # noqa: BLE001
+                    pass
+            self._alert_dead(
+                job_id=job_id,
+                job_kind=kind,
+                attempts=attempts,
+                error_code="lease_expired",
+            )
+
+    def _record_outcome(self, kind: str, outcome: str, duration: float) -> None:
+        self.metrics.record_worker_job(kind, outcome, duration)
+        if kind in CV_PARSE_JOB_KINDS:
+            if outcome in {"success", "duplicate"}:
+                self.metrics.record_cv_parse(outcome, duration)
+            else:
+                self.metrics.record_cv_parse("failure", duration)
+
+    def _handle_failure(
+        self,
+        job: ClaimedJob,
+        error: CVJobError,
+        duration: float,
+    ) -> None:
+        store = self.queue_store
+        if store is None:
+            return
+        try:
+            fail_result: JobFailResult | None = store.fail(
+                job.id,
+                self.worker_id,
+                error.code,
+                retryable=error.retryable,
+            )
+        except Exception as exc:  # noqa: BLE001 - lease expiry will recover the job
+            self.logger.warning(
+                "queue fail update failed",
+                extra={
+                    "job_kind": job.kind,
+                    "job_id": job.id,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            return
+        status = fail_result.status if fail_result is not None else "unknown"
+        attempts = fail_result.attempts if fail_result is not None else job.attempts
+        outcome = "dead" if status == "dead" else "retry"
+        self._record_outcome(job.kind, outcome, duration)
+        self.logger.warning(
+            "job failed",
+            extra={
+                "job_kind": job.kind,
+                "job_id": job.id,
+                "attempts": attempts,
+                "error_type": error.code,
+                "outcome": outcome,
+            },
+        )
+        if status == "dead":
+            if self.job_processor is not None:
+                try:
+                    self.job_processor.on_terminal_failure(job, error.code)
+                except Exception:  # noqa: BLE001
+                    pass
+            self._alert_dead(
+                job_id=job.id,
+                job_kind=job.kind,
+                attempts=attempts,
+                error_code=error.code,
+            )
+
+    def _process_job(self, job: ClaimedJob) -> None:
+        started = time.perf_counter()
+        self.metrics.observe_queue_wait(job.kind, job.queue_wait_seconds)
+        try:
+            with job_span(job.id, job.kind, tracer=self.state.tracer) as span:
+                span.set_attribute("loker.job.attempts", job.attempts)
+                if job.kind not in CV_PARSE_JOB_KINDS or self.job_processor is None:
+                    raise CVJobError("unsupported_job_kind", retryable=False)
+                try:
+                    result = self.job_processor.process(job)
+                except CVJobError as exc:
+                    span.set_attribute("loker.job.error_code", exc.code)
+                    raise
+                duplicate = bool(result.get("duplicate"))
+                span.set_attribute("loker.job.status", "duplicate" if duplicate else "success")
+                span.set_attribute("loker.job.duplicate", duplicate)
+                span.set_attribute(
+                    "loker.cv.proposals_created",
+                    int(result.get("proposals_created") or 0),
+                )
+        except CVJobError as exc:
+            self._handle_failure(job, exc, time.perf_counter() - started)
+            return
+        except Exception as exc:  # noqa: BLE001 - isolate one bad job
+            self._handle_failure(
+                job,
+                CVJobError("internal_error", retryable=True),
+                time.perf_counter() - started,
+            )
+            self.logger.warning(
+                "job internal error",
+                extra={
+                    "job_kind": job.kind,
+                    "job_id": job.id,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            return
+
+        duration = time.perf_counter() - started
+        store = self.queue_store
+        if store is None:
+            return
+        try:
+            finished = store.finish(job.id, self.worker_id, result)
+        except Exception as exc:  # noqa: BLE001 - lease expiry will recover/retry
+            self.logger.warning(
+                "queue finish update failed",
+                extra={
+                    "job_kind": job.kind,
+                    "job_id": job.id,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            return
+        outcome = "duplicate" if duplicate else "success"
+        if not finished:
+            self.logger.warning(
+                "job lease lost",
+                extra={"job_kind": job.kind, "job_id": job.id, "outcome": outcome},
+            )
+            return
+        self._record_outcome(job.kind, outcome, duration)
+        self.logger.info(
+            "job processed",
+            extra={
+                "job_kind": job.kind,
+                "job_id": job.id,
+                "proposal_count": int(result.get("proposals_created") or 0),
+                "outcome": outcome,
+            },
+        )
+
+    def _drain_queue(self) -> None:
+        if self.queue_store is None or self.job_processor is None:
+            return
+        self._recover_expired()
+        processed = 0
+        for _ in range(self.max_jobs_per_tick):
+            try:
+                job = self.queue_store.claim(self.worker_id)
+            except Exception as exc:  # noqa: BLE001 - DB outage should not crash worker
+                self.logger.warning(
+                    "queue claim failed", extra={"error_type": type(exc).__name__}
+                )
+                break
+            if job is None:
+                break
+            self._process_job(job)
+            processed += 1
+        self.last_processed = processed
 
     def tick(self) -> None:
         self.metrics.set_worker_heartbeat(time.time())
@@ -104,12 +351,15 @@ class Worker:
                     logger=self.logger,
                 )
             span.set_attribute("loker.queue.probe_ok", probe_ok)
+            self._drain_queue()
+            span.set_attribute("loker.worker.jobs_processed", self.last_processed)
             self.logger.info("worker heartbeat", extra={"worker_status": "alive"})
 
     def run(self, stop_event: threading.Event) -> None:
         while not stop_event.is_set():
             self.tick()
-            stop_event.wait(self.interval)
+            delay = min(self.interval, 1.0) if self.last_processed else self.interval
+            stop_event.wait(delay)
 
 
 def main() -> None:
@@ -125,7 +375,52 @@ def main() -> None:
     except ValueError:
         interval = 30.0
 
-    worker = Worker(state, metrics, QueueProbe(), interval_seconds=interval, log=logger)
+    queue_dsn = (
+        os.getenv("QUEUE_DATABASE_URL") or os.getenv("DATABASE_URL") or ""
+    ).strip()
+    queue_store: QueueStore | None = None
+    processor: CVParseProcessor | None = None
+    storage: R2CvStore | None = None
+    alerter: DeadLetterAlerter | None = None
+    if queue_dsn:
+        try:
+            queue_store = QueueStore(
+                queue_dsn,
+                lease_seconds=worker_lease_seconds(),
+                retry_base_seconds=worker_retry_base_seconds(),
+                retry_max_seconds=worker_retry_max_seconds(),
+            )
+            storage = R2CvStore.from_env()
+            processor = CVParseProcessor(
+                CVRepository(queue_dsn),
+                storage,
+                tracer=state.tracer,
+                config=CVProcessorConfig.from_env(),
+            )
+            alerter = DeadLetterAlerter(
+                logger,
+                service=state.config.service,
+                env=state.config.env,
+                webhook_url=os.getenv("WORKER_ALERT_WEBHOOK_URL"),
+            )
+        except Exception as exc:  # noqa: BLE001 - malformed config should be visible
+            logger.error("cv worker configuration invalid", extra={"error_type": type(exc).__name__})
+            server.stop()
+            state.shutdown()
+            raise SystemExit(1) from exc
+
+    worker = Worker(
+        state,
+        metrics,
+        QueueProbe(),
+        interval_seconds=interval,
+        log=logger,
+        queue_store=queue_store,
+        job_processor=processor,
+        alerter=alerter,
+        max_jobs_per_tick=worker_max_jobs_per_tick(),
+        worker_id=f"{socket.gethostname()}:{os.getpid()}",
+    )
     stop = threading.Event()
 
     def handle_signal(_signum: int, _frame: object) -> None:
@@ -134,10 +429,17 @@ def main() -> None:
     signal.signal(signal.SIGINT, handle_signal)
     signal.signal(signal.SIGTERM, handle_signal)
 
-    logger.info("loker-ai worker started", extra={"worker_status": "started"})
+    logger.info(
+        "loker-ai worker started",
+        extra={"worker_status": "started" if queue_dsn else "heartbeat_only"},
+    )
     try:
         worker.run(stop)
     finally:
+        if alerter is not None:
+            alerter.close()
+        if storage is not None:
+            storage.close()
         server.stop()
         state.shutdown()
         logger.info("loker-ai worker stopped", extra={"worker_status": "stopped"})

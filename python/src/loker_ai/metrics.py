@@ -69,6 +69,32 @@ class Metrics:
             buckets=JOB_BUCKETS,
             registry=self.registry,
         )
+        self.worker_dead_letters = Counter(
+            "loker_worker_dead_letters_total",
+            "Total dead-lettered worker jobs by kind.",
+            ["service", "env", "job_kind"],
+            registry=self.registry,
+        )
+        self.worker_queue_wait = Histogram(
+            "loker_worker_queue_wait_seconds",
+            "Time from queue creation to job claim in seconds.",
+            ["service", "env", "job_kind"],
+            buckets=JOB_BUCKETS,
+            registry=self.registry,
+        )
+        self.cv_parse = Counter(
+            "loker_cv_parse_total",
+            "Total CV parse outcomes by status.",
+            ["service", "env", "status"],
+            registry=self.registry,
+        )
+        self.cv_parse_duration = Histogram(
+            "loker_cv_parse_duration_seconds",
+            "CV parse job duration in seconds.",
+            ["service", "env"],
+            buckets=JOB_BUCKETS,
+            registry=self.registry,
+        )
         self.llm_calls = Counter(
             "loker_llm_calls_total",
             "Total LLM calls by model and status.",
@@ -120,6 +146,25 @@ class Metrics:
         labels = {"service": self.service, "env": self.env, "job_kind": job_kind or "unknown"}
         self.worker_jobs.labels(**labels, status=status).inc()
         self.worker_job_duration.labels(**labels).observe(duration_seconds)
+
+    def record_cv_parse(self, status: str, duration_seconds: float) -> None:
+        labels = {"service": self.service, "env": self.env}
+        self.cv_parse.labels(**labels, status=status).inc()
+        self.cv_parse_duration.labels(**labels).observe(max(duration_seconds, 0.0))
+
+    def record_dead_letter(self, job_kind: str) -> None:
+        self.worker_dead_letters.labels(
+            service=self.service,
+            env=self.env,
+            job_kind=job_kind or "unknown",
+        ).inc()
+
+    def observe_queue_wait(self, job_kind: str, seconds: float) -> None:
+        self.worker_queue_wait.labels(
+            service=self.service,
+            env=self.env,
+            job_kind=job_kind or "unknown",
+        ).observe(max(seconds, 0.0))
 
     def set_llm_spend_cap(self, cap_usd: float) -> None:
         self.llm_spend_cap.labels(service=self.service, env=self.env).set(max(cap_usd, 0.0))

@@ -18,6 +18,8 @@ tests:
         values: '0+9x12'
       - series: 'loker_llm_spend_cap_usd{service="loker-ai", env="production"}'
         values: '10x12'
+      - series: 'loker_worker_dead_letters_total{service="loker-worker", env="production", job_kind="cv_parse"}'
+        values: '0+1x12'
 
     alert_rule_test:
       - eval_time: 5m
@@ -70,6 +72,18 @@ tests:
               summary: "Loker LLM spend near cap for loker-ai in production"
               description: "LLM spend for loker-ai (env=production) is above 80% of the configured cap."
 
+      - eval_time: 11m
+        alertname: LokerDeadLetterJobs
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: loker
+              env: production
+              job_kind: cv_parse
+            exp_annotations:
+              summary: "Loker dead-letter jobs for cv_parse in production"
+              description: "One or more cv_parse jobs dead-lettered in production in the last 10 minutes."
+
   - interval: 1m
     input_series:
       - series: 'up{job="loker-api", instance="loker-api:8080", env="production", service="loker-api"}'
@@ -97,4 +111,7 @@ tests:
         exp_alerts: []
       - eval_time: 11m
         alertname: LokerLLMSpendNearCap
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: LokerDeadLetterJobs
         exp_alerts: []

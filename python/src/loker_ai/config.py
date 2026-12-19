@@ -34,6 +34,75 @@ def _truthy(value: str | None) -> bool:
     return (value or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _float_env(
+    env: Mapping[str, str],
+    name: str,
+    default: float,
+    *,
+    minimum: float = 0.0,
+) -> float:
+    raw = (env.get(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    return value if value >= minimum else default
+
+
+def _int_env(env: Mapping[str, str], name: str, default: int, *, minimum: int = 1) -> int:
+    raw = (env.get(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return value if value >= minimum else default
+
+
+def env_bool(env: Mapping[str, str], name: str, default: bool) -> bool:
+    raw = (env.get(name) or "").strip().lower()
+    if not raw:
+        return default
+    if raw in {"1", "true", "yes", "on"}:
+        return True
+    if raw in {"0", "false", "no", "off"}:
+        return False
+    return default
+
+
+def cv_delete_raw_after_parse(env: Mapping[str, str] | None = None) -> bool:
+    source = os.environ if env is None else env
+    return env_bool(source, "CV_DELETE_RAW_AFTER_PARSE", True)
+
+
+def cv_parser_version(env: Mapping[str, str] | None = None) -> str:
+    source = os.environ if env is None else env
+    return (source.get("CV_PARSER_VERSION") or "").strip() or "rules-v1"
+
+
+def worker_lease_seconds(env: Mapping[str, str] | None = None) -> float:
+    return _float_env(os.environ if env is None else env, "WORKER_LEASE_SECONDS", 300.0, minimum=1.0)
+
+
+def worker_retry_base_seconds(env: Mapping[str, str] | None = None) -> float:
+    return _float_env(
+        os.environ if env is None else env, "WORKER_RETRY_BASE_SECONDS", 30.0, minimum=0.0
+    )
+
+
+def worker_retry_max_seconds(env: Mapping[str, str] | None = None) -> float:
+    return _float_env(
+        os.environ if env is None else env, "WORKER_RETRY_MAX_SECONDS", 3600.0, minimum=0.0
+    )
+
+
+def worker_max_jobs_per_tick(env: Mapping[str, str] | None = None) -> int:
+    return _int_env(os.environ if env is None else env, "WORKER_MAX_JOBS_PER_TICK", 10, minimum=1)
+
+
 @dataclass(frozen=True)
 class TelemetryConfig:
     service: str

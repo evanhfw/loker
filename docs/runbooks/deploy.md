@@ -105,7 +105,7 @@ curl -fsS -o /dev/null -w 'public-web %{http_code}\n' "https://<staging-web-host
 curl -fsS -o /dev/null -w 'public-app %{http_code}\n' "https://<staging-app-host>/"
 ```
 
-Expected: all five services are `running`, `restarts=0`, no `OOMKilled=true`, web/app return `200`, API/AI `/healthz` return `200` with JSON `status: ok`, and worker logs show startup with no crash loop.
+Expected: all six services are `running`, `restarts=0`, no `OOMKilled=true`, web/app return `200`, API/AI `/healthz` return `200` with JSON `status: ok`, and worker logs show startup with no crash loop.
 
 ## Production promotion by SHA
 
