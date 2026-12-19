@@ -31,3 +31,16 @@ secretGroup = 1
 id = "loker-telegram-bot-token"
 description = "Telegram bot API token"
 regex = '''\b[0-9]{8,10}:AA[A-Za-z0-9_-]{30,}\b'''
+
+[allowlist]
+description = "Known non-secret test fixtures, placeholders and env-reading code"
+paths = [
+  '''go/internal/auth/google_test\.go''',
+  '''go/internal/email/email_test\.go''',
+  '''python/tests/test_email_digest\.py''',
+  '''qa/e2e/mock-api\.ts''',
+  '''docs/email\.md''',
+  '''elt/README\.md''',
+  '''python/src/loker_ai/config\.py''',
+  '''python/src/loker_ai/offsite_backup\.py''',
+]

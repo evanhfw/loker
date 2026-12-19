@@ -26,6 +26,10 @@ const SYNTHETIC_PDF = Buffer.from(
 test.describe.configure({ mode: 'serial' });
 
 async function expectNoSeriousA11y(page: Page, label: string) {
+  // Evaluate the settled state so in-flight entrance opacity does not create
+  // false color-contrast failures; reduced-motion users see the same final UI.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForTimeout(50);
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
