@@ -105,7 +105,7 @@ digest/nightly). Jangan edit tabel `config.*` manual.
 ## Perintah CLI
 
 ```bash
-cd ~/developer/personal/loker-pipeline
+cd ~/developer/personal/loker/elt
 uv run loker-pipeline status
 uv run loker-pipeline config-sync
 uv run loker-pipeline migrate            # jalankan sql/migrations/*.sql (idempotent)

@@ -1,0 +1,102 @@
+# Environment inventory
+
+Names only — **zero secret values in this file or anywhere in the repo**. Real values live only in host-local env files with mode `600` (and GitHub Actions secrets where applicable); placeholders are in [`.env.example`](../.env.example). Related issues: [#2](https://github.com/evanhfw/loker/issues/2) databases/roles, [#3](https://github.com/evanhfw/loker/issues/3) compose/deploy, [#4](https://github.com/evanhfw/loker/issues/4) observability, [#5](https://github.com/evanhfw/loker/issues/5) secret hygiene, [#24](https://github.com/evanhfw/loker/issues/24) email provider, [#25](https://github.com/evanhfw/loker/issues/25) guardrails/kill-switch, [#26](https://github.com/evanhfw/loker/issues/26) R2/offsite backups.
+
+## Where values live on hosts
+
+| Label | Path / location | Mode | Used by |
+| --- | --- | --- | --- |
+| `STAGING_ENV` | `/opt/loker-staging/.env` on sumo-jkt | `600` | staging Compose (`loker-staging`) |
+| `PROD_ENV` | `/opt/loker/.env` on sumo-jkt | `600` | production Compose (`loker-prod`) |
+| `STAGING_OWNER_ENV` | `/home/ubuntu/loker-staging.env` on sumo-jkt | `600` | `go/cmd/migrate` for staging (owner role) |
+| `PROD_OWNER_ENV` | `/home/ubuntu/loker-prod.env` on sumo-jkt | `600` | `go/cmd/migrate` for production (owner role) |
+| `Z6_ELT_ENV` | `/home/evan/.config/loker-pipeline/env` on z6 | `600` | ELT/dbt CLI (`LOKER_ENV_FILE` can override); host-local, legacy filename retained |
+| `GRAFANA_ENV` | Grafana datasource/compose env under `/home/ubuntu/docker/monitoring/grafana/` on sumo-jkt (verify exact file on host) | `600` where host-managed | ELT `loker` datasource only |
+| `GITHUB_ACTIONS` | GitHub repo Settings → Secrets and variables → Actions | n/a | CI/release workflows (when added) |
+
+Rotation owner for all rows below is **Evan (`@evanhfw`)** (repo owner/host admin), with the relevant third-party console or Postgres superuser on sumo-jkt. Never print values in terminal history, chat, issues, or logs.
+
+## Runtime and shared variables
+
+| Variable | Owning service/process | Purpose | Host location | Secret? | Rotation / notes |
+| --- | --- | --- | --- | --- | --- |
+| `APP_ENV` | All app Compose services | `staging` / `production` label for logs/traces | `STAGING_ENV` / `PROD_ENV` | No | Update only with deploy; coordinate #4 labels |
+| `PORT` | Go API (`loker-api`) | HTTP listen port (default `8080`) | `STAGING_ENV` / `PROD_ENV` | No | Keep aligned with compose port mapping |
+| `AI_PORT` | Python AI (reserved) | Declared AI port; current Dockerfile CMD uses `8080` | `STAGING_ENV` / `PROD_ENV` if set | No | Keep aligned when AI port wiring lands |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | All app services | Alloy OTLP endpoint (`http://100.105.109.12:4318` placeholder in `.env.example`) | `STAGING_ENV` / `PROD_ENV` | No | disabled cleanly in dev/CI with `OTEL_SDK_DISABLED=true`; see #4 |
+| `OTEL_SERVICE_NAME` | Each app service | Distinguishable service label (`loker-web`, `loker-app`, `loker-api`, `loker-ai`, `loker-worker`) | `STAGING_ENV` / `PROD_ENV` (override per Compose service) | No | Set per service so #4 Loki/Prometheus labels are distinct |
+| `NODE_ENV`, `HOST` | `loker-web`, `loker-app` | Runtime mode/host; baked into Dockerfiles (`production`, `0.0.0.0`) | image defaults | No | No secret; listed for completeness |
+
+## Auth and sessions
+
+| Variable | Owning service/process | Purpose | Host location | Secret? | Rotation / notes |
+| --- | --- | --- | --- | --- | --- |
+| `GOOGLE_CLIENT_ID` | Go API (auth, #14) | Google OAuth client ID | `STAGING_ENV` / `PROD_ENV` | Treat as confidential | Google Cloud console; separate staging/prod clients preferred |
+| `GOOGLE_CLIENT_SECRET` | Go API (auth, #14) | Google OAuth client secret | `STAGING_ENV` / `PROD_ENV` | **Yes** | Rotate in Google Cloud console; update env; restart `api` |
+| `MAGIC_LINK_SECRET` | Go API (auth, #14) | Signs magic-link tokens | `STAGING_ENV` / `PROD_ENV` | **Yes** | Rotate to host env; restart `api`; invalidates outstanding links |
+| `SESSION_SECRET` | Go API | Signs/encrypts sessions | `STAGING_ENV` / `PROD_ENV` | **Yes** | Rotate to host env; restart `api`/`app`; logs out sessions |
+| `AUTH_BASE_URL` | Go API + `app` | Public auth/redirect base URL | `STAGING_ENV` / `PROD_ENV` | No | Set per staging/prod route from #3 |
+| `EMAIL_FROM` | Go API/worker email sender (#24) | Sender address | `STAGING_ENV` / `PROD_ENV` | No | Provider/domain setup per #24 |
+| `EMAIL_PROVIDER_API_KEY` | Go API/worker email sender (#24) | Transactional email API key | `STAGING_ENV` / `PROD_ENV` | **Yes** | Provider TBD in #24; rotate at provider; update env; restart sender; never send real staging mail without #24 staging guard |
+
+## Databases
+
+| Variable | Owning service/process | Purpose | Host location | Secret? | Rotation / notes |
+| --- | --- | --- | --- | --- | --- |
+| `DATABASE_URL` | Go API runtime; owner override for `go/cmd/migrate` | App DB connection DSN (`loker_api` / `loker_api_staging` runtime; owner role for migrations) | Runtime: `STAGING_ENV` / `PROD_ENV`. Migration owner override: `STAGING_OWNER_ENV` / `PROD_OWNER_ENV` | **Yes** | Rotate role password with interactive `psql` `\password` on sumo-jkt; update both applicable files; restart `api` / rerun migration |
+| `QUEUE_DATABASE_URL` | Python AI API and `worker` | Same app DB connection (`loker_ai` / `loker_ai_staging`) for queue and AI outputs | `STAGING_ENV` / `PROD_ENV` | **Yes** | Rotate `loker_ai` / `loker_ai_staging` password with `\password`; update env; restart `ai` + `worker` |
+| `LOKER_PG_HOST` | ELT/dbt on z6 | Postgres host for ELT/dbt (`127.0.0.1` default in profile) | `Z6_ELT_ENV` | No | Keep tunnel/host topology per [`database.md`](database.md) |
+| `LOKER_PG_PORT` | ELT/dbt on z6 | Postgres port | `Z6_ELT_ENV` | No | Match host tunnel/Postgres port |
+| `LOKER_PG_USER` | ELT/dbt on z6 | ELT DB role (`loker_etl`) | `Z6_ELT_ENV` | No | Least-privilege ELT role |
+| `LOKER_PG_PASSWORD` | ELT/dbt on z6; Grafana `loker` datasource | ELT DB password | `Z6_ELT_ENV`; Grafana env under `GRAFANA_ENV` | **Yes** | Rotate `loker_etl` password via `\password`; update z6 env and Grafana env; restart ELT/Grafana datasource |
+| `LOKER_PG_DB` | ELT/dbt on z6 | ELT database (`loker` default) | `Z6_ELT_ENV` | No | `loker` ELT DB on pg-shared |
+| `LOKER_PG_DSN` | ELT CLI (`loker_pipeline/db.py`) | Full ELT DB connection DSN | `Z6_ELT_ENV` | **Yes** | Same rotation as `LOKER_PG_PASSWORD`; keep in sync with `LOKER_PG_*` |
+| `LOKER_WEB_PASSWORD` | Existing ELT/Grafana legacy dashboard role | Password for pre-existing `loker_web` role (see `elt/README.md`) | `Z6_ELT_ENV`; Grafana env under `GRAFANA_ENV` | **Yes** | Rotate `loker_web` via `\password` if still used; audit removal with #2/#6 before dropping |
+| `LOKER_SWEEP_LINKEDIN_BUDGET` | ELT sweeper on z6 | Per-run LinkedIn sweep cap (default `0`) | `Z6_ELT_ENV` | No | Tune via #11 |
+| `LOKER_SWEEP_JOBSTREET_BUDGET` | ELT sweeper on z6 | Per-run JobStreet sweep cap (default `0`) | `Z6_ELT_ENV` | No | Tune via #11 |
+| `LOKER_ENV_FILE` | ELT CLI (optional) | Override env file path | shell/systemd environment on z6 | No | Defaults to `Z6_ELT_ENV` |
+| `LOKER_DATA_DIR`, `LOKER_STATE_DIR` | ELT CLI | Host-local raw/state directories | z6 shell/env (host paths) | No | Host-local state; not secrets |
+| `LOKER_MOCK` | ELT tests/dev | Offline/mock mode flag | dev/CI only | No | Never enable in staging/prod |
+| `SSL_CERT_FILE` | ELT/uv on z6 | System CA bundle path (NixOS/host) | `Z6_ELT_ENV` or systemd environment | No | Host-specific path; no secret |
+
+## AI and model serving
+
+| Variable | Owning service/process | Purpose | Host location | Secret? | Rotation / notes |
+| --- | --- | --- | --- | --- | --- |
+| `OVMS_ENDPOINT` | Python AI API/worker | z6 OVMS embedding endpoint (Tailscale/private only; e.g. `http://<z6-tailnet-host>:18000`) | `STAGING_ENV` / `PROD_ENV` | No | Do not expose publicly; verify endpoint with #12 |
+| `LLM_API_KEY` | Python AI API/worker | LLM provider API key | `STAGING_ENV` / `PROD_ENV` | **Yes** | Rotate at LLM provider; update env; restart `ai` + `worker`; revoke old key. Global daily spend cap/kill-switch env names are not yet implemented — see #25 and [`runbooks/incidents.md`](runbooks/incidents.md) |
+
+## Object storage (Cloudflare R2, #26)
+
+| Variable | Owning service/process | Purpose | Host location | Secret? | Rotation / notes |
+| --- | --- | --- | --- | --- | --- |
+| `R2_ACCOUNT_ID` | Go API + Python worker/AI (#26) | Cloudflare account identifier | `STAGING_ENV` / `PROD_ENV` | Treat as confidential | Cloudflare dashboard; separate tokens per environment when #26 lands |
+| `R2_ENDPOINT` | Go API + Python worker/AI (#26) | R2 S3 endpoint | `STAGING_ENV` / `PROD_ENV` | Treat as confidential (contains account ID) | Keep private; update if account changes |
+| `R2_ACCESS_KEY_ID` | Go API + Python worker/AI (#26) | R2 API token access key | `STAGING_ENV` / `PROD_ENV` | **Yes** | Rotate scoped token in Cloudflare dashboard; update env; restart services |
+| `R2_SECRET_ACCESS_KEY` | Go API + Python worker/AI (#26) | R2 API token secret | `STAGING_ENV` / `PROD_ENV` | **Yes** | Same rotation as access key; revoke old token |
+| `R2_BUCKET_CVS` | Go API + Python worker/AI (#26) | Private CV bucket name | `STAGING_ENV` / `PROD_ENV` | No | Separate staging/prod buckets preferred |
+| `R2_BUCKET_EXPORTS` | Go API/Python (#26) | Private exports bucket name | `STAGING_ENV` / `PROD_ENV` | No | Short-lived signed URLs only |
+
+Offsite backup bucket/token variables from #26 are not defined yet; update this table and `.env.example` when #26 lands.
+
+## ELT alerts and Tech in Asia
+
+| Variable | Owning service/process | Purpose | Host location | Secret? | Rotation / notes |
+| --- | --- | --- | --- | --- | --- |
+| `TELEGRAM_BOT_TOKEN` | ELT `loker_pipeline/alerts.py` on z6 | Exception alerts to Telegram | `Z6_ELT_ENV` | **Yes** | Revoke via BotFather, create new token, update env; no token in logs/issues |
+| `TELEGRAM_CHAT_ID` | ELT `loker_pipeline/alerts.py` on z6 | Alert destination chat | `Z6_ELT_ENV` | Treat as confidential | Update if chat changes; never post in public issues |
+| `TIA_ALGOLIA_APP_ID` | ELT Tech in Asia adapter on z6 | Tech in Asia Algolia app identifier | `Z6_ELT_ENV` | No (keep host-local) | Envified per #5; not hardcoded in repo |
+| `TIA_ALGOLIA_API_KEY` | ELT Tech in Asia adapter on z6 | Tech in Asia Algolia client API key | `Z6_ELT_ENV` | **Yes** | Rotate at Tech in Asia/Algolia; update env; verify next ELT run; #5 |
+
+## GitHub Actions secrets
+
+CI currently uses the built-in `GITHUB_TOKEN` with job-scoped permissions (`contents: read`, `packages` only where needed). The release workflow (#3) may add a GHCR token or use `GITHUB_TOKEN`; record any new secret **name** here when that workflow lands. Store values only in GitHub Settings → Secrets and variables → Actions, rotate through the GitHub UI or `gh secret set "<NAME>" -R evanhfw/loker` (prompted/stdin; never pass a value as a command argument), and never copy them into `.env` or docs.
+
+## Rotation procedure (all secrets)
+
+1. Identify the variable, owning service, and host path with the tables above; never paste the old value into chat/issues.
+2. Create the replacement at the provider console or, for Postgres roles, interactively on sumo-jkt as superuser with `\password <role>`.
+3. Edit only the host-local mode `600` env file (or Grafana env) with a text editor; do not use shell arguments or `echo` into logs. Keep file mode `600`.
+4. Restart the owning Compose services (`docker compose -p loker-staging restart "<service>"` / `-p loker-prod`, or the z6 ELT timer/unit as applicable), then run health/ELT checks.
+5. Revoke the old credential at the provider or confirm old DB password fails.
+6. Run the secret scan (`gitleaks git --redact --verbose .`) and follow [`runbooks/incidents.md`](runbooks/incidents.md) if a credential leaked outside the host.
