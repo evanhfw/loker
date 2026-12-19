@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { fly } from 'svelte/transition';
+	import { MOTION, motionDelay, motionDuration } from '#lib/motion';
 	import type { CV } from '#lib/types';
 	import { isPendingParseStatus, mapParseError } from '#lib/validation';
 
@@ -70,22 +72,38 @@
 
 {#if pending.length > 0 || failed.length > 0 || timedOut}
 	<section aria-live="polite" class="space-y-2">
-		{#each pending as cv (cv.id)}
-			<div class="flex items-center gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-3 text-sm text-indigo-950">
-				<span
-					class="loker-spin inline-block h-4 w-4 shrink-0 rounded-full border-2 border-indigo-300 border-t-indigo-700"
-					aria-hidden="true"
-				></span>
-				<span class="min-w-0 flex-1">
-					<span class="block truncate font-semibold">{cv.file_name}</span>
-					<span class="block text-xs text-indigo-800">
-						{cv.status === 'uploaded' ? 'Queued for parsing…' : 'Extracting facts from your CV…'}
+		{#each pending as cv, index (cv.id)}
+			<div
+				in:fly={{ y: 6, duration: motionDuration(MOTION.base), delay: motionDelay(index) }}
+				class="rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-3 text-sm text-indigo-950"
+			>
+				<div class="flex items-center gap-3">
+					<span
+						class="loker-spin inline-block h-4 w-4 shrink-0 rounded-full border-2 border-indigo-300 border-t-indigo-700"
+						aria-hidden="true"
+					></span>
+					<span class="min-w-0 flex-1">
+						<span class="block truncate font-semibold">{cv.file_name}</span>
+						<span class="block text-xs text-indigo-800">
+							{cv.status === 'uploaded' ? 'Queued for parsing…' : 'Extracting facts from your CV…'}
+						</span>
 					</span>
-				</span>
+				</div>
+				<div
+					role="progressbar"
+					aria-label={`Parsing ${cv.file_name}`}
+					class="loker-progress mt-2 h-1 rounded-full bg-indigo-200 text-indigo-600"
+				>
+					<div class="loker-progress-bar"></div>
+				</div>
 			</div>
 		{/each}
-		{#each failed as cv (cv.id)}
-			<div role="alert" class="rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-800">
+		{#each failed as cv, index (cv.id)}
+			<div
+				role="alert"
+				in:fly={{ y: 6, duration: motionDuration(MOTION.base), delay: motionDelay(index) }}
+				class="rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-800"
+			>
 				<p class="font-semibold break-words">{cv.file_name}</p>
 				<p class="mt-0.5">{mapParseError(cv.parse_error)}</p>
 			</div>

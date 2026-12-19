@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { fade } from 'svelte/transition';
+	import { fade, fly } from 'svelte/transition';
 	import CvUploader from '#lib/components/CvUploader.svelte';
 	import ParseStatus from '#lib/components/ParseStatus.svelte';
 	import PreferencesForm from '#lib/components/PreferencesForm.svelte';
 	import AccountDelete from '#lib/components/AccountDelete.svelte';
-	import { motionDuration } from '#lib/motion';
+	import StatusToast from '#lib/components/StatusToast.svelte';
+	import { MOTION, motionDelay, motionDuration } from '#lib/motion';
 	import type { CV, ListResponse, MeResponse, Preferences } from '#lib/types';
 	import {
 		formatBytes,
@@ -126,7 +127,7 @@
 	{#if welcome}
 		<p
 			role="status"
-			transition:fade={{ duration: motionDuration(180) }}
+			transition:fade={{ duration: motionDuration(MOTION.base) }}
 			class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
 		>
 			Onboarding complete. Your approved facts and preferences are saved.
@@ -165,18 +166,18 @@
 			<ParseStatus {cvs} onUpdate={handleCvsUpdate} />
 		</div>
 
-		{#if vaultError}
-			<p role="alert" class="mt-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800">
-				{vaultError}
-			</p>
-		{/if}
+		<StatusToast message={vaultError} tone="error" className="mt-4" />
 
 		{#if cvs.length === 0}
 			<p class="mt-4 text-sm text-slate-500">No CVs uploaded yet.</p>
 		{:else}
 			<ul class="mt-4 space-y-2.5">
-				{#each cvs as cv (cv.id)}
-					<li class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3">
+				{#each cvs as cv, index (cv.id)}
+					<li
+						in:fly={{ y: 6, duration: motionDuration(MOTION.base), delay: motionDelay(index) }}
+						out:fade={{ duration: motionDuration(MOTION.fast) }}
+						class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3"
+					>
 						<div class="min-w-0 flex-1">
 							<p class="truncate text-sm font-semibold text-slate-900">{cv.file_name}</p>
 							<p class="mt-0.5 text-xs text-slate-500">
@@ -242,11 +243,7 @@
 			Download your profile, preferences, facts, CV metadata, applications, tailored
 			documents, and reports as JSON. Raw CV files are never included in the export.
 		</p>
-		{#if exportError}
-			<p role="alert" class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800">
-				{exportError}
-			</p>
-		{/if}
+		<StatusToast message={exportError} tone="error" className="mt-3" />
 		<button
 			type="button"
 			onclick={exportData}

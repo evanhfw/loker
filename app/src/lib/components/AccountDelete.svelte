@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { fly } from 'svelte/transition';
+	import StatusToast from './StatusToast.svelte';
+	import { MOTION, motionDuration } from '#lib/motion';
 
 	let confirming = $state(false);
 	let busy = $state(false);
@@ -53,7 +56,12 @@
 			Delete account
 		</button>
 	{:else}
-		<div class="mt-3 rounded-xl border border-red-200 bg-red-50 p-3.5" role="alertdialog" aria-label="Confirm account deletion">
+		<div
+			in:fly={{ y: -4, duration: motionDuration(MOTION.base) }}
+			class="mt-3 rounded-xl border border-red-200 bg-red-50 p-3.5"
+			role="alertdialog"
+			aria-label="Confirm account deletion"
+		>
 			<p class="text-sm font-medium text-red-900">Delete your Loker account?</p>
 			<div class="mt-3 flex flex-wrap gap-2">
 				<button
@@ -75,9 +83,5 @@
 			</div>
 		</div>
 	{/if}
-	{#if error}
-		<p role="alert" class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
-			{error}
-		</p>
-	{/if}
+	<StatusToast message={error} tone="error" className="mt-3" />
 </section>

@@ -2,6 +2,10 @@
 
 :root {
 	color-scheme: light;
+	--motion-fast: 150ms;
+	--motion-base: 180ms;
+	--motion-slow: 220ms;
+	--motion-ease: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 body {
@@ -17,17 +21,117 @@ body {
 	}
 }
 
+@keyframes loker-indicator-in {
+	from {
+		opacity: 0.4;
+		transform: scale(0.96);
+	}
+	to {
+		opacity: 1;
+		transform: scale(1);
+	}
+}
+
+@keyframes loker-progress {
+	from {
+		transform: translateX(-100%);
+	}
+	to {
+		transform: translateX(300%);
+	}
+}
+
 .loker-spin {
 	animation: loker-spin 0.9s linear infinite;
+}
+
+.loker-progress {
+	position: relative;
+	overflow: hidden;
+}
+
+.loker-progress-bar {
+	height: 100%;
+	width: 30%;
+	border-radius: 9999px;
+	background: currentColor;
+	animation: loker-progress 1.1s var(--motion-ease) infinite;
+}
+
+.motion-tab {
+	transition:
+		background-color var(--motion-fast) var(--motion-ease),
+		border-color var(--motion-fast) var(--motion-ease),
+		color var(--motion-fast) var(--motion-ease),
+		opacity var(--motion-fast) var(--motion-ease),
+		transform var(--motion-fast) var(--motion-ease);
+}
+
+.motion-tab[aria-current="page"],
+.motion-tab[aria-current="step"],
+.motion-tab[aria-pressed="true"] {
+	animation: loker-indicator-in var(--motion-base) var(--motion-ease);
+}
+
+.loker-dropzone {
+	transition:
+		transform var(--motion-base) var(--motion-ease),
+		border-color var(--motion-fast) var(--motion-ease),
+		background-color var(--motion-fast) var(--motion-ease);
+}
+
+.motion-lift {
+	transition:
+		transform var(--motion-base) var(--motion-ease),
+		border-color var(--motion-fast) var(--motion-ease),
+		box-shadow var(--motion-base) var(--motion-ease);
+}
+
+button:not(:disabled):not(.transition),
+a.motion-press,
+summary.motion-press {
+	transition: transform var(--motion-fast) var(--motion-ease);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	button:not(:disabled):active,
+	a.motion-press:active,
+	summary.motion-press:active {
+		transform: scale(0.98);
+	}
+
+	.motion-lift:hover {
+		transform: translateY(-2px);
+	}
+
+	.loker-dropzone[data-drag-active="true"] {
+		transform: scale(1.01);
+	}
 }
 
 @media (prefers-reduced-motion: reduce) {
 	*,
 	*::before,
 	*::after {
+		animation-delay: 0ms !important;
 		animation-duration: 0.01ms !important;
 		animation-iteration-count: 1 !important;
-		transition-duration: 0.01ms !important;
 		scroll-behavior: auto !important;
+		transition-delay: 0ms !important;
+		transition-duration: 0.01ms !important;
+	}
+
+	.loker-progress-bar {
+		animation: none !important;
+		transform: none !important;
+		width: 100%;
+		opacity: 0.6;
+	}
+
+	.motion-tab[aria-current="page"],
+	.motion-tab[aria-current="step"],
+	.motion-tab[aria-pressed="true"] {
+		animation: none !important;
+		transform: none !important;
 	}
 }

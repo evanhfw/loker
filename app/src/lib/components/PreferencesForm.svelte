@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { fade } from 'svelte/transition';
-	import { motionDuration } from '#lib/motion';
+	import StatusToast from './StatusToast.svelte';
 	import type { Preferences, PreferencesDraft, PreferredLevel, WorkSetup } from '#lib/types';
 	import {
 		MAX_TARGET_ROLES,
@@ -218,21 +217,12 @@
 		</label>
 	</div>
 
-	{#if message}
-		<p
-			role={status === 'error' ? 'alert' : 'status'}
-			transition:fade={{ duration: motionDuration(160) }}
-			class="rounded-xl border px-3.5 py-2.5 text-sm {status === 'error'
-				? 'border-red-200 bg-red-50 text-red-800'
-				: 'border-emerald-200 bg-emerald-50 text-emerald-800'}"
-		>
-			{message}
-		</p>
-	{/if}
+	<StatusToast message={message} tone={status === 'error' ? 'error' : 'status'} />
 
 	<button
 		type="submit"
 		disabled={status === 'saving'}
+		aria-busy={status === 'saving'}
 		class="inline-flex items-center justify-center rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-60"
 	>
 		{status === 'saving' ? 'Saving…' : submitLabel}

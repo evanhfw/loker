@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { fade } from 'svelte/transition';
-	import { motionDuration } from '#lib/motion';
+	import { fade, fly } from 'svelte/transition';
+	import StatusToast from './StatusToast.svelte';
+	import { MOTION, motionDuration } from '#lib/motion';
 	import {
 		DISMISS_REASONS,
 		formatEmploymentType,
@@ -83,7 +84,7 @@
 </script>
 
 <article
-	class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-indigo-200 hover:shadow-md sm:p-5"
+	class="motion-lift rounded-2xl border border-slate-200 bg-white p-4 shadow-sm hover:border-indigo-200 hover:shadow-md sm:p-5"
 	aria-label={`${title} at ${company}`}
 >
 	<div class="flex flex-wrap items-start justify-between gap-3">
@@ -140,15 +141,7 @@
 		{/if}
 	</div>
 
-	{#if error}
-		<p
-			role="alert"
-			transition:fade={{ duration: motionDuration(160) }}
-			class="mt-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"
-		>
-			{error}
-		</p>
-	{/if}
+	<StatusToast message={error} tone="error" className="mt-3" />
 
 	<div class="mt-4 flex flex-wrap items-center gap-2">
 		{#if href}
@@ -195,7 +188,8 @@
 
 	{#if showReasons && !readOnly}
 		<div
-			transition:fade={{ duration: motionDuration(150) }}
+			in:fly={{ y: -4, duration: motionDuration(MOTION.fast) }}
+			out:fade={{ duration: motionDuration(MOTION.fast) }}
 			class="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5"
 		>
 			<p class="text-xs font-semibold text-slate-700">Pick a reason chip</p>

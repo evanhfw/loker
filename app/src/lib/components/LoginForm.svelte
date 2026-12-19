@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { fade } from 'svelte/transition';
-	import { motionDuration } from '#lib/motion';
+	import { fade, fly } from 'svelte/transition';
+	import { MOTION, motionDuration } from '#lib/motion';
 
 	let {
 		googleHref = '/api/app/auth/google/start',
@@ -57,7 +57,7 @@
 		<section
 			role="status"
 			aria-live="polite"
-			transition:fade={{ duration: motionDuration(180) }}
+			transition:fade={{ duration: motionDuration(MOTION.base) }}
 			class="rounded-2xl border border-emerald-200 bg-emerald-50 p-5"
 		>
 			<h2 class="text-base font-semibold text-emerald-900">Check your email</h2>
@@ -102,6 +102,7 @@
 				<p
 					id="login-error"
 					role="alert"
+					transition:fly={{ y: -4, duration: motionDuration(MOTION.fast) }}
 					class="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"
 				>
 					{error}
@@ -110,8 +111,15 @@
 			<button
 				type="submit"
 				disabled={phase === 'sending'}
-				class="inline-flex w-full items-center justify-center rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-60"
+				aria-busy={phase === 'sending'}
+				class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-60"
 			>
+				{#if phase === 'sending'}
+					<span
+						class="loker-spin inline-block h-3.5 w-3.5 rounded-full border-2 border-white/40 border-t-white"
+						aria-hidden="true"
+					></span>
+				{/if}
 				{phase === 'sending' ? 'Sending magic link…' : 'Email me a magic link'}
 			</button>
 		</form>
@@ -124,7 +132,7 @@
 
 		<a
 			href={googleHref}
-			class="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-indigo-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+			class="motion-press inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-indigo-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
 		>
 			<svg viewBox="0 0 24 24" class="h-4 w-4" aria-hidden="true">
 				<path

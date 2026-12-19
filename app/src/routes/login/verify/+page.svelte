@@ -20,8 +20,18 @@
 				Request a new sign-in link
 			</a>
 		{:else}
-			<h1 class="mt-3 text-2xl font-bold tracking-tight text-slate-900">Signing you in…</h1>
-			<p class="mt-3 text-sm text-slate-600">Checking your magic link. This only takes a moment.</p>
+			<div role="status" aria-live="polite" aria-busy="true">
+				<div class="flex items-center gap-3">
+					<span
+						class="loker-spin inline-block h-5 w-5 shrink-0 rounded-full border-2 border-indigo-200 border-t-indigo-700"
+						aria-hidden="true"
+					></span>
+					<h1 class="text-2xl font-bold tracking-tight text-slate-900">Signing you in…</h1>
+				</div>
+				<p class="mt-3 text-sm text-slate-600">
+					Checking your magic link. This only takes a moment.
+				</p>
+			</div>
 		{/if}
 	</div>
 </section>
