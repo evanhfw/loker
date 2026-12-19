@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from .adapters import REGISTRY
 from .config import load_cfg, sources_map
-from .fetcher import AdapterError, Fetcher, RunContext, SourceBlocked
+from .fetcher import AdapterError, Fetcher, RunContext, SourceBlocked, sanitize_error
 from .normalize import build_eval_config
 from .store import upsert_job
 
@@ -136,11 +136,11 @@ def run_ingest(conn, kind: str, cfg: dict | None = None, only_source: str | None
                 try:
                     records = fn(ctx, q) or []
                 except SourceBlocked as e:
-                    err = str(e)[:300]
+                    err = sanitize_error(e)
                 except AdapterError as e:
-                    err = f"{type(e).__name__}: {e}"[:300]
+                    err = sanitize_error(f"{type(e).__name__}: {e}")
                 except Exception as e:
-                    err = f"{type(e).__name__}: {e}"[:300]
+                    err = sanitize_error(f"{type(e).__name__}: {e}")
             dur = int((time.monotonic() - t0) * 1000)
 
             new_count = 0
@@ -178,7 +178,7 @@ def run_ingest(conn, kind: str, cfg: dict | None = None, only_source: str | None
                             with conn.cursor() as cur:
                                 cur.execute(
                                     "INSERT INTO silver.ingest_error (run_id, source, query_id, url, error) VALUES (%s, %s, %s, %s, %s)",
-                                    (run_id, source, qid, rec.get("url"), f"upsert: {e}"[:300]),
+                                    (run_id, source, qid, rec.get("url"), sanitize_error(f"upsert: {e}")),
                                 )
                             conn.commit()
                             continue

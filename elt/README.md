@@ -177,12 +177,67 @@ butuh `SSL_CERT_FILE=...`).
 Project di `dbt/` (profile `loker`, target schema `gold`, env var `LOKER_PG_*`).
 Dari root `elt/`: `uv run dbt build --project-dir dbt --profiles-dir dbt` (atau dari `dbt/`:
 `uv run dbt build --profiles-dir .`), atau lewat CLI `digest`/`nightly`.
+Test command (jalankan model + semua data test kontrak/freshness/coverage):
+
+```bash
+cd elt
+uv run dbt parse --project-dir dbt --profiles-dir dbt
+uv run dbt build --project-dir dbt --profiles-dir dbt
+# atau hanya test setelah build:
+uv run dbt test --project-dir dbt --profiles-dir dbt
+```
+
+Untuk bukti test tidak vakum, seed fixture sanitized ke Postgres ephemeral lalu build:
+
+```bash
+psql "$LOKER_PG_DSN" -v ON_ERROR_STOP=1 -f tests/fixtures/dbt_seed.sql
+uv run dbt build --project-dir dbt --profiles-dir dbt
+```
+
+(Fixture bisa di-seed sebelum build pertama; test tetap deterministik.) Fixture memuat source aktif/fresh, duplikat cluster, stale/closed/zombie, expired, lewat TTL,
+company kosong, dan raw JD sentinel. CI menjalankan seed yang sama lalu sengaja menghapus filter
+status `public_job` untuk memastikan `public_job_fresh_active` gagal (acceptance).
 Model gold: `job_cluster` (table), `public_job` (view kontrak publik), `job_private` (view
 raw JD internal), `digest_candidate`, `role_family`, `source_funnel`, `source_quality`,
 `job_freshness`, `jd_coverage`, `extraction_coverage`; tests di `models/schema.yml` + `tests/`
-(required/URL/domain/salary/enum, freshness/TTL, dedupe, raw JD boundary). Kontrak field/tipe/policy:
+(required/URL/domain/salary/enum, freshness/TTL + status aktif/stale/closed/zombie, dedupe,
+coverage per source, raw JD boundary). Kontrak field/tipe/policy:
 [`docs/public-job-contract.md`](../docs/public-job-contract.md). dbt-postgres dipin `<1.11`
 (dbt-core 1.12.8; hindari build `dbt-core-experimental-parser` yang gagal SSL).
+
+## Testing offline
+
+```bash
+cd elt
+uv sync --frozen
+uv run ruff check .
+uv run python -m compileall -q loker_pipeline
+LOKER_MOCK=1 uv run pytest -q
+```
+
+- `pytest` tidak membuka network, tidak memuat `~/.config/loker-pipeline/env`, dan tidak
+  membuka koneksi Postgres. Adapter, normalize, config, sweeper, emit, sanitizer, dan kontrak
+  `gold.public_job` diuji dengan fakes + fixture sanitized di `tests/fixtures/`.
+- **Jangan pernah** menjalankan pytest dengan `LOKER_PG_DSN`/`LOKER_PG_*` yang menunjuk produksi
+  atau staging. Test suite tidak menulis ke database; jangan menambah test yang connect ke DB
+  selain Postgres ephemeral (mis. service container CI) dan jangan pakai kredensial host.
+- Fixture wajib sanitized: tanpa credential/token, tanpa PII, domain pakai `example.invalid`/
+  `example.com`, dan tidak menyalin raw JD asli.
+- Snapshot/contract test (`tests/test_contract.py`) membandingkan field `gold.public_job` di
+  docs, model dbt, `go/cmd/api/jobs.go`, dan sample response `tests/fixtures/public_job_samples.json`.
+- Sanitasi error (`fetcher.sanitize_error`) meredaksi bearer/API key/token/password dan memotong
+  300 karakter sebelum masuk `bronze.fetch.error`, `silver.ingest_error`, `ops.run_query_stat`,
+  atau `ops.run.meta`.
+
+### Tracking non-secret
+
+- Parsed description coverage: `loker-pipeline coverage`, `gold.jd_coverage`,
+  `gold.extraction_coverage`, snapshot `ops.jd_coverage_snapshot` (test: `test_coverage.py`,
+  `jd_coverage_valid.sql`, `assert_extraction_coverage_rates.sql`).
+- Status transitions: `run_sweep` meta (`closed`/`active`/`transient`/`soft404`/`redirect_home`),
+  `stale_update`/`zombie_update` counts, `ops.run`; test: `test_sweeper.py`.
+- Source adapter errors: `silver.ingest_error` + `ops.run_query_stat.error`, diblokir/parse gagal
+  di `bronze.fetch.parse_ok`; test: `test_sweeper.py`, `test_adapters.py`.
 
 ## Emit & kompatibilitas
 
@@ -264,8 +319,9 @@ Embedding sync butuh `LOKER_VECTORS_DSN` (role `loker_embed_sync*` via Tailscale
 
 ### Safe shard/test sebelum nightly berikutnya
 
-Jangan jalankan `nightly` penuh manual. Muat env host tanpa mencetak nilai secret, lalu jalankan
-satu shard + dbt build + cek status:
+Jangan jalankan `nightly` penuh manual. Muat env host tanpa mencetak nilai secret (`set -x`
+off; jangan `env`/echo isi file), lalu jalankan tepat satu source + `--limit-queries 1` + dbt
+build + cek status. Command binary adalah `loker-pipeline` (bukan `lokerd-pipeline`):
 
 ```bash
 cd ~/developer/personal/loker/elt
@@ -276,6 +332,11 @@ uv run loker-pipeline ingest --tier nightly --only-source karirhub --limit-queri
 uv run dbt build --project-dir dbt --profiles-dir dbt
 uv run loker-pipeline status
 ```
+
+`--only-source` + `--limit-queries 1` membatasi ingest ke satu query source tersebut; jangan
+pakai `nightly`/`digest` tanpa batas untuk uji coba, dan jangan pernah arahkan `LOKER_PG_*` test
+ke database produksi/staging. Untuk verifikasi lokal dbt tanpa production, pakai Postgres
+ephemeral (initdb/pg_ctl di `/tmp` atau service container CI) + `tests/fixtures/dbt_seed.sql`.
 
 Bukti jadwal dan DB (log/timestamp):
 

@@ -78,9 +78,9 @@ Local equivalents:
 
 # elt pipeline (offline/mock mode)
 (cd elt && uv sync --frozen && uv run ruff check . && uv run python -m compileall -q loker_pipeline)
-(cd elt && LOKER_MOCK=1 uv run pytest -q)   # run once tests exist
+(cd elt && LOKER_MOCK=1 uv run pytest -q)   # offline; no DB/network
 
-# elt dbt (requires a Postgres database and LOKER_PG_* env vars)
+# elt dbt (ephemeral/local Postgres only; CI seeds tests/fixtures/dbt_seed.sql)
 (cd elt && uv run dbt parse --project-dir dbt --profiles-dir dbt)
 (cd elt && uv run dbt build --project-dir dbt --profiles-dir dbt)
 

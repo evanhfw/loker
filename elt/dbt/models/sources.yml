@@ -24,7 +24,3 @@ sources:
     schema: bronze
     tables:
       - name: fetch
-  - name: config
-    schema: config
-    tables:
-      - name: source
