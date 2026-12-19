@@ -149,6 +149,17 @@ def build_eval_config(tax: dict) -> dict:
     }
 
 
+def job_content_hash(title, company, location, work_type, salary_text, extra, description) -> str:
+    """Stable content hash shared by ingest and enrichment (description-aware)."""
+    return hashlib.sha256(
+        "|".join([
+            norm_text(title), norm_text(company), (location or "").lower(),
+            (work_type or "").lower(), str(salary_text or "").lower(),
+            str(extra or "").lower(), (description or "").lower()[:2000],
+        ]).encode()
+    ).hexdigest()
+
+
 def evaluate(rec: dict, evcfg: dict) -> dict:
     """Compute normalized/derived fields for a raw record (tidak menyentuh DB)."""
     title = s_(rec.get("title"))
@@ -211,12 +222,7 @@ def evaluate(rec: dict, evcfg: dict) -> dict:
     cn = norm_text(company)
     cb = city_bucket(location)
     dedupe_sig = f"{tn}|{cn}|{cb}"
-    ch = hashlib.sha256(
-        "|".join([
-            tn, cn, loc, wt, salary_text.lower(), extra.lower(),
-            (description or "").lower()[:2000],
-        ]).encode()
-    ).hexdigest()
+    ch = job_content_hash(title, company, location, work_type, salary_text, extra, description)
 
     return {
         "title_norm": tn,

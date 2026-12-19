@@ -147,10 +147,12 @@ def adapter_remoteok(ctx: RunContext, q: dict):
     for j in data if isinstance(data, list) else []:
         if not isinstance(j, dict) or not j.get("position"):
             continue
+        desc = _strip_tags(j.get("description") or "")
         out.append(_rec(
             "remoteok", j.get("id"), j.get("position"), j.get("company"),
             j.get("location") or "Remote (global)", "REMOTE", j.get("url") or "",
             j.get("salary") or "", extra=", ".join((j.get("tags") or [])[:6]),
+            description=(desc[:15000] or None),
         ))
     return out
 
@@ -163,10 +165,12 @@ def adapter_remotive(ctx: RunContext, q: dict):
     data = _load_json(ctx, res)
     out = []
     for j in (data or {}).get("jobs", []):
+        desc = _strip_tags(j.get("description") or "")
         out.append(_rec(
             "remotive", j.get("id"), j.get("title"), j.get("company_name"),
             j.get("candidate_required_location") or "Remote", "REMOTE", j.get("url") or "",
             j.get("salary") or "", extra=j.get("job_type") or "",
+            description=(desc[:15000] or None),
         ))
     return out
 
@@ -243,8 +247,10 @@ def adapter_himalayas(ctx: RunContext, q: dict):
         salary = ""
         if j.get("minSalary") and j.get("maxSalary"):
             salary = f"{j.get('currency') or ''} {j['minSalary']}-{j['maxSalary']} {j.get('salaryPeriod') or ''}".strip()
+        desc = _strip_tags(j.get("description") or j.get("excerpt") or "")
         out.append(_rec("himalayas", j.get("guid"), j.get("title"), j.get("companyName"),
-                        loc, "REMOTE", j.get("guid"), salary, j.get("seniority") or ""))
+                        loc, "REMOTE", j.get("guid"), salary, j.get("seniority") or "",
+                        description=(desc[:15000] or None)))
     return out
 
 
@@ -254,8 +260,10 @@ def adapter_jobicy(ctx: RunContext, q: dict):
     out = []
     for j in (data or {}).get("jobs", []):
         extra = " ".join(list(j.get("jobType") or []) + [j.get("jobLevel") or ""]).strip()
+        desc = _strip_tags(j.get("jobDescription") or j.get("jobExcerpt") or "")
         out.append(_rec("jobicy", j.get("id"), j.get("jobTitle"), j.get("companyName"),
-                        j.get("jobGeo") or "Remote", "REMOTE", j.get("url"), "", extra))
+                        j.get("jobGeo") or "Remote", "REMOTE", j.get("url"), "", extra,
+                        description=(desc[:15000] or None)))
     return out
 
 
@@ -268,9 +276,11 @@ def adapter_arbeitnow(ctx: RunContext, q: dict):
         for j in (data or {}).get("data", []):
             if not j.get("remote"):
                 continue
+            desc = _strip_tags(j.get("description") or "")
             out.append(_rec("arbeitnow", j.get("slug"), j.get("title"), j.get("company_name"),
                             "Remote (global)", "REMOTE", j.get("url"), "",
-                            ", ".join(j.get("tags") or [])[:60]))
+                            ", ".join(j.get("tags") or [])[:60],
+                            description=(desc[:15000] or None)))
     return out
 
 
@@ -290,7 +300,10 @@ def adapter_weworkremotely(ctx: RunContext, q: dict):
             company, title = "", raw
         loc = html_lib.unescape(rm.group(1)).strip() if rm else "Remote (global)"
         link = lm.group(1).strip()
-        out.append(_rec("weworkremotely", link, title, company, loc, "REMOTE", link))
+        dm = re.search(r"<description>(.*?)</description>", block, re.S)
+        desc = _strip_tags(dm.group(1)) if dm else ""
+        out.append(_rec("weworkremotely", link, title, company, loc, "REMOTE", link,
+                        description=(desc[:15000] or None)))
     return out
 
 
@@ -696,6 +709,7 @@ def adapter_kitalulus(ctx: RunContext, q: dict):
 # ---------------------------------------------------------------- Workday CWS (multi-tenant)
 # source -> (host, tenant, site, company, max_pages)
 WORKDAY_SITES = {
+    "pwc": ("pwc.wd3.myworkdayjobs.com", "pwc", "Global_Experienced_Careers", "PwC", 4),
     "accenture": ("accenture.wd103.myworkdayjobs.com", "accenture", "AccentureCareers", "Accenture", 7),
     "pwc_campus": ("pwc.wd3.myworkdayjobs.com", "pwc", "Global_Campus_Careers", "PwC", 3),
     "tiket": ("tiketdotcom.wd3.myworkdayjobs.com", "tiketdotcom", "Tiket_Careers", "Tiket.com", 1),

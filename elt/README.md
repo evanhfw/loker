@@ -47,18 +47,21 @@ Env/DSN: `~/.config/loker-pipeline/env` (host-local, mode 600, tidak di-commit; 
 `pg-shared` tidak berubah.
 
 Schema:
-- `config`: `source`, `query`, `taxonomy`, `title_rule`, `location` (disinkron satu arah dari YAML)
+- `config`: `source` (termasuk `detail_strategy` + `detail_blocked_reason`), `query`, `taxonomy`,
+  `title_rule`, `location` (disinkron satu arah dari YAML)
 - `bronze.fetch`: satu baris per request HTTP (run_id, source, query_id, url, status, bytes,
   sha256, body_path, parse_ok, error)
 - `silver.job`: grain per listing portal — `UNIQUE(source, external_id)` + `UNIQUE(canonical_url)`;
   kolom `role_family`, `location_focus`, `is_remote`, `fresh_flag`, `score`, `eligible`,
   `reject_reason`, `first_seen`, `last_seen`, `status` (active/zombie/closed), `content_hash`
+  (`content_hash` dihitung ulang saat enrichment mengubah `description`/metadata)
 - `silver.job_query_hit`: lineage job ↔ query (`hit_count`, first/last seen)
 - `silver.ingest_error`
 - `gold`: hasil dbt — `digest_candidate`, `job_cluster`, `role_family`, `source_funnel`,
-  `source_quality`, `job_freshness`
+  `source_quality`, `job_freshness`, `jd_coverage` (agregat coverage per source; raw `description`
+  tetap privat di `silver.job`, tidak pernah masuk view/table gold yang dibaca publik)
 - `ops`: `run`, `run_query_stat`, `session`, `session_emit` (penanda emitted), `session_verdict`,
-  `verdict_raw`, `legacy_seen`, `alert_log`
+  `verdict_raw`, `legacy_seen`, `alert_log`, `jd_coverage_snapshot` (riwayat coverage untuk alert drop)
 
 ## Config (`config/`)
 
@@ -93,10 +96,28 @@ digest/nightly). Jangan edit tabel `config.*` manual.
   `salary_min/max/currency`, `work_arrangement`, `employment_type`; status `stale` diizinkan;
   `config.source.ttl_days` (default 7 untuk zombie<=14 hari, 14 untuk lainnya).
 - `loker-pipeline enrich --source <source|all|a,b> --limit N [--eligible-only]` —
-  detail multi-sumber lewat `loker_pipeline/enrich.py`: LinkedIn guest jobPosting, Loker.id
-  JSON-LD, Workday CWS (parser siap; akses anonim kena 429 Cloudflare, perlu browser/session),
-  Grab SmartRecruiters, Traveloka, BCA, Karir.com API, serta JSON-LD/microdata (Glints, Kalibrr,
-  Dealls, Kitalulus, Deloitte, EY). Memakai Fetcher (rate limit, `bronze.fetch`, circuit breaker).
+  detail multi-sumber lewat `loker_pipeline/enrich.py` untuk semua sumber aktif:
+  - JSON-LD/microdata + embedded JSON: Glints, Kalibrr, Dealls, Kitalulus, Deloitte, EY, KPMG,
+    Loker.id, Disnakerja, Talentics, Karirhub, Maganghub, Blibli, Remotive, Tech in Asia, dan
+    legacy remote boards (Jobicy/Himalayas/RemoteOK/WeWorkRemotely/Arbeitnow) yang masih punya
+    baris `active` sampai tersapu;
+  - LinkedIn guest jobPosting API, Grab SmartRecruiters detail API, Traveloka/BCA HTML detail,
+    Karir.com detail API, Workable/GoTo/DANA;
+  - Workday CWS (13 tenant + PwC): cookie session dari landing site, retry cxs detail API,
+    fallback browser Playwright via CDP `127.0.0.1:9222` (atau launch headless jika
+    `LOKER_ENRICH_BROWSER=1`), mencatat raw response di `bronze.fetch`;
+  - JobStreet: detail via Chromium CDP (`LOKER_BROWSER_CDP_URL`, default
+    `http://127.0.0.1:9222`) dengan parser JSON-LD/`data-automation="jobAdDetails"`.
+  Backfill berjalan dua phase global: semua `eligible AND status='active'` yang belum ber-JD dulu,
+  baru `NOT eligible` active; phase non-eligible dilewati bila masih ada gap eligible. Idempotent:
+  rerun tidak membuat duplikat, `content_hash` ikut diperbarui saat description berubah, dan
+  404/410 menutup baris. Detail yang tetap gagal punya fallback manual:
+  `loker-pipeline manual-jd --job-key <id> --file -`.
+- `loker-pipeline coverage` — metrik per source (`active`/`eligible`, ber-JD, coverage ratio,
+  `detail_strategy`, `detail_blocked_reason`) dan ringkasan gap; juga tersedia sebagai
+  `gold.jd_coverage` untuk Grafana/monitoring. Raw JD tetap privat di backend; produk publik
+  memakai metadata/ringkasan + `apply_url`, dan fallback paste JD user memakai kolom
+  `custom_jd` di `app.tailored_resume`/`app.cover_letter` (bukan mengekspos `silver.job.description`).
 - `run_sweep` P0.2: 404/410, redirect ke home/search, atau soft-404 marker → `closed`;
   200 valid → `last_verified_at=now()`; `stale_update` active lewat TTL → `stale`;
   `zombie_update` active/stale lama → `zombie`. Budget LinkedIn/JobStreet lewat env
@@ -118,6 +139,8 @@ uv run loker-pipeline emit --dry-run
 uv run loker-pipeline ingest --tier nightly --only-source bca --limit-queries 1
 uv run loker-pipeline enrich --source linkedin --limit 10   # isi JD + metadata detail
 uv run loker-pipeline enrich --source all --eligible-only --limit 500
+uv run loker-pipeline coverage                             # coverage JD per source
+uv run loker-pipeline manual-jd --job-key 123 --file -     # fallback tempel JD manual (stdin)
 uv run loker-pipeline sweep --budget 20
 uv run loker-pipeline load-verdicts
 uv run loker-pipeline prune --days 21
@@ -135,7 +158,7 @@ Project di `dbt/` (profile `loker`, target schema `gold`, env var `LOKER_PG_*`).
 Dari root `elt/`: `uv run dbt build --project-dir dbt --profiles-dir dbt` (atau dari `dbt/`:
 `uv run dbt build --profiles-dir .`), atau lewat CLI `digest`/`nightly`.
 Model gold: `job_cluster` (table), `digest_candidate`, `role_family`, `source_funnel`,
-`source_quality`, `job_freshness`; tests di `models/schema.yml`. dbt-postgres dipin `<1.11`
+`source_quality`, `job_freshness`, `jd_coverage`; tests di `models/schema.yml`. dbt-postgres dipin `<1.11`
 (dbt-core 1.12.8; hindari build `dbt-core-experimental-parser` yang gagal SSL).
 
 ## Emit & kompatibilitas
@@ -162,8 +185,11 @@ Model gold: `job_cluster` (table), `digest_candidate`, `role_family`, `source_fu
 
 - Pipeline (Python): Telegram exception-only via `alerts.py` — `digest_failed`,
   `nightly_failed`, `parse_ok_low` (<80% request run), `source_blocked` (circuit breaker 429),
-  `top5_zero` (0 listing 48 jam untuk linkedin/jobstreet/glints/kalibrr/dealls). Dedupe per
-  kind (beberapa jam) via `ops.alert_log`. Sukses = diam.
+  `top5_zero` (0 listing 48 jam untuk linkedin/jobstreet/glints/kalibrr/dealls), `jd_coverage_low`
+  (eligible active coverage < target `LOKER_JD_COVERAGE_TARGET`, default 0.95), dan
+  `jd_coverage_drop` (coverage eligible per source turun ≥5pp vs snapshot sebelumnya, denominator
+  minimal 5 job). Snapshot disimpan di `ops.jd_coverage_snapshot`; dedupe per kind (beberapa jam)
+  via `ops.alert_log`. Sukses = diam.
 - Grafana: datasource `loker` (uid) + dashboard `Loker · Pipeline (bronze/silver/gold)` di folder
   `Apps`. Sumber file di repo `~/docker/monitoring/grafana/`, deploy rsync ke
   `sumo-jkt:/home/ubuntu/docker/monitoring/grafana/`. Koneksi lewat reverse SSH tunnel

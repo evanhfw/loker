@@ -29,3 +29,9 @@ models:
     columns:
       - name: source
         data_tests: [not_null, unique]
+  - name: jd_coverage
+    columns:
+      - name: source
+        data_tests: [not_null, unique]
+      - name: eligible_coverage
+        data_tests: [not_null]

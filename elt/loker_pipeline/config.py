@@ -87,6 +87,8 @@ def build_config_rows(cfg: dict | None = None) -> dict[str, list[dict]]:
             "bonus": int(c.get("bonus", 0)),
             "zombie_after_days": zombie_days,
             "ttl_days": int(c.get("ttl_days", 7 if zombie_days <= 14 else 14)),
+            "detail_strategy": c.get("detail_strategy"),
+            "detail_blocked_reason": c.get("detail_blocked_reason"),
             "notes": c.get("notes"),
         })
 
@@ -186,15 +188,19 @@ def sync_config(conn, cfg: dict | None = None) -> dict:
             cur.execute(
                 """
                 INSERT INTO config.source (source, adapter, enabled, rate_rps, jitter_ms, tier,
-                                           parser_version, bonus, zombie_after_days, ttl_days, notes)
+                                           parser_version, bonus, zombie_after_days, ttl_days,
+                                           detail_strategy, detail_blocked_reason, notes)
                 VALUES (%(source)s, %(adapter)s, %(enabled)s, %(rate_rps)s, %(jitter_ms)s,
                         %(tier)s, %(parser_version)s, %(bonus)s, %(zombie_after_days)s,
-                        %(ttl_days)s, %(notes)s)
+                        %(ttl_days)s, %(detail_strategy)s, %(detail_blocked_reason)s,
+                        %(notes)s)
                 ON CONFLICT (source) DO UPDATE SET
                   adapter=EXCLUDED.adapter, enabled=EXCLUDED.enabled, rate_rps=EXCLUDED.rate_rps,
                   jitter_ms=EXCLUDED.jitter_ms, tier=EXCLUDED.tier,
                   parser_version=EXCLUDED.parser_version, bonus=EXCLUDED.bonus,
                   zombie_after_days=EXCLUDED.zombie_after_days, ttl_days=EXCLUDED.ttl_days,
+                  detail_strategy=EXCLUDED.detail_strategy,
+                  detail_blocked_reason=EXCLUDED.detail_blocked_reason,
                   notes=EXCLUDED.notes
                 """,
                 s,

@@ -77,17 +77,27 @@ detail-page adapter untuk semua sumber aktif. Pipeline data v1 sudah live.
       (Sudah ada; `expires_at` Tech in Asia/Karir.com sudah terisi otomatis saat enrich)
 - [x] Detail-page adapter untuk: LinkedIn (timer), lokerid, grab, traveloka, bca, karircom,
       glints, kalibrr, dealls, kitalulus, deloitte, ey
-- [ ] Sisa detail adapter: 13 Workday CWS (parser siap; anonymous API 429 → perlu
-      browser/session atau cookie), pwc, pwc_campus/dbs/accenture/ntt/mufg/mastercard/tiket,
-      jobstreet (CDP), talentics, other, karirhub, removed remote boards (jobicy/remoteok/
-      himalayas/weworkremotely), 11 glints + 1 deloitte yang gagal parse
-- [ ] Backfill description semua job: eligible **291/493** sudah ber-JD, sisa **202**
-      (terbanyak linkedin 31, jobstreet 22, jobicy 19, pwc_campus 18, dbs 14, accenture 13,
-      glints 11, talentics 11, himalayas 10, ntt 10, remoteok 10, pwc 9); lalu sisa active
-      non-eligible (2.774)
+- [x] Detail adapter semua sumber aktif: JSON-LD/microdata/embedded JSON (glints, kalibrr,
+      dealls, kitalulus, deloitte, ey, kpmg, lokerid, disnakerja, talentics, karirhub,
+      maganghub, blibli, remotive, techinasia), API/HTML (linkedin, grab, traveloka, bca,
+      karircom, workable, goto, dana), Workday CWS + pwc/pwc_campus via cookie session +
+      browser fallback (`LOKER_ENRICH_BROWSER` / CDP), jobstreet via Chromium CDP detail,
+      serta legacy remote boards (jobicy/himalayas/remoteok/weworkremotely/arbeitnow) yang
+      masih punya baris active. Prasyarat browser/CDP didokumentasikan di
+      `sources.yaml` (`detail_strategy` + `detail_blocked_reason`).
+- [x] Backfill pipeline description idempotent + content-hash-aware: two-phase eligible
+      active dulu lalu non-eligible active, rerun tidak membuat duplikat, `content_hash`
+      diperbarui saat description berubah; jalankan di host dengan env (tanpa akses board
+      dari test): `loker-pipeline enrich --source all --limit 500` lalu `coverage`.
+      Snapshot host sebelum backfill: eligible **291/493** (sisa 202), active 1.172/3.266.
 - [ ] JD extractor terstruktur (`skills[]`, `min_years`, `level`, `summary_2sent`) dari
       `description` — 1x per content_hash; bisa rule+taxonomy atau LLM murah
-- [ ] Fallback: **"paste JD manual"** di CV builder kalau detail-fetch suatu source gagal
+- [x] Coverage metrics + alert: `loker-pipeline coverage`, `gold.jd_coverage` per source,
+      alert exception-only `jd_coverage_low` (<95% target, override `LOKER_JD_COVERAGE_TARGET`)
+      dan `jd_coverage_drop` (≥5pp vs `ops.jd_coverage_snapshot`).
+- [x] Fallback: **"paste JD manual"** backend `loker-pipeline manual-jd` (raw JD tetap privat
+      di `silver.job.description`/backend; produk memakai `custom_jd` di
+      `app.tailored_resume`/`app.cover_letter`; tidak pernah mengekspos raw JD di gold/public)
 
 ### P0.2 Freshness & expiry (harus terbukti `closed > 0`)
 

@@ -18,6 +18,7 @@ from .normalize import build_eval_config
 from .store import upsert_job
 
 TZ = ZoneInfo("Asia/Jakarta")
+_LAST_RUN_ID = {"ts": "", "seq": 0}
 
 SOFT_404_RE = re.compile(
     r"(no longer accepting applications|this job is no longer available|"
@@ -51,7 +52,15 @@ def now_local() -> datetime.datetime:
 
 
 def new_run_id(kind: str) -> str:
-    return now_local().strftime("%Y%m%d-%H%M%S") + "-" + kind
+    ts = now_local().strftime("%Y%m%d-%H%M%S")
+    if ts == _LAST_RUN_ID["ts"]:
+        _LAST_RUN_ID["seq"] += 1
+        suffix = f"-{_LAST_RUN_ID['seq']}"
+    else:
+        _LAST_RUN_ID["ts"] = ts
+        _LAST_RUN_ID["seq"] = 0
+        suffix = ""
+    return f"{ts}-{kind}{suffix}"
 
 
 def weekday_short() -> str:

@@ -6,6 +6,8 @@ import os
 import urllib.parse
 import urllib.request
 
+from . import coverage
+
 TOP5 = ["linkedin", "jobstreet", "glints", "kalibrr", "dealls"]
 
 
@@ -124,4 +126,23 @@ def check_alerts(conn, run_id: str | None = None) -> list[str]:
             dedupe_hours=24,
         ):
             fired.append("top5_zero")
+
+    # JD coverage: alert on low eligible coverage or a per-source drop vs the latest snapshot.
+    try:
+        current = coverage.query_coverage(conn)
+        previous = coverage.latest_snapshot(conn)
+        for ev in coverage.evaluate_alerts(current, previous, target=coverage.coverage_target()):
+            if send_telegram(
+                conn, ev["kind"],
+                f"[Loker pipeline] {ev['kind']}: {ev['message']}",
+                dedupe_hours=24,
+            ):
+                fired.append(ev["kind"])
+        coverage.capture_snapshot(conn, current, run_id=run_id)
+    except Exception:
+        # Coverage reporting must not break the exception-only pipeline alerts.
+        try:
+            conn.rollback()
+        except Exception:
+            pass
     return fired
