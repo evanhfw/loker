@@ -24,7 +24,9 @@ BEGIN
       ('loker_api_staging', 10),
       ('loker_ai_staging', 8),
       ('loker_web_ro_staging', 3),
-      ('loker_gold_ro_staging', 5)
+      ('loker_gold_ro_staging', 5),
+      ('loker_embed_sync', 2),
+      ('loker_embed_sync_staging', 2)
     ) AS v(role_name, connection_limit)
   LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_row.role_name) THEN
@@ -54,7 +56,7 @@ ALTER DATABASE loker_app CONNECTION LIMIT 50;
 ALTER DATABASE loker_app SET timezone TO 'UTC';
 REVOKE ALL ON DATABASE loker_app FROM PUBLIC;
 GRANT CONNECT, TEMPORARY ON DATABASE loker_app TO loker_app_owner;
-GRANT CONNECT ON DATABASE loker_app TO loker_api, loker_ai, loker_web_ro;
+GRANT CONNECT ON DATABASE loker_app TO loker_api, loker_ai, loker_web_ro, loker_embed_sync;
 
 SELECT format(
   'CREATE DATABASE %I OWNER %I CONNECTION LIMIT %s TEMPLATE template0 ENCODING %L',
@@ -68,7 +70,7 @@ ALTER DATABASE loker_app_staging CONNECTION LIMIT 30;
 ALTER DATABASE loker_app_staging SET timezone TO 'UTC';
 REVOKE ALL ON DATABASE loker_app_staging FROM PUBLIC;
 GRANT CONNECT, TEMPORARY ON DATABASE loker_app_staging TO loker_app_staging_owner;
-GRANT CONNECT ON DATABASE loker_app_staging TO loker_api_staging, loker_ai_staging, loker_web_ro_staging;
+GRANT CONNECT ON DATABASE loker_app_staging TO loker_api_staging, loker_ai_staging, loker_web_ro_staging, loker_embed_sync_staging;
 
 -- Enable pgvector when the extension is installed on the server. If it is not
 -- available, leave a notice and keep the initial schema vector-free (see

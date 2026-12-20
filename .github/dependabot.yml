@@ -8,6 +8,10 @@ updates:
     directory: "/app"
     schedule:
       interval: "weekly"
+  - package-ecosystem: "bun"
+    directory: "/qa/e2e"
+    schedule:
+      interval: "weekly"
   - package-ecosystem: "uv"
     directory: "/python"
     schedule:

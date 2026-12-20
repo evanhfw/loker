@@ -8,7 +8,19 @@ import pathlib
 import subprocess
 import sys
 
-from . import alerts, backfill as backfill_mod, db, emit as emit_mod, ingest, verdicts
+from . import (
+    alerts,
+    backfill as backfill_mod,
+    coverage,
+    db,
+    emit as emit_mod,
+    embeddings,
+    extract,
+    freshness,
+    housekeeping,
+    ingest,
+    verdicts,
+)
 from .config import ROOT, load_env, sync_config
 
 
@@ -73,6 +85,8 @@ def cmd_digest(args):
                 if not args.skip_ingest:
                     ingest.run_ingest(conn, "discovery", only_source=args.only_source,
                                       limit_queries=args.limit_queries)
+                if not args.skip_extract:
+                    extract.run_extract(conn)
                 _dbt_build()
                 emit_mod.emit(conn, dry_run=args.dry_run, limit=args.limit)
                 if not args.dry_run:
@@ -91,20 +105,49 @@ def cmd_nightly(args):
     conn = _connect()
     try:
         with db.advisory_lock(conn):
+            run_id = None
             try:
                 sync_config(conn)
                 verdicts.load_verdicts(conn)
                 ing = ingest.run_ingest(conn, "nightly", only_source=args.only_source,
                                         limit_queries=args.limit_queries)
+                run_id = ing["run_id"]
+                reports = freshness.process_close_reports(conn)
+                expired = ingest.expire_update(conn)
                 sw = {} if args.skip_sweep else ingest.run_sweep(conn, budget=args.sweep_budget)
                 stales = ingest.stale_update(conn)
                 zombies = ingest.zombie_update(conn)
+                ex = {} if args.skip_extract else extract.run_extract(conn)
                 _dbt_build()
+                coverage_snapshot = coverage.capture_snapshot(conn, run_id=run_id)
                 pr = ingest.prune_raw(conn, retention_days=args.prune_days)
-                fired = alerts.check_alerts(conn, run_id=ing["run_id"])
-                print(json.dumps({"ingest": ing, "sweep": sw, "stale": stales, "zombies": zombies,
-                                  "prune": pr, "alerts": fired}, ensure_ascii=False, default=str))
+                metrics = freshness.write_metrics(conn, sweep_meta=sw or None)
+                fired = alerts.check_alerts(conn, run_id=run_id)
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "UPDATE ops.run SET finished_at=now(), status='ok' WHERE run_id=%s",
+                        (run_id,),
+                    )
+                conn.commit()
+                print(json.dumps({"ingest": ing, "reports": reports, "expired": expired,
+                                  "sweep": sw, "stale": stales, "zombies": zombies,
+                                  "extract": ex, "coverage_snapshot": coverage_snapshot,
+                                  "prune": pr, "metrics": metrics["metrics"],
+                                  "metrics_path": metrics["path"], "alerts": fired},
+                                 ensure_ascii=False, default=str))
             except Exception as e:
+                if run_id:
+                    try:
+                        conn.rollback()
+                        with conn.cursor() as cur:
+                            cur.execute(
+                                "UPDATE ops.run SET finished_at=now(), status='failed', "
+                                "errors=errors+1 WHERE run_id=%s",
+                                (run_id,),
+                            )
+                        conn.commit()
+                    except Exception:
+                        pass
                 try:
                     alerts.notify_failure(conn, "nightly_failed", str(e))
                 except Exception:
@@ -132,6 +175,16 @@ def cmd_ingest(args):
         conn.close()
 
 
+def cmd_extract(args):
+    conn = _connect()
+    try:
+        print(json.dumps(extract.run_extract(conn, limit=args.limit, force=args.force,
+                                             source=args.source),
+                         ensure_ascii=False, default=str))
+    finally:
+        conn.close()
+
+
 def cmd_enrich(args):
     from .enrich import run_enrich
 
@@ -148,6 +201,58 @@ def cmd_sweep(args):
     conn = _connect()
     try:
         print(json.dumps(ingest.run_sweep(conn, budget=args.budget), ensure_ascii=False, default=str))
+    finally:
+        conn.close()
+
+
+def cmd_expire(args):
+    conn = _connect()
+    try:
+        print(json.dumps({
+            "expired": ingest.expire_update(conn),
+            "stale": ingest.stale_update(conn),
+            "zombie": ingest.zombie_update(conn),
+        }, ensure_ascii=False))
+    finally:
+        conn.close()
+
+
+def cmd_process_reports(args):
+    conn = _connect()
+    try:
+        print(json.dumps(freshness.process_close_reports(conn), ensure_ascii=False))
+    finally:
+        conn.close()
+
+
+def cmd_report_closed(args):
+    conn = _connect()
+    try:
+        res = freshness.submit_close_report(
+            conn, args.job_key,
+            reporter_identity=args.reporter,
+            reporter_key=args.reporter_key,
+            reason=args.reason,
+        )
+        print(json.dumps(res, ensure_ascii=False, default=str))
+    finally:
+        conn.close()
+
+
+def cmd_metrics(args):
+    conn = _connect()
+    try:
+        out = freshness.write_metrics(conn, path=args.path)
+        print(out["text"], end="")
+    finally:
+        conn.close()
+
+
+def cmd_audit_closed(args):
+    conn = _connect()
+    try:
+        print(json.dumps(freshness.audit_closed_jobs(conn, sample=args.sample),
+                         ensure_ascii=False, default=str))
     finally:
         conn.close()
 
@@ -186,6 +291,92 @@ def cmd_alert_test(args):
         conn.close()
 
 
+def cmd_housekeeping(args):
+    conn = _connect()
+    try:
+        res = housekeeping.run(
+            conn,
+            apply=args.apply,
+            run_id=args.run_id,
+            retention_days=args.retention_days,
+        )
+        print(json.dumps(res, ensure_ascii=False, default=str))
+    finally:
+        conn.close()
+
+
+def cmd_coverage(args):
+    conn = _connect()
+    try:
+        print(json.dumps(coverage.report(conn), ensure_ascii=False, default=str))
+    finally:
+        conn.close()
+
+
+def cmd_manual_jd(args):
+    from .manual import set_manual_jd
+
+    text = args.text
+    if args.file:
+        text = sys.stdin.read() if args.file == "-" else pathlib.Path(args.file).read_text()
+    if not text:
+        raise SystemExit("provide --text or --file (use --file - for stdin)")
+    conn = _connect()
+    try:
+        res = set_manual_jd(
+            conn, text, job_key=args.job_key, source=args.source,
+            external_id=args.external_id, url=args.url,
+        )
+        print(json.dumps(res, ensure_ascii=False))
+    finally:
+        conn.close()
+
+
+def cmd_embed(args):
+    elt_conn = _connect()
+    vectors_dsn = (os.environ.get("LOKER_VECTORS_DSN") or "").strip()
+    if not vectors_dsn:
+        elt_conn.close()
+        raise RuntimeError("LOKER_VECTORS_DSN not set (z6 host env must point at sumo app DB)")
+    vectors_conn = db.connect(vectors_dsn)
+    try:
+        client = embeddings.OVMSClient(
+            endpoint=args.endpoint,
+            model=args.model,
+            model_version=args.model_version,
+            timeout=args.timeout,
+            max_retries=args.retries,
+        )
+        scopes = ("jobs", "profiles") if args.scope == "all" else (args.scope,)
+        with db.advisory_lock(elt_conn, key=embeddings.EMBED_ADVISORY_KEY):
+            result = embeddings.run_embedding_sync(
+                elt_conn,
+                vectors_conn,
+                client,
+                batch_size=args.batch_size,
+                scopes=scopes,
+            )
+        print(json.dumps(result, ensure_ascii=False, default=str))
+    finally:
+        vectors_conn.close()
+        elt_conn.close()
+
+
+def cmd_embed_benchmark(args):
+    load_env()
+    client = embeddings.OVMSClient(
+        endpoint=args.endpoint,
+        model=args.model,
+        model_version=args.model_version,
+        timeout=args.timeout,
+        max_retries=args.retries,
+    )
+    result = embeddings.benchmark_ovms(client, samples=args.samples, batch_size=args.batch_size)
+    print(json.dumps(result, ensure_ascii=False))
+    if not result["healthy"] or result["failures"]:
+        raise SystemExit(1)
+
+
 def cmd_status(args):
     conn = _connect()
     try:
@@ -194,9 +385,14 @@ def cmd_status(args):
             for name, sql in [
                 ("silver_jobs", "select count(*) as n from silver.job"),
                 ("eligible_active", "select count(*) as n from silver.job where eligible and status='active'"),
+                ("eligible_with_description",
+                 "select count(*) as n from silver.job where eligible and status='active' "
+                 "and description is not null and length(btrim(description)) >= 20"),
                 ("emitted", "select count(*) as n from ops.session_emit"),
                 ("verdicts", "select count(*) as n from ops.session_verdict"),
                 ("digest_candidates", "select count(*) as n from gold.digest_candidate"),
+                ("job_extracts", "select count(*) as n from silver.job_extract"),
+                ("extracted_active", "select count(distinct j.job_key) as n from silver.job j join silver.job_extract e on e.content_hash = j.content_hash where j.status='active'"),
             ]:
                 cur.execute(sql)
                 out[name] = cur.fetchone()["n"]
@@ -220,12 +416,14 @@ def build_parser():
     d = sub.add_parser("digest", help="alur cron 08:00: discovery + load verdicts + dbt + emit")
     d.add_argument("--dry-run", action="store_true")
     d.add_argument("--skip-ingest", action="store_true")
+    d.add_argument("--skip-extract", action="store_true")
     d.add_argument("--limit", type=int, default=60)
     d.add_argument("--limit-queries", type=int)
     d.add_argument("--only-source")
 
     n = sub.add_parser("nightly", help="alur cron 02:00: nightly queries + sweep + zombie + dbt + prune + alerts")
     n.add_argument("--skip-sweep", action="store_true")
+    n.add_argument("--skip-extract", action="store_true")
     n.add_argument("--sweep-budget", type=int, default=1500)
     n.add_argument("--prune-days", type=int, default=21)
     n.add_argument("--limit-queries", type=int)
@@ -249,14 +447,68 @@ def build_parser():
     en.add_argument("--eligible-only", action="store_true",
                     help="hanya job eligible active (untuk backfill prioritas)")
 
+    x = sub.add_parser("extract", help="ekstrak JD terstruktur (cache per content_hash) untuk semua job active")
+    x.add_argument("--limit", type=int)
+    x.add_argument("--source")
+    x.add_argument("--force", action="store_true", help="abaikan cache content_hash")
+
     s = sub.add_parser("sweep", help="jalankan sweeper saja")
     s.add_argument("--budget", type=int, default=1500)
+
+    sub.add_parser("expire", help="tutup job expired + tandai stale/zombie")
+    sub.add_parser("process-reports", help="terapkan threshold close_report")
+
+    rc = sub.add_parser("report-closed", help="catat laporan tutup (tanpa PII mentah)")
+    rc.add_argument("--job-key", type=int, required=True)
+    rc.add_argument("--reporter", help="identitas reporter (di-hash sebelum disimpan)")
+    rc.add_argument("--reporter-key", help="hash opaque reporter (dari API)")
+    rc.add_argument("--reason", help="closed|expired|not_found|other")
+
+    mx = sub.add_parser("metrics", help="cetak/ tulis metrik freshness Prometheus")
+    mx.add_argument("--path", help="tulis juga ke file (env LOKER_ELT_METRICS_PATH)")
+
+    ac = sub.add_parser("audit-closed", help="audit sampel job closed (default 20)")
+    ac.add_argument("--sample", type=int, default=20)
 
     sub.add_parser("load-verdicts")
     pr = sub.add_parser("prune")
     pr.add_argument("--days", type=int, default=21)
+    sub.add_parser("coverage", help="metrik coverage JD per source")
+
+    mj = sub.add_parser("manual-jd", help="fallback: tempel JD manual untuk job yang detail-fetch gagal")
+    mj.add_argument("--job-key", type=int)
+    mj.add_argument("--source")
+    mj.add_argument("--external-id")
+    mj.add_argument("--url")
+    mj.add_argument("--text")
+    mj.add_argument("--file")
+
     sub.add_parser("check-alerts")
     sub.add_parser("alert-test")
+
+    hk = sub.add_parser("housekeeping", help="audit/apply reversible cleanup (backup dulu)")
+    hk.add_argument("--apply", action="store_true", help="jalankan backup + cleanup (default audit)")
+    hk.add_argument("--retention-days", type=int, default=housekeeping.DEFAULT_RETENTION_DAYS)
+    hk.add_argument("--run-id")
+
+    em = sub.add_parser("embed", help="batch embed public jobs + profiles via OVMS and sync to sumo vectors")
+    em.add_argument("--scope", choices=("all", "jobs", "profiles"), default="all")
+    em.add_argument("--batch-size", type=int, default=embeddings.DEFAULT_BATCH_SIZE)
+    em.add_argument("--endpoint")
+    em.add_argument("--model")
+    em.add_argument("--model-version")
+    em.add_argument("--timeout", type=float, default=embeddings.DEFAULT_TIMEOUT_SECONDS)
+    em.add_argument("--retries", type=int, default=embeddings.DEFAULT_MAX_RETRIES)
+
+    eb = sub.add_parser("embed-benchmark", help="benchmark OVMS health + synthetic sample embeddings")
+    eb.add_argument("--samples", type=int, default=5)
+    eb.add_argument("--batch-size", type=int, default=1)
+    eb.add_argument("--endpoint")
+    eb.add_argument("--model")
+    eb.add_argument("--model-version")
+    eb.add_argument("--timeout", type=float, default=embeddings.DEFAULT_TIMEOUT_SECONDS)
+    eb.add_argument("--retries", type=int, default=embeddings.DEFAULT_MAX_RETRIES)
+
     sub.add_parser("status")
 
     return p
@@ -271,11 +523,22 @@ HANDLERS = {
     "emit": cmd_emit,
     "ingest": cmd_ingest,
     "enrich": cmd_enrich,
+    "extract": cmd_extract,
     "sweep": cmd_sweep,
+    "expire": cmd_expire,
+    "process-reports": cmd_process_reports,
+    "report-closed": cmd_report_closed,
+    "metrics": cmd_metrics,
+    "audit-closed": cmd_audit_closed,
     "load-verdicts": cmd_load_verdicts,
     "prune": cmd_prune,
+    "coverage": cmd_coverage,
+    "manual-jd": cmd_manual_jd,
     "check-alerts": cmd_check_alerts,
     "alert-test": cmd_alert_test,
+    "housekeeping": cmd_housekeeping,
+    "embed": cmd_embed,
+    "embed-benchmark": cmd_embed_benchmark,
     "status": cmd_status,
 }
 

@@ -1,0 +1,12 @@
+[Unit]
+Description=Loker embedding sync (local OVMS on z6 -> sumo app vectors via Tailscale)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/loker-pipeline/env
+WorkingDirectory=/home/evan/developer/personal/loker/elt
+ExecStart=/home/evan/.local/bin/uv run --quiet --project /home/evan/developer/personal/loker/elt loker-pipeline embed
+TimeoutStartSec=1800
+Nice=10

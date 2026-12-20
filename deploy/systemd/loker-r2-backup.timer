@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Loker encrypted offsite Postgres backup to R2
+
+[Timer]
+OnCalendar=*-*-* 04:15:00 UTC
+RandomizedDelaySec=300
+Persistent=true
+Unit=loker-r2-backup.service
+
+[Install]
+WantedBy=timers.target

@@ -13,6 +13,17 @@ models:
         data_tests: [not_null, unique]
       - name: url
         data_tests: [not_null]
+  - name: public_job_tombstone
+    description: >
+      Closed/stale/expired lookup for the public detail banner; never used for
+      list/search results. Contains no raw JD text.
+    columns:
+      - name: job_key
+        data_tests: [not_null, unique]
+      - name: slug
+        data_tests: [not_null, unique]
+      - name: status
+        data_tests: [not_null]
   - name: source_funnel
     columns:
       - name: source
@@ -29,3 +40,88 @@ models:
     columns:
       - name: source
         data_tests: [not_null, unique]
+      - name: stale_jobs
+        data_tests: [not_null]
+  - name: source_yield
+    description: Daily source yield trend (fetched/parsed/new/kept) from completed ingest runs.
+    columns:
+      - name: run_day
+        data_tests: [not_null]
+      - name: source
+        data_tests: [not_null]
+      - name: parsed
+        data_tests: [not_null]
+  - name: public_job
+    description: >
+      Safe public job contract. Includes only active, fresh rows deduplicated
+      across sources via job_cluster; raw JD text never enters this model.
+    columns:
+      - name: job_key
+        data_tests: [not_null, unique]
+      - name: slug
+        data_tests: [not_null, unique]
+      - name: cluster_key
+        data_tests: [not_null, unique]
+      - name: title
+        data_tests: [not_null]
+      - name: company
+        data_tests: [not_null]
+      - name: company_verified
+        data_tests: [not_null]
+      - name: location
+        data_tests: [not_null]
+      - name: work_arrangement
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [remote, hybrid, onsite, unknown]
+      - name: employment_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - full_time
+                  - part_time
+                  - contract
+                  - temporary
+                  - freelance
+                  - internship
+                  - unspecified
+      - name: salary_display
+        data_tests: [not_null]
+      - name: summary
+        data_tests: [not_null]
+      - name: skill_tags
+        data_tests: [not_null]
+      - name: apply_url
+        data_tests: [not_null]
+      - name: source
+        data_tests: [not_null]
+      - name: verified
+        data_tests: [not_null]
+      - name: last_verified_at
+        data_tests: [not_null]
+      - name: posted_at
+        data_tests: [not_null]
+  - name: job_private
+    description: Internal relation holding raw JD text; never granted to public roles.
+    columns:
+      - name: job_key
+        data_tests: [not_null, unique]
+      - name: description
+        data_tests: []
+  - name: jd_coverage
+    columns:
+      - name: source
+        data_tests: [not_null, unique]
+      - name: eligible_coverage
+  - name: extraction_coverage
+    columns:
+      - name: source
+        data_tests: [not_null, unique]
+      - name: active_jobs
+        data_tests: [not_null]
+      - name: extracted_jobs
+        data_tests: [not_null]

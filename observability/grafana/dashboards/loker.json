@@ -881,8 +881,8 @@
   },
   "timepicker": {},
   "timezone": "browser",
-  "title": "Loker",
+  "title": "Loker · App & API health",
   "uid": "loker",
-  "version": 1,
+  "version": 2,
   "weekStart": ""
 }

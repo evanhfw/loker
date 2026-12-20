@@ -1,0 +1,122 @@
+name: Staging QA and eval report
+
+on:
+  schedule:
+    - cron: "0 19 * * *" # 02:00 WIB daily
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BUN_VERSION: "1.4.2"
+  NODE_VERSION: "24"
+  PYTHON_VERSION: "3.12"
+  UV_VERSION: "0.12.16"
+
+jobs:
+  eval-report:
+    name: qa (scheduled AI eval report)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: python/uv.lock
+      - name: Install Python dependencies
+        working-directory: python
+        run: uv sync --frozen --python ${{ env.PYTHON_VERSION }}
+      - name: Verifier and eval tests
+        working-directory: python
+        run: uv run --frozen pytest -q tests/test_guardrails.py tests/test_evals.py
+      - name: AI eval harness (offline, seeded profile only)
+        working-directory: python
+        run: |
+          set -euo pipefail
+          uv run --frozen python -m loker_ai.evals \
+            --json-out "$GITHUB_WORKSPACE/qa/reports/eval-report.scheduled.json" \
+            --markdown-out "$GITHUB_WORKSPACE/qa/reports/eval-report.scheduled.md" \
+            | tee /tmp/eval-summary.md
+          {
+            echo "## Scheduled AI eval report"
+            echo
+            cat /tmp/eval-summary.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  staging-smoke:
+    name: qa (scheduled staging smoke, no production data)
+    needs: eval-report
+    if: ${{ vars.STAGING_WEB_URL != '' }}
+    runs-on: ubuntu-latest
+    env:
+      STAGING_WEB_URL: ${{ vars.STAGING_WEB_URL }}
+      STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
+      STAGING_API_URL: ${{ vars.STAGING_API_URL }}
+      STAGING_AI_URL: ${{ vars.STAGING_AI_URL }}
+      QA_SESSION_COOKIE: ${{ secrets.STAGING_E2E_SESSION_COOKIE }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require staging URLs only
+        run: |
+          set -euo pipefail
+          for url in "$STAGING_WEB_URL" "$STAGING_APP_URL" "$STAGING_API_URL" "$STAGING_AI_URL"; do
+            case "$url" in
+              *staging*) ;;
+              *) echo "Refusing scheduled QA against non-staging URL: $url" >&2; exit 1 ;;
+            esac
+          done
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Install QA e2e dependencies
+        working-directory: qa/e2e
+        run: bun install --frozen-lockfile
+      - name: Install Playwright Chromium
+        working-directory: qa/e2e
+        run: bunx playwright install --with-deps chromium
+      - name: Load/performance smoke
+        run: |
+          bun qa/scripts/load-smoke.mjs \
+            --web "$STAGING_WEB_URL" \
+            --api "$STAGING_API_URL" \
+            --ai "$STAGING_AI_URL" \
+            --requests 30 --concurrency 6 \
+            --json qa/reports/load-smoke.staging.json
+      - name: Lighthouse budgets (landing + jobs)
+        run: |
+          set -euo pipefail
+          bunx lighthouse@12.8.2 "$STAGING_WEB_URL/" \
+            --only-categories=performance,accessibility,best-practices,seo \
+            --form-factor=mobile --screenEmulation.mobile \
+            --chrome-flags="--headless=new --no-sandbox" \
+            --output=json --output-path=/tmp/lighthouse-landing.json
+          bunx lighthouse@12.8.2 "$STAGING_WEB_URL/jobs" \
+            --only-categories=performance,accessibility,best-practices,seo \
+            --form-factor=mobile --screenEmulation.mobile \
+            --chrome-flags="--headless=new --no-sandbox" \
+            --output=json --output-path=/tmp/lighthouse-jobs.json
+          bun qa/scripts/lighthouse-budget.mjs \
+            --landing /tmp/lighthouse-landing.json \
+            --jobs /tmp/lighthouse-jobs.json \
+            --json qa/reports/lighthouse.staging.json
+      - name: Playwright staging smoke + accessibility
+        working-directory: qa/e2e
+        env:
+          QA_EXTERNAL: "1"
+          QA_WEB_URL: ${{ vars.STAGING_WEB_URL }}
+          QA_APP_URL: ${{ vars.STAGING_APP_URL }}
+          QA_ALLOW_STAGING_WRITE: ${{ vars.STAGING_E2E_MUTATE }}
+        run: bun run test:e2e

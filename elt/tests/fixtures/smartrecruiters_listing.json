@@ -1,0 +1,26 @@
+{
+  "totalFound": 2,
+  "content": [
+    {
+      "id": "posting-2001",
+      "name": "Analytics Engineer",
+      "location": {
+        "country": "id",
+        "city": "Jakarta",
+        "fullLocation": "Jakarta, Indonesia"
+      },
+      "typeOfEmployment": {"label": "Full-time"},
+      "experienceLevel": {"label": "Entry"},
+      "department": {"label": "Data"}
+    },
+    {
+      "id": "posting-2002",
+      "name": "Remote Analyst",
+      "location": {
+        "country": "us",
+        "city": "Austin",
+        "fullLocation": "Austin, United States"
+      }
+    }
+  ]
+}

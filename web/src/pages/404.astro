@@ -1,0 +1,32 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+
+<Layout
+  title="Page not found | Loker"
+  description="The page you requested could not be found on Loker."
+  canonical={null}
+  robots="noindex,nofollow"
+>
+  <div class="mx-auto max-w-2xl px-4 py-20 text-center sm:px-6">
+    <p class="text-sm font-semibold text-[#4F46E5]">404</p>
+    <h1 class="mt-2 text-3xl font-bold tracking-tight text-[#0F172A]">Page not found</h1>
+    <p class="mt-3 text-sm leading-relaxed text-[#475569]">
+      This page doesn't exist or may have moved. Explore active verified jobs instead.
+    </p>
+    <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
+      <a
+        href="/jobs"
+        class="rounded-[10px] bg-[#4F46E5] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#4338CA]"
+      >
+        Browse jobs
+      </a>
+      <a
+        href="/"
+        class="rounded-[10px] border border-[#E2E8F0] bg-white px-4 py-2 text-sm font-semibold text-[#475569] transition hover:border-[#C7D2FE] hover:text-[#3730A3]"
+      >
+        Home
+      </a>
+    </div>
+  </div>
+</Layout>
