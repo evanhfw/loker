@@ -1145,18 +1145,11 @@ def _browser_workday_detail(fetcher, source: str, url: str):
                     page.goto(origin, wait_until="domcontentloaded", timeout=15000)
                 except Exception:
                     pass
-                result = page.evaluate(
-                    """async (url) => {
-                        const resp = await fetch(url, {
-                          credentials: 'include',
-                          headers: {Accept: 'application/json'}
-                        });
-                        return {status: resp.status, text: await resp.text()};
-                    }""",
-                    url,
+                resp = context.request.get(
+                    url, headers={"Accept": "application/json"}, timeout=20000
                 )
-                status = int((result or {}).get("status") or 0)
-                text = str((result or {}).get("text") or "")
+                status = int(resp.status)
+                text = resp.text()
             finally:
                 if page is not None:
                     try:

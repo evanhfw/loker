@@ -1,5 +1,5 @@
 [Unit]
-Description=Loker detail enrichment (LinkedIn guest API + JobStreet CDP, hourly)
+Description=Loker detail enrichment (all sources incl. LinkedIn + JobStreet + Workday CDP, hourly)
 After=network-online.target
 Wants=network-online.target
 
@@ -7,6 +7,6 @@ Wants=network-online.target
 Type=oneshot
 EnvironmentFile=%h/.config/loker-pipeline/env
 WorkingDirectory=/home/evan/developer/personal/loker/elt
-ExecStart=/home/evan/.local/bin/uv run --quiet --project /home/evan/developer/personal/loker/elt loker-pipeline enrich --source linkedin,jobstreet --limit 10
+ExecStart=/home/evan/.local/bin/uv run --quiet --project /home/evan/developer/personal/loker/elt loker-pipeline enrich --source all --limit 10
 TimeoutStartSec=1200
 Nice=10
