@@ -1,0 +1,183 @@
+---
+import {
+  EMPLOYMENT_LABELS,
+  EMPLOYMENT_TYPES,
+  LEVELS,
+  LEVEL_LABELS,
+  ROLE_FAMILY_LABELS,
+  SORT_LABELS,
+  SORT_OPTIONS,
+  WORK_ARRANGEMENTS,
+  WORK_LABELS,
+  hasActiveFilters,
+  roleFamilyLabel,
+  type JobQuery,
+  type PublicJob,
+} from '../lib/jobs';
+
+interface Props {
+  query: JobQuery;
+  allJobs: PublicJob[];
+}
+
+const { query, allJobs } = Astro.props;
+const locations = [...new Set(allJobs.map((job) => job.location))].sort((a, b) => a.localeCompare(b));
+const roleFamilies = [
+  ...new Set([
+    ...Object.keys(ROLE_FAMILY_LABELS),
+    ...allJobs.map((job) => job.role_family).filter((value): value is string => Boolean(value)),
+    ...(query.role_family ? [query.role_family] : []),
+  ]),
+];
+const showReset = hasActiveFilters(query);
+---
+
+<form
+  action="/jobs"
+  method="get"
+  data-jobs-form
+  aria-label="Filter and sort jobs"
+  class="loker-card p-4 sm:p-5"
+>
+  <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <div class="sm:col-span-2 lg:col-span-1">
+      <label for="filter-q" class="mb-1.5 block text-xs font-semibold text-[#334155]">Search</label>
+      <input
+        id="filter-q"
+        name="q"
+        type="search"
+        value={query.q}
+        placeholder="Role, skill, company, or city"
+        autocomplete="off"
+        maxlength="120"
+        class="w-full rounded-[10px] border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#4F46E5] focus:outline-none"
+      />
+    </div>
+
+    <div>
+      <label for="filter-location" class="mb-1.5 block text-xs font-semibold text-[#334155]">
+        Location
+      </label>
+      <input
+        id="filter-location"
+        name="location"
+        type="text"
+        value={query.location}
+        list="job-location-options"
+        placeholder="e.g. Jakarta or Remote"
+        autocomplete="off"
+        maxlength="120"
+        class="w-full rounded-[10px] border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#4F46E5] focus:outline-none"
+      />
+      <datalist id="job-location-options">
+        {locations.map((location) => <option value={location} />)}
+      </datalist>
+    </div>
+
+    <div>
+      <label for="filter-work" class="mb-1.5 block text-xs font-semibold text-[#334155]">
+        Work arrangement / remote
+      </label>
+      <select
+        id="filter-work"
+        name="work"
+        class="w-full rounded-[10px] border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A] focus:border-[#4F46E5] focus:outline-none"
+      >
+        <option value="" selected={query.work === ''}>Any work arrangement</option>
+        {WORK_ARRANGEMENTS.map((value) => (
+          <option value={value} selected={query.work === value}>
+            {WORK_LABELS[value]}
+          </option>
+        ))}
+      </select>
+    </div>
+
+    <div>
+      <label for="filter-role-family" class="mb-1.5 block text-xs font-semibold text-[#334155]">
+        Role family
+      </label>
+      <select
+        id="filter-role-family"
+        name="role_family"
+        class="w-full rounded-[10px] border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A] focus:border-[#4F46E5] focus:outline-none"
+      >
+        <option value="" selected={query.role_family === ''}>Any role family</option>
+        {roleFamilies.map((value) => (
+          <option value={value} selected={query.role_family === value}>
+            {roleFamilyLabel(value)}
+          </option>
+        ))}
+      </select>
+    </div>
+
+    <div>
+      <label for="filter-level" class="mb-1.5 block text-xs font-semibold text-[#334155]">
+        Level
+      </label>
+      <select
+        id="filter-level"
+        name="level"
+        class="w-full rounded-[10px] border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A] focus:border-[#4F46E5] focus:outline-none"
+      >
+        <option value="" selected={query.level === ''}>Any level</option>
+        {LEVELS.map((value) => (
+          <option value={value} selected={query.level === value}>
+            {LEVEL_LABELS[value]}
+          </option>
+        ))}
+      </select>
+    </div>
+
+    <div>
+      <label for="filter-employment" class="mb-1.5 block text-xs font-semibold text-[#334155]">
+        Employment type
+      </label>
+      <select
+        id="filter-employment"
+        name="employment_type"
+        class="w-full rounded-[10px] border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A] focus:border-[#4F46E5] focus:outline-none"
+      >
+        <option value="" selected={query.employment_type === ''}>Any employment type</option>
+        {EMPLOYMENT_TYPES.map((value) => (
+          <option value={value} selected={query.employment_type === value}>
+            {EMPLOYMENT_LABELS[value]}
+          </option>
+        ))}
+      </select>
+    </div>
+
+    <div>
+      <label for="filter-sort" class="mb-1.5 block text-xs font-semibold text-[#334155]">
+        Sort by
+      </label>
+      <select
+        id="filter-sort"
+        name="sort"
+        class="w-full rounded-[10px] border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A] focus:border-[#4F46E5] focus:outline-none"
+      >
+        {SORT_OPTIONS.map((value) => (
+          <option value={value} selected={query.sort === value}>
+            {SORT_LABELS[value]}
+          </option>
+        ))}
+      </select>
+    </div>
+  </div>
+
+  <div class="mt-4 flex flex-wrap items-center gap-3">
+    <button
+      type="submit"
+      class="rounded-[10px] bg-[#4F46E5] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#4338CA]"
+    >
+      Apply filters
+    </button>
+    {showReset && (
+      <a
+        href="/jobs"
+        class="rounded-[10px] border border-[#E2E8F0] bg-white px-4 py-2 text-sm font-medium text-[#475569] transition hover:border-[#C7D2FE] hover:text-[#3730A3]"
+      >
+        Reset filters
+      </a>
+    )}
+  </div>
+</form>

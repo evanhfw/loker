@@ -1,0 +1,184 @@
+[
+  {
+    "kind": "summary",
+    "category": "summary",
+    "title": null,
+    "organization": null,
+    "location": null,
+    "start_date": null,
+    "end_date": null,
+    "is_current": false,
+    "bullets": [
+      "Backend engineer with 5 years building reliable APIs for job platforms."
+    ],
+    "skills": [],
+    "source_snippet": "Backend engineer with 5 years building reliable APIs for job platforms.",
+    "confidence": 0.8,
+    "id": "966203af-7e67-53b0-bb28-78f6487cb0f1"
+  },
+  {
+    "kind": "skill",
+    "category": "skill",
+    "title": "Go",
+    "organization": null,
+    "location": null,
+    "start_date": null,
+    "end_date": null,
+    "is_current": false,
+    "bullets": [],
+    "skills": [
+      "Go"
+    ],
+    "source_snippet": "Go, Python, PostgreSQL, Docker, English",
+    "confidence": 0.9,
+    "id": "41af8592-addd-5bb1-83ab-053d1d52a449"
+  },
+  {
+    "kind": "skill",
+    "category": "skill",
+    "title": "Python",
+    "organization": null,
+    "location": null,
+    "start_date": null,
+    "end_date": null,
+    "is_current": false,
+    "bullets": [],
+    "skills": [
+      "Python"
+    ],
+    "source_snippet": "Go, Python, PostgreSQL, Docker, English",
+    "confidence": 0.9,
+    "id": "0c2b515c-c989-5c55-805d-d8f92c39d0bc"
+  },
+  {
+    "kind": "skill",
+    "category": "skill",
+    "title": "PostgreSQL",
+    "organization": null,
+    "location": null,
+    "start_date": null,
+    "end_date": null,
+    "is_current": false,
+    "bullets": [],
+    "skills": [
+      "PostgreSQL"
+    ],
+    "source_snippet": "Go, Python, PostgreSQL, Docker, English",
+    "confidence": 0.9,
+    "id": "570a29e8-5b4d-5daf-9b06-b4cc95a181f3"
+  },
+  {
+    "kind": "skill",
+    "category": "skill",
+    "title": "Docker",
+    "organization": null,
+    "location": null,
+    "start_date": null,
+    "end_date": null,
+    "is_current": false,
+    "bullets": [],
+    "skills": [
+      "Docker"
+    ],
+    "source_snippet": "Go, Python, PostgreSQL, Docker, English",
+    "confidence": 0.9,
+    "id": "3bebf835-7a5f-5905-b824-5e9ab729af41"
+  },
+  {
+    "kind": "skill",
+    "category": "skill",
+    "title": "English",
+    "organization": null,
+    "location": null,
+    "start_date": null,
+    "end_date": null,
+    "is_current": false,
+    "bullets": [],
+    "skills": [
+      "English"
+    ],
+    "source_snippet": "Go, Python, PostgreSQL, Docker, English",
+    "confidence": 0.9,
+    "id": "5d73b65d-d285-5cdf-83f1-2c7d4768230c"
+  },
+  {
+    "kind": "experience",
+    "category": "experience",
+    "title": "Senior Backend Engineer",
+    "organization": "Example Corp",
+    "location": "Jakarta",
+    "start_date": "2020-01-01",
+    "end_date": null,
+    "is_current": true,
+    "bullets": [
+      "Built Go and Python services for job matching.",
+      "Improved API latency by 40 percent."
+    ],
+    "skills": [],
+    "source_snippet": "Senior Backend Engineer | Example Corp | Jakarta Jan 2020 - Present - Built Go and Python services for job matching. - Improved API latency by 40 percent.",
+    "confidence": 0.85,
+    "id": "5e2b6a33-75f9-53fb-a429-ce0860f0eb4b"
+  },
+  {
+    "kind": "experience",
+    "category": "experience",
+    "title": "Backend Engineer",
+    "organization": "Sample Studio",
+    "location": "Bandung",
+    "start_date": "2018-01-01",
+    "end_date": "2019-01-01",
+    "is_current": false,
+    "bullets": [
+      "Developed REST APIs with FastAPI and PostgreSQL."
+    ],
+    "skills": [],
+    "source_snippet": "Backend Engineer | Sample Studio | Bandung 2018 - 2019 - Developed REST APIs with FastAPI and PostgreSQL.",
+    "confidence": 0.85,
+    "id": "c7d7f820-5e42-557f-9a0a-d95a63f7a9d6"
+  },
+  {
+    "kind": "education",
+    "category": "education",
+    "title": "Bachelor of Computer Science",
+    "organization": "Example University",
+    "location": null,
+    "start_date": "2014-01-01",
+    "end_date": "2018-01-01",
+    "is_current": false,
+    "bullets": [],
+    "skills": [],
+    "source_snippet": "Bachelor of Computer Science | Example University 2014 - 2018",
+    "confidence": 0.85,
+    "id": "effe69fc-90c0-584e-944f-95844bd667ed"
+  },
+  {
+    "kind": "certification",
+    "category": "certification",
+    "title": "AWS Certified Developer - Associate",
+    "organization": null,
+    "location": null,
+    "start_date": "2022-01-01",
+    "end_date": null,
+    "is_current": false,
+    "bullets": [],
+    "skills": [],
+    "source_snippet": "AWS Certified Developer - Associate 2022",
+    "confidence": 0.8,
+    "id": "1f22d362-9af3-52e5-8263-b333111b75a1"
+  },
+  {
+    "kind": "achievement",
+    "category": "achievement",
+    "title": "Employee of the Year",
+    "organization": null,
+    "location": null,
+    "start_date": "2021-01-01",
+    "end_date": null,
+    "is_current": false,
+    "bullets": [],
+    "skills": [],
+    "source_snippet": "Employee of the Year 2021",
+    "confidence": 0.8,
+    "id": "3e375126-4c9f-55ba-84bc-ac5137d47d57"
+  }
+]

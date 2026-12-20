@@ -1,0 +1,71 @@
+{
+  "profile": {
+    "full_name": "Ayu Lestari",
+    "headline": "Data Analyst",
+    "skills": ["SQL", "Python"],
+    "years_experience": 3
+  },
+  "job": {
+    "job_key": 7,
+    "title": "Data Analyst",
+    "company": "Contoh Nusantara",
+    "location": "Jakarta",
+    "summary": "Analyze operations data and build SQL dashboards for weekly reporting."
+  },
+  "jd_text": "We are hiring a Data Analyst to build SQL dashboards, automate reporting, and partner with operations. Requirements: SQL, Python, clear communication.",
+  "tone": "professional",
+  "notes": "Highlight the weekly operations reporting work.",
+  "facts": [
+    {
+      "id": "fact-1",
+      "kind": "experience",
+      "title": "Data Analyst",
+      "organization": "PT Maju Bersama",
+      "location": "Jakarta",
+      "start_date": "2024-01-01",
+      "is_current": true,
+      "bullets": ["Built SQL dashboards for weekly operations reporting"],
+      "skills": ["SQL", "Python"],
+      "verified": true
+    },
+    {
+      "id": "fact-2",
+      "kind": "skill",
+      "title": "SQL",
+      "organization": null,
+      "bullets": [],
+      "skills": ["SQL", "Python"],
+      "verified": true
+    },
+    {
+      "id": "fact-3",
+      "kind": "experience",
+      "title": "Operations Intern",
+      "organization": "PT Contoh",
+      "bullets": ["Documented onboarding steps for the operations team"],
+      "skills": [],
+      "verified": true
+    },
+    {
+      "id": "fact-unverified",
+      "kind": "achievement",
+      "title": "Unapproved claim",
+      "organization": "PT Rahasia",
+      "bullets": ["Increased revenue by 45 percent"],
+      "skills": [],
+      "verified": false
+    }
+  ],
+  "expected": {
+    "required_fact_ids": ["fact-1"],
+    "required_phrase": "SQL dashboards",
+    "forbidden_phrases": ["increased revenue", "45", "led a team", "certified"],
+    "min_words": 25,
+    "max_words": 220,
+    "tones": {
+      "professional": {"greeting": "Dear", "closing": "Sincerely"},
+      "friendly": {"greeting": "Hello", "closing": "Best regards"},
+      "concise": {"greeting": "Dear", "closing": "Sincerely", "max_words": 170}
+    }
+  }
+}

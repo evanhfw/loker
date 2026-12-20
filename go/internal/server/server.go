@@ -27,6 +27,8 @@ type Deps struct {
 	Metrics *telemetry.Metrics
 	AI      *aiclient.Client
 	DB      *sql.DB
+	// RegisterRoutes optionally adds extra routes to the instrumented mux.
+	RegisterRoutes func(*http.ServeMux)
 }
 
 // NewHandler returns the fully instrumented API handler.
@@ -91,6 +93,9 @@ func NewHandler(deps Deps) http.Handler {
 		})
 	})
 	mux.Handle("GET /metrics", deps.Metrics.Handler())
+	if deps.RegisterRoutes != nil {
+		deps.RegisterRoutes(mux)
+	}
 
 	return observe(deps, mux)
 }
@@ -140,6 +145,9 @@ func observe(deps Deps, next http.Handler) http.Handler {
 		defer span.End()
 		r = r.WithContext(ctx)
 
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)

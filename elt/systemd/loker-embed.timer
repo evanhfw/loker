@@ -1,0 +1,10 @@
+[Unit]
+Description=Loker embedding sync every 15 minutes (OVMS z6 -> sumo vectors)
+
+[Timer]
+OnCalendar=*-*-* *:00/15:00
+Persistent=true
+Unit=loker-embed.service
+
+[Install]
+WantedBy=timers.target

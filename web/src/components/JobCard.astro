@@ -1,0 +1,128 @@
+---
+import {
+  EMPLOYMENT_LABELS,
+  WORK_LABELS,
+  companyInitials,
+  companyPalette,
+  formatDate,
+  roleFamilyLabel,
+  sourceLabel,
+  type PublicJob,
+} from '../lib/jobs';
+
+interface Props {
+  job: PublicJob;
+  compact?: boolean;
+}
+
+const { job, compact = false } = Astro.props;
+const detailUrl = `/jobs/${encodeURIComponent(job.slug)}`;
+const palette = companyPalette(job.company);
+const initials = companyInitials(job.company);
+---
+
+<article
+  class:list={['loker-card-interactive flex h-full flex-col gap-3 p-4 sm:p-5', compact && 'p-4']}
+  data-slug={job.slug}
+  data-work-arrangement={job.work_arrangement}
+  data-role-family={job.role_family ?? ''}
+  data-level={job.level ?? ''}
+  data-employment-type={job.employment_type}
+>
+  <div class="flex items-start justify-between gap-3">
+    <div class="flex min-w-0 items-start gap-3">
+      <div
+        aria-hidden="true"
+        class:list={[
+          'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border text-xs font-bold tracking-tight select-none',
+          palette,
+        ]}
+      >
+        {initials}
+      </div>
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-[#475569]">
+          <span>{job.company}</span>
+          {job.company_verified && job.company_domain && (
+            <>
+              <span aria-hidden="true" class="text-[#CBD5E1]">·</span>
+              <span class="font-normal text-[#64748B]">{job.company_domain}</span>
+            </>
+          )}
+          {job.role_family && (
+            <span class="rounded-md bg-[#F1F5F9] px-1.5 py-0.5 text-[11px] font-medium text-[#475569]">
+              {roleFamilyLabel(job.role_family)}
+            </span>
+          )}
+        </div>
+        <h3 class="mt-1 text-base font-bold tracking-tight text-[#0F172A]">
+          <a href={detailUrl} class="transition-colors hover:text-[#4F46E5] focus-visible:text-[#4F46E5]">
+            {job.title}
+          </a>
+        </h3>
+      </div>
+    </div>
+  </div>
+
+  <div class="flex flex-wrap items-center gap-1.5 text-xs text-[#475569]">
+    <span class="rounded-md bg-[#F1F5F9] px-2 py-0.5 font-medium">{job.location}</span>
+    <span class="rounded-md bg-[#F1F5F9] px-2 py-0.5 font-medium">
+      {WORK_LABELS[job.work_arrangement]}
+    </span>
+    <span class="rounded-md bg-[#F1F5F9] px-2 py-0.5 font-medium">
+      {EMPLOYMENT_LABELS[job.employment_type]}
+    </span>
+    {job.level && (
+      <span class="rounded-md bg-[#F1F5F9] px-2 py-0.5 font-medium">{job.level}</span>
+    )}
+    <span class="rounded-md bg-[#EEF2FF] px-2 py-0.5 font-semibold text-[#3730A3]">
+      {job.salary_display}
+    </span>
+  </div>
+
+  {!compact && <p class="text-sm leading-relaxed text-[#475569]">{job.summary}</p>}
+
+  {job.skill_tags.length > 0 && (
+    <ul class="flex flex-wrap gap-1.5" aria-label="Skills">
+      {job.skill_tags.map((tag) => (
+        <li
+          class="rounded-md border border-[#E2E8F0] bg-white px-2 py-0.5 text-[11px] font-medium text-[#334155]"
+        >
+          {tag}
+        </li>
+      ))}
+    </ul>
+  )}
+
+  <div class="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[#F1F5F9] pt-3 text-xs">
+    <span class="inline-flex flex-wrap items-center gap-1.5 text-[#64748B]">
+      <time datetime={job.last_verified_at}>Verified {formatDate(job.last_verified_at)}</time>
+      <span aria-hidden="true">·</span>
+      <span>{sourceLabel(job.source)}</span>
+    </span>
+    <div class="flex flex-wrap items-center gap-3">
+      <a href={detailUrl} class="font-semibold text-[#4F46E5] hover:text-[#4338CA]">
+        View details<span class="sr-only"> for {job.title}</span>
+      </a>
+      <a
+        href={job.apply_url}
+        target="_blank"
+        rel="noopener noreferrer nofollow"
+        class="font-medium text-[#475569] underline underline-offset-2 hover:text-[#0F172A]"
+        aria-label={`Apply for ${job.title} at ${job.company} on ${sourceLabel(job.source)} (opens in a new tab)`}
+      >
+        Apply ↗
+      </a>
+      <form method="post" action={`/api/jobs/${encodeURIComponent(job.slug)}/save`} class="inline">
+        <input type="hidden" name="next" value={`${Astro.url.pathname}${Astro.url.search}`} />
+        <button
+          type="submit"
+          class="rounded-md border border-[#E2E8F0] bg-white px-2 py-1 text-xs font-semibold text-[#475569] transition hover:border-[#C7D2FE] hover:text-[#3730A3]"
+          aria-label={`Save ${job.title} at ${job.company} to your tracker`}
+        >
+          Save
+        </button>
+      </form>
+    </div>
+  </div>
+</article>
