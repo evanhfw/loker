@@ -43,7 +43,7 @@ with clustered as (
     c.cluster_key
   from {{ source('silver', 'job') }} j
   join {{ ref('job_cluster') }} c on c.job_key = j.job_key
-  left join {{ source('config', 'source') }} s on s.source = j.source
+  join {{ source('config', 'source') }} s on s.source = j.source
   where j.status = 'active'
     and j.last_verified_at is not null
     and j.last_verified_at >= now() - make_interval(days => coalesce(s.ttl_days, 7))
