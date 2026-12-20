@@ -754,8 +754,95 @@ def _parse_jobposting_fields(doc: dict) -> dict:
     return out
 
 
+class _ExactAttrTextParser(HTMLParser):
+    """Collect visible text from the first element with an exact attribute value."""
+
+    def __init__(self, attr: str, value: str):
+        super().__init__(convert_charrefs=True)
+        self.attr = attr.lower()
+        self.value = value
+        self.active = False
+        self.done = False
+        self.depth = 0
+        self.skip_depth = 0
+        self.buf: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        tag = tag.lower()
+        if not self.active:
+            if tag in _SectionParser.SKIP or tag in ("html", "body"):
+                return
+            if any(str(k).lower() == self.attr and (v or "") == self.value for k, v in attrs):
+                self.active = True
+                self.depth = 1
+                self.buf = []
+            return
+        if tag in _SectionParser.SKIP:
+            self.skip_depth += 1
+            if tag not in _SectionParser.VOID:
+                self.depth += 1
+            return
+        if tag not in _SectionParser.VOID:
+            self.depth += 1
+        if tag in _SectionParser.BLOCK:
+            self.buf.append("\n")
+
+    def handle_endtag(self, tag):
+        tag = tag.lower()
+        if not self.active or tag in _SectionParser.VOID:
+            return
+        if tag in _SectionParser.SKIP and self.skip_depth > 0:
+            self.skip_depth -= 1
+            self.depth -= 1
+        else:
+            if tag in _SectionParser.BLOCK:
+                self.buf.append("\n")
+            self.depth -= 1
+        if self.depth <= 0:
+            self.active = False
+            self.done = True
+
+    def handle_data(self, data):
+        if self.active and not self.skip_depth and not self.done:
+            self.buf.append(data)
+
+
+def _attr_text(h: str, attr: str, value: str) -> str:
+    parser = _ExactAttrTextParser(attr, value)
+    try:
+        parser.feed(h or "")
+    except Exception:
+        pass
+    return _clean("".join(parser.buf))
+
+
 def _parse_jobstreet(h: str) -> dict:
-    return _parse_generic(h)
+    # SEEK/JobStreet wraps the real ad copy in data-automation="jobAdDetails";
+    # generic section fallback grabs the whole page (report form/career advice).
+    out = _parse_jobposting(h)
+    md = _parse_microdata(h)
+    for key, value in md.items():
+        if not out.get(key):
+            out[key] = value
+    if not out.get("description"):
+        for attr, value in (
+            ("data-automation", "jobAdDetails"),
+            ("data-automation", "jobDescription"),
+            ("data-testid", "job-details"),
+        ):
+            desc = _attr_text(h, attr, value)
+            if len(desc) >= 20:
+                out["description"] = desc[:15000]
+                break
+    if not out.get("description"):
+        embedded = _embedded_descriptions(h)
+        if embedded:
+            out["description"] = embedded[:15000]
+    if not out.get("description"):
+        meta = _meta_description(h)
+        if meta:
+            out["description"] = meta[:15000]
+    return out
 
 
 def _parse_workable(h: str) -> dict:
