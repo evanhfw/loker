@@ -6,6 +6,7 @@ const MOCK_API = 'http://127.0.0.1:4010';
 
 test.beforeEach(async ({ request }) => {
   await request.delete(`${MOCK_API}/__reports`);
+  await request.delete(`${MOCK_API}/__saved`);
 });
 
 test('landing, list, and detail render SSR HTML without JS; hidden jobs stay hidden', async ({
@@ -212,4 +213,33 @@ test('sitemap, robots, canonical/robots rules, and 404 metadata', async ({ page,
   expect(notFound?.status()).toBe(404);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex,nofollow');
+});
+
+
+test('save from job detail and job card posts the safe snapshot to the tracker API', async ({
+  browser,
+  request,
+}) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+
+  await page.goto(`${BASE_URL}/jobs/data-analyst-flip-1`);
+  await page.getByRole('button', { name: /Save Data Analyst at Flip to your tracker/i }).click();
+  await expect(page).toHaveURL(/saved=1/);
+  await expect(page.getByRole('status')).toContainText('Saved to your tracker');
+
+  await page.goto(`${BASE_URL}/jobs`);
+  await page.getByRole('button', { name: /Save Data Analyst at Flip to your tracker/i }).click();
+  await expect(page).toHaveURL(/saved=1/);
+  await expect(page.getByRole('status')).toContainText('Saved to your tracker');
+
+  const response = await request.get(`${MOCK_API}/__saved`);
+  const body = (await response.json()) as {
+    saved: Array<{ body: { job_key: number; job_snapshot: Record<string, unknown> } }>;
+  };
+  expect(body.saved).toHaveLength(2);
+  expect(body.saved[0]?.body.job_key).toBe(1);
+  expect(body.saved[0]?.body.job_snapshot.title).toBe('Data Analyst');
+  expect(body.saved[0]?.body.job_snapshot.company).toBe('Flip');
+  await context.close();
 });

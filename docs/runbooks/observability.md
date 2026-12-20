@@ -50,6 +50,13 @@ cd /opt/loker
 docker compose -p loker-prod logs --since 15m --tail=200 web app api ai worker
 ```
 
+Telemetry review for #25: after staging smoke traffic with synthetic data, query
+Loki/Tempo for the test user's email, session token, CV text, and R2 object keys;
+expected result is zero matches. Go/Python/web/app log redaction helpers and
+allowlisted fields must keep `loker_abuse_events_total` labels to safe guardrail
+and outcome names only. See [`../security.md`](../security.md) for the staging
+checklist sign-off.
+
 ELT logs are systemd user units on z6 (monorepo path `/home/evan/developer/personal/loker/elt`):
 
 ```bash

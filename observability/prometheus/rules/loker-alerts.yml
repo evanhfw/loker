@@ -36,6 +36,33 @@ groups:
           summary: "Loker queue {{ $labels.queue }} backlog above threshold in {{ $labels.env }}"
           description: "Pending jobs in {{ $labels.queue }} (env={{ $labels.env }}) exceed 100 for 10 minutes."
 
+      - alert: LokerDeadLetterJobs
+        expr: sum by (env, job_kind) (increase(loker_worker_dead_letters_total[10m])) > 0
+        labels:
+          severity: warning
+          team: loker
+        annotations:
+          summary: "Loker dead-letter jobs for {{ $labels.job_kind }} in {{ $labels.env }}"
+          description: "One or more {{ $labels.job_kind }} jobs dead-lettered in {{ $labels.env }} in the last 10 minutes."
+
+      - alert: LokerEmailFailures
+        expr: sum by (env, template) (increase(loker_email_sends_total{status="failed"}[10m])) > 0
+        labels:
+          severity: warning
+          team: loker
+        annotations:
+          summary: "Loker email failures for {{ $labels.template }} in {{ $labels.env }}"
+          description: "One or more final {{ $labels.template }} email sends failed in {{ $labels.env }} in the last 10 minutes."
+
+      - alert: LokerStorageErrors
+        expr: sum by (env, service, operation) (increase(loker_storage_errors_total[10m])) > 0
+        labels:
+          severity: warning
+          team: loker
+        annotations:
+          summary: "Loker storage errors for {{ $labels.operation }} in {{ $labels.env }}"
+          description: "{{ $labels.service }} recorded {{ $labels.operation }} object storage errors in {{ $labels.env }} in the last 10 minutes."
+
       - alert: LokerLLMSpendNearCap
         expr: |
           (
@@ -50,3 +77,48 @@ groups:
         annotations:
           summary: "Loker LLM spend near cap for {{ $labels.service }} in {{ $labels.env }}"
           description: "LLM spend for {{ $labels.service }} (env={{ $labels.env }}) is above 80% of the configured cap."
+
+      - alert: LokerELTSweepFailures
+        expr: |
+          loker_elt_sweep_failures_total > 10
+          or
+          (
+            loker_elt_sweep_failures_total
+            / clamp_min(loker_elt_sweep_requests_total, 1)
+          ) > 0.2
+        for: 5m
+        labels:
+          severity: warning
+          team: loker
+        annotations:
+          summary: "Loker ELT sweep failures high in {{ $labels.env }}"
+          description: "ELT sweep failures exceeded 10 or 20% of requests for 5 minutes."
+
+      - alert: LokerELTStaleRatioHigh
+        expr: |
+          loker_elt_stale_ratio > 0.5
+          and
+          sum without (status) (loker_elt_jobs_total{status=~"active|stale"}) >= 20
+        for: 10m
+        labels:
+          severity: warning
+          team: loker
+        annotations:
+          summary: "Loker ELT stale ratio above 50% in {{ $labels.env }}"
+          description: "Stale jobs exceed half of active+stale ELT jobs (at least 20) for 10 minutes."
+
+      - alert: LokerELTClosedSpike
+        expr: |
+          loker_elt_sweep_closed_total >= 25
+          and
+          (
+            loker_elt_sweep_closed_total
+            / clamp_min(loker_elt_sweep_requests_total, 1)
+          ) >= 0.5
+        for: 5m
+        labels:
+          severity: warning
+          team: loker
+        annotations:
+          summary: "Loker ELT closed count spike in {{ $labels.env }}"
+          description: "ELT sweep closed at least 25 listings and half of requests for 5 minutes."

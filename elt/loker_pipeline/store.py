@@ -12,7 +12,8 @@ INSERT INTO silver.job (
   summary, skill_tags, level, company_domain, company_logo_url, company_verified,
   posted_at, expires_at, apply_url, salary_min, salary_max, salary_currency,
   work_arrangement, employment_type, role_family, location_focus, is_remote, fresh_flag,
-  score, eligible, reject_reason, first_seen, last_seen, last_verified_at, status, content_hash
+  score, eligible, reject_reason, first_seen, last_seen, last_verified_at, last_checked_at,
+  status, content_hash
 ) VALUES (
   %(source)s, %(external_id)s, %(canonical_url)s, %(title)s, %(title_norm)s, %(company)s,
   %(company_norm)s, %(city_bucket)s, %(dedupe_sig)s, %(location)s, %(work_type)s,
@@ -22,7 +23,7 @@ INSERT INTO silver.job (
   %(apply_url)s, %(salary_min)s, %(salary_max)s, %(salary_currency)s,
   %(work_arrangement)s, %(employment_type)s, %(role_family)s,
   %(location_focus)s, %(is_remote)s, %(fresh_flag)s, %(score)s, %(eligible)s,
-  %(reject_reason)s, %(first_seen)s, %(last_seen)s, now(), 'active', %(content_hash)s
+  %(reject_reason)s, %(first_seen)s, %(last_seen)s, now(), now(), 'active', %(content_hash)s
 )
 RETURNING job_key
 """
@@ -67,7 +68,10 @@ UPDATE silver.job SET
   reject_reason = %(reject_reason)s,
   last_seen = GREATEST(silver.job.last_seen, %(last_seen)s),
   last_verified_at = now(),
+  last_checked_at = now(),
   status = 'active',
+  status_reason = NULL,
+  closed_at = NULL,
   content_hash = %(content_hash)s
 WHERE job_key = %(job_key)s
 """
@@ -89,15 +93,6 @@ def _dt_opt(value):
     try:
         s = str(value).strip().replace("Z", "+00:00")
         return datetime.datetime.fromisoformat(s)
-    except Exception:
-        return None
-
-
-def _int_opt(value):
-    if value in (None, ""):
-        return None
-    try:
-        return int(float(value))
     except Exception:
         return None
 
@@ -144,11 +139,11 @@ def upsert_job(conn, rec: dict, evcfg: dict, bonus: int = 0, first_seen=None,
         "posted_at": rec.get("posted_at"),
         "expires_at": _dt_opt(rec.get("expires_at")),
         "apply_url": (s_(rec.get("apply_url")) or None),
-        "salary_min": _int_opt(rec.get("salary_min")),
-        "salary_max": _int_opt(rec.get("salary_max")),
-        "salary_currency": (s_(rec.get("salary_currency")) or None),
-        "work_arrangement": (s_(rec.get("work_arrangement")) or None),
-        "employment_type": (s_(rec.get("employment_type")) or None),
+        "salary_min": ev.get("salary_min"),
+        "salary_max": ev.get("salary_max"),
+        "salary_currency": ev.get("salary_currency"),
+        "work_arrangement": ev.get("work_arrangement"),
+        "employment_type": ev.get("employment_type"),
         "role_family": ev["role_family"],
         "location_focus": ev["location_focus"],
         "is_remote": ev["is_remote"],

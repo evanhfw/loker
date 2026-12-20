@@ -19,7 +19,7 @@ def test_kind_covers_every_configured_source():
 
     cfg = load_cfg(force=True)
     rows = build_config_rows(cfg)["sources"]
-    assert len(rows) == 39
+    assert len(rows) == 40
     for src in rows:
         assert enrich._kind(src["adapter"], src["source"]) is not None, src["source"]
         assert src["notes"]

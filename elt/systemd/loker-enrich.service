@@ -1,11 +1,12 @@
 [Unit]
-Description=Loker detail enrichment (LinkedIn guest jobPosting, slow rate)
+Description=Loker detail enrichment (LinkedIn guest API + JobStreet CDP, hourly)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=oneshot
+EnvironmentFile=%h/.config/loker-pipeline/env
 WorkingDirectory=/home/evan/developer/personal/loker/elt
-ExecStart=/home/evan/.local/bin/uv run --quiet --project /home/evan/developer/personal/loker/elt loker-pipeline enrich --source linkedin --limit 10
+ExecStart=/home/evan/.local/bin/uv run --quiet --project /home/evan/developer/personal/loker/elt loker-pipeline enrich --source linkedin,jobstreet --limit 10
 TimeoutStartSec=1200
 Nice=10

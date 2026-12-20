@@ -2,7 +2,7 @@
 import Layout from '../../layouts/Layout.astro';
 import JobCard from '../../components/JobCard.astro';
 import ReportClosed from '../../components/ReportClosed.svelte';
-import { fetchPublicJob, fetchPublicJobs, getSiteOrigin } from '../../lib/api';
+import { fetchPublicJobDetail, fetchPublicJobs, getAppOrigin, getSiteOrigin } from '../../lib/api';
 import {
   EMPLOYMENT_LABELS,
   LEVEL_LABELS,
@@ -14,6 +14,7 @@ import {
   roleFamilyLabel,
   similarJobs,
   sourceLabel,
+  type JobTombstone,
   type PublicJob,
 } from '../../lib/jobs';
 import {
@@ -28,11 +29,17 @@ export const prerender = false;
 const origin = getSiteOrigin(Astro.url);
 const slug = Astro.params.slug ?? '';
 let job: PublicJob | null = null;
+let tombstone: JobTombstone | null = null;
 let loadError = false;
 
 if (isSafeSlug(slug)) {
   try {
-    job = await fetchPublicJob(slug);
+    const detail = await fetchPublicJobDetail(slug);
+    if (detail.kind === 'active') {
+      job = detail.job;
+    } else if (detail.kind === 'closed') {
+      tombstone = detail.tombstone;
+    }
   } catch {
     loadError = true;
   }
@@ -50,6 +57,18 @@ if (!loadError) {
 
 const reported = Astro.url.searchParams.get('reported') === '1';
 const reportError = Astro.url.searchParams.get('report_error') === '1';
+const savedNotice = Astro.url.searchParams.get('saved') === '1';
+const saveErrorCode = Astro.url.searchParams.get('save_error') ?? '';
+const saveError = saveErrorCode
+  ? saveErrorCode === 'signin'
+    ? 'Sign in to save jobs to your tracker.'
+    : saveErrorCode === 'closed'
+      ? 'This listing is closed and cannot be saved.'
+      : 'Could not save this job. Try again.'
+  : '';
+const appOrigin = getAppOrigin();
+const appLoginHref = appOrigin ? `${appOrigin}/login?next=%2Ftracker` : null;
+const openTrackerHref = appOrigin ? `${appOrigin}/tracker` : '/jobs';
 
 const canonicalUrl = job ? jobCanonicalUrl(origin, job.slug) : null;
 const jsonLd: Record<string, unknown>[] = [];
@@ -63,7 +82,7 @@ if (loadError) {
   Astro.response.status = 503;
   Astro.response.headers.set('cache-control', 'no-store');
 } else if (!job) {
-  Astro.response.status = 404;
+  Astro.response.status = tombstone ? 410 : 404;
   Astro.response.headers.set('cache-control', 'no-store');
 } else {
   Astro.response.headers.set(
@@ -328,13 +347,36 @@ const retryHref = `/jobs/${encodeURIComponent(slug)}`;
                 target="_blank"
                 rel="noopener noreferrer nofollow"
                 class="inline-flex w-full items-center justify-center gap-1.5 rounded-[10px] bg-[#4F46E5] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#4338CA]"
-                aria-label={`Apply for ${job.title} at ${job.company} on ${sourceLabel(job.source)} (opens in a new tab)`}
+                aria-label={`Apply for ${job.title} at ${job.company} on ${sourceLabel(job.source)} (opens in a new tab): Apply on ${sourceLabel(job.source)}`}
               >
                 Apply on {sourceLabel(job.source)} ↗
               </a>
               <p class="text-center text-[11px] text-[#64748B]">
                 Opens the source listing in a new tab.
               </p>
+              <form method="post" action={`/api/jobs/${encodeURIComponent(job.slug)}/save`} class="space-y-2">
+                <input type="hidden" name="next" value={`${Astro.url.pathname}${Astro.url.search}`} />
+                <button
+                  type="submit"
+                  class="inline-flex w-full items-center justify-center rounded-[10px] border border-[#C7D2FE] bg-white px-4 py-2.5 text-sm font-semibold text-[#3730A3] transition hover:border-[#818CF8] hover:bg-[#EEF2FF]"
+                  aria-label={`Save ${job.title} at ${job.company} to your tracker: Save to tracker`}
+                >
+                  Save to tracker
+                </button>
+              </form>
+              {savedNotice && (
+                <p role="status" class="rounded-[10px] border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2 text-xs font-medium text-[#065F46]">
+                  Saved to your tracker. <a href={openTrackerHref} class="underline underline-offset-2">Open tracker</a>
+                </p>
+              )}
+              {saveError && (
+                <p role="alert" class="rounded-[10px] border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs font-medium text-[#92400E]">
+                  {saveError}
+                  {saveErrorCode === 'signin' && appLoginHref && (
+                    <> <a href={appLoginHref} class="font-semibold underline underline-offset-2">Sign in</a></>
+                  )}
+                </p>
+              )}
             </div>
 
             <a
@@ -377,6 +419,14 @@ const retryHref = `/jobs/${encodeURIComponent(slug)}`;
               This listing may have been closed on the source, expired, or removed from our
               verified active jobs. Closed and stale postings stay hidden from Loker search.
             </p>
+            {tombstone && (
+              <p class="mt-2 text-xs font-medium text-[#92400E]">
+                Status: {tombstone.status}
+                {tombstone.status_reason ? ` (${tombstone.status_reason})` : ''}. Last checked:{' '}
+                {tombstone.last_checked_at ? formatDate(tombstone.last_checked_at) : 'unavailable'}.
+                Apply is disabled for this listing.
+              </p>
+            )}
           </div>
         </div>
       </section>
