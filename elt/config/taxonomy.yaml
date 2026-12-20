@@ -134,6 +134,343 @@ title_rules:
     - trainee
     - graduate
 
+# ------------------------------------------------------------------ JD extraction
+# Skills taxonomy: key = stable skill id; name = canonical output label; aliases = EN/ID synonyms.
+# Aliases are matched case-insensitively with word boundaries after HTML cleanup.
+skills:
+  python:
+    name: Python
+    aliases: [python, python3, "python 3"]
+  sql:
+    name: SQL
+    aliases: [sql, "structured query language"]
+  r:
+    name: R
+    aliases: ["r programming", "r language", "rstudio", "r stats", "r-statistics"]
+  java:
+    name: Java
+    aliases: [java]
+  scala:
+    name: Scala
+    aliases: [scala]
+  javascript:
+    name: JavaScript
+    aliases: [javascript, js, node.js, nodejs, "node js"]
+  typescript:
+    name: TypeScript
+    aliases: [typescript, "type script"]
+  golang:
+    name: Go
+    aliases: [golang, "go language", "go programming"]
+  cpp:
+    name: C++
+    aliases: ["c++", "c plus plus", cpp]
+  csharp:
+    name: C#
+    aliases: ["c#", "c sharp", csharp]
+  php:
+    name: PHP
+    aliases: [php]
+  bash:
+    name: Bash
+    aliases: [bash, "shell scripting", "bash scripting"]
+  linux:
+    name: Linux
+    aliases: [linux, unix]
+  git:
+    name: Git
+    aliases: [git, github, gitlab]
+  data_analysis:
+    name: Data Analysis
+    aliases: ["data analysis", "data analytics", "analisis data", "analitik data"]
+  statistics:
+    name: Statistics
+    aliases: [statistics, statistical, statistika, statistik]
+  data_science:
+    name: Data Science
+    aliases: ["data science", "ilmu data", "sains data"]
+  a_b_testing:
+    name: A/B Testing
+    aliases: ["a/b testing", "ab testing", "a b testing", "experiment design", "causal inference"]
+  data_modeling:
+    name: Data Modeling
+    aliases: ["data modeling", "data modelling", "pemodelan data", "dimensional modeling"]
+  data_warehousing:
+    name: Data Warehousing
+    aliases: ["data warehouse", "data warehousing", "gudang data"]
+  etl:
+    name: ETL
+    aliases: [etl, elt, "extract transform load", "extract load transform"]
+  data_visualization:
+    name: Data Visualization
+    aliases: ["data visualization", "data visualisation", "visualisasi data", "dataviz"]
+  data_governance:
+    name: Data Governance
+    aliases: ["data governance", "tata kelola data", "data stewardship"]
+  data_quality:
+    name: Data Quality
+    aliases: ["data quality", "kualitas data", "data validation", "validasi data"]
+  business_intelligence:
+    name: Business Intelligence
+    aliases: ["business intelligence", "kecerdasan bisnis", "bi reporting"]
+  excel:
+    name: Excel
+    aliases: [excel, "microsoft excel", "ms excel"]
+  google_sheets:
+    name: Google Sheets
+    aliases: ["google sheets", "google spreadsheet"]
+  tableau:
+    name: Tableau
+    aliases: [tableau]
+  power_bi:
+    name: Power BI
+    aliases: ["power bi", powerbi, "power-bi"]
+  looker:
+    name: Looker
+    aliases: [looker, "looker studio", "data studio"]
+  bigquery:
+    name: BigQuery
+    aliases: [bigquery, "big query", "google bigquery"]
+  snowflake:
+    name: Snowflake
+    aliases: [snowflake]
+  dbt:
+    name: dbt
+    aliases: [dbt, "data build tool"]
+  airflow:
+    name: Airflow
+    aliases: [airflow, "apache airflow"]
+  spark:
+    name: Apache Spark
+    aliases: [spark, pyspark, "apache spark"]
+  kafka:
+    name: Kafka
+    aliases: [kafka, "apache kafka"]
+  hadoop:
+    name: Hadoop
+    aliases: [hadoop]
+  pandas:
+    name: pandas
+    aliases: [pandas]
+  numpy:
+    name: NumPy
+    aliases: [numpy]
+  scikit_learn:
+    name: scikit-learn
+    aliases: ["scikit-learn", "scikit learn", sklearn]
+  tensorflow:
+    name: TensorFlow
+    aliases: [tensorflow, "tensor flow"]
+  pytorch:
+    name: PyTorch
+    aliases: [pytorch, "py torch"]
+  artificial_intelligence:
+    name: Artificial Intelligence
+    aliases: ["artificial intelligence", "kecerdasan buatan", ai]
+  machine_learning:
+    name: Machine Learning
+    aliases: ["machine learning", "machine-learning", "pembelajaran mesin", ml]
+  deep_learning:
+    name: Deep Learning
+    aliases: ["deep learning", "pembelajaran mendalam", "neural network", "neural networks", "jaringan saraf"]
+  nlp:
+    name: Natural Language Processing
+    aliases: [nlp, "natural language processing", "pemrosesan bahasa alami"]
+  computer_vision:
+    name: Computer Vision
+    aliases: ["computer vision", "visi komputer", "computer-vision"]
+  generative_ai:
+    name: Generative AI
+    aliases: ["generative ai", genai, "generative artificial intelligence", "ai generatif"]
+  llm:
+    name: Large Language Models
+    aliases: ["large language model", "large language models", llm, llms]
+  prompt_engineering:
+    name: Prompt Engineering
+    aliases: ["prompt engineering", "prompt design", "rekayasa prompt"]
+  mlops:
+    name: MLOps
+    aliases: [mlops, "ml ops", "machine learning operations"]
+  docker:
+    name: Docker
+    aliases: [docker, containerization, containerisation]
+  kubernetes:
+    name: Kubernetes
+    aliases: [kubernetes, k8s]
+  aws:
+    name: AWS
+    aliases: [aws, "amazon web services"]
+  gcp:
+    name: GCP
+    aliases: [gcp, "google cloud", "google cloud platform"]
+  azure:
+    name: Azure
+    aliases: [azure, "microsoft azure"]
+  postgresql:
+    name: PostgreSQL
+    aliases: [postgresql, postgres, "postgres sql"]
+  mysql:
+    name: MySQL
+    aliases: [mysql]
+  mongodb:
+    name: MongoDB
+    aliases: [mongodb, mongo]
+  redis:
+    name: Redis
+    aliases: [redis]
+  elasticsearch:
+    name: Elasticsearch
+    aliases: [elasticsearch, "elastic search", opensearch]
+  postman:
+    name: Postman
+    aliases: [postman]
+  risk_management:
+    name: Risk Management
+    aliases: ["risk management", "manajemen risiko", "manajemen resiko", "risk assessment", "penilaian risiko"]
+  credit_risk:
+    name: Credit Risk
+    aliases: ["credit risk", "risiko kredit", "credit analysis", "analisis kredit", "credit scoring"]
+  fraud_detection:
+    name: Fraud Detection
+    aliases: ["fraud detection", "fraud analytics", "fraud risk", "deteksi penipuan", "deteksi kecurangan", "fraud prevention"]
+  aml:
+    name: Anti-Money Laundering
+    aliases: [aml, "anti money laundering", "anti-money laundering", "pencucian uang", "apu-ppt", "apu ppt"]
+  kyc:
+    name: KYC
+    aliases: [kyc, "know your customer", "know-your-customer", cdd, "customer due diligence"]
+  compliance:
+    name: Compliance
+    aliases: [compliance, kepatuhan, "regulatory compliance", "kepatuhan regulasi"]
+  transaction_monitoring:
+    name: Transaction Monitoring
+    aliases: ["transaction monitoring", "pemantauan transaksi", "monitoring transaksi"]
+  regulatory_reporting:
+    name: Regulatory Reporting
+    aliases: ["regulatory reporting", "pelaporan regulasi", "risk reporting"]
+  financial_modeling:
+    name: Financial Modeling
+    aliases: ["financial modeling", "financial modelling", "pemodelan keuangan"]
+  financial_analysis:
+    name: Financial Analysis
+    aliases: ["financial analysis", "financial analyst", "analisis keuangan", "analisa keuangan", "fp&a"]
+  auditing:
+    name: Auditing
+    aliases: [auditing, audit, "internal audit", "audit internal"]
+  accounting:
+    name: Accounting
+    aliases: [accounting, akuntansi]
+  ifrs:
+    name: IFRS
+    aliases: [ifrs, psak, "financial reporting standards"]
+  investment_analysis:
+    name: Investment Analysis
+    aliases: ["investment analysis", "equity research", "investment research", "analisis investasi"]
+  treasury:
+    name: Treasury
+    aliases: [treasury, "cash management", "manajemen kas"]
+
+# Level signal keywords (matched on title first, then explicit description phrases / years).
+levels:
+  internship:
+    - intern
+    - interns
+    - internship
+    - magang
+    - pemagangan
+    - "program magang"
+  entry:
+    - "entry level"
+    - "entry-level"
+    - "fresh graduate"
+    - "fresh graduates"
+    - "fresh grad"
+    - "new grad"
+    - "graduate program"
+    - "graduate trainee"
+    - "management trainee"
+    - trainee
+    - "lulusan baru"
+  junior:
+    - junior
+    - jr
+    - "jr."
+    - "junior level"
+  mid:
+    - "mid level"
+    - "mid-level"
+    - intermediate
+    - "intermediate level"
+  senior:
+    - senior
+    - sr
+    - "sr."
+    - lead
+    - principal
+    - "head of"
+    - manager
+    - architect
+    - director
+    - "senior level"
+
+work_arrangement_terms:
+  hybrid:
+    - hybrid
+    - "hybrid work"
+    - "kerja hibrida"
+    - "sebagian wfh"
+  remote:
+    - remote
+    - "remote-first"
+    - "fully remote"
+    - "work from home"
+    - wfh
+    - "bekerja dari rumah"
+    - "kerja dari rumah"
+  onsite:
+    - onsite
+    - "on-site"
+    - "on site"
+    - "work from office"
+    - wfo
+    - "di kantor"
+    - "bekerja di kantor"
+
+employment_type_terms:
+  full_time:
+    - "full-time"
+    - "full time"
+    - fulltime
+    - permanent
+    - permanen
+    - "penuh waktu"
+    - "karyawan tetap"
+  part_time:
+    - "part-time"
+    - "part time"
+    - parttime
+    - "paruh waktu"
+  contract:
+    - contract
+    - contractor
+    - kontrak
+    - "fixed-term"
+    - "fixed term"
+  internship:
+    - internship
+    - intern
+    - magang
+    - pemagangan
+  temporary:
+    - temporary
+    - temp
+    - sementara
+  freelance:
+    - freelance
+    - freelancer
+    - lepas
+    - "self-employed"
+
 locations:
   cities:
     - jakarta

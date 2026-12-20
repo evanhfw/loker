@@ -6,14 +6,14 @@ Staging and production run on **sumo-jkt** (`100.105.109.12`) with the same GHCR
 
 | Environment | Host path | Compose project | Compose file in repo | Services | Loopback host ports |
 | --- | --- | --- | --- | --- | --- |
-| Staging | `/opt/loker-staging` | `loker-staging` | `deploy/compose.staging.yml` | `web`, `app`, `api`, `ai` | web `28421`, app `28300`, api `28080`, ai `28081` |
-| Production | `/opt/loker` | `loker-prod` | `deploy/compose.production.yml` | `web`, `app`, `api`, `ai`, `worker` | web `18421`, app `18300`, api `18080`, ai `18081` |
+| Staging | `/opt/loker-staging` | `loker-staging` | `deploy/compose.staging.yml` | `web`, `app`, `api`, `ai`, `worker` | web `28421`, app `28300`, api `28080`, ai `28081` |
+| Production | `/opt/loker` | `loker-prod` | `deploy/compose.production.yml` | `web`, `app`, `api`, `ai`, `worker` | web `18421`, app `18300`, api `38080`, ai `38081` |
 
 - Each directory contains `compose.yml` (uploaded from `deploy/` by CI), `deploy.sh` (`deploy/remote-deploy.sh`), host-local `.env` (mode `600`), and `.release` (current deployed SHA). Nothing is checked out from git on the host.
 - Containers listen on fixed internal ports (`web` 4321, `app` 3000, `api`/`ai` 8080). Published ports bind `127.0.0.1` only.
 - All containers attach to the external Docker network `pg-shared-net`; Postgres is `pg-shared:5432`. The host network must already exist.
 - Container names are unique per environment (`loker-prod-ai`, `loker-staging-ai`, etc.) because the network is shared by both Compose projects. Internal API -> AI calls use `http://loker-<env>-ai:8080` rather than a bare service name.
-- **Staging never runs the worker.** Its `QUEUE_DATABASE_URL` could point at production jobs, so a staging worker could consume them. Add it only after queue/database isolation exists.
+- **Staging worker is staging-only.** Its `QUEUE_DATABASE_URL` must use `loker_ai_staging` on `loker_app_staging` (never production credentials/DB); the separate staging DB/queue isolation lets staging CV parsing smoke tests run without touching production jobs ([`cv-parsing.md`](cv-parsing.md)).
 - **Optional migrate job**: no migration service is defined yet because the app schema/migration command does not exist. When it does, add a one-off service under Compose profile `migrate` (no restart policy) and run it before `up -d`.
 
 ## Public route, domains, and session cookies
@@ -28,7 +28,7 @@ Domain convention (replace `.example.com` with the real domain in the host `.env
 
 Routing decision:
 
-- **Production public ingress:** Cloudflare Tunnel (`cloudflared` on sumo-jkt, credentials host-local) terminates public TLS at Cloudflare and forwards `loker.<domain>`, `app.loker.<domain>`, and `api.loker.<domain>` to **Caddy** on `127.0.0.1:8088`. Caddy (`deploy/Caddyfile`) routes by `Host` header to the production loopback ports (`18421` web, `18300` app, `18080` api). No inbound firewall ports are opened on sumo-jkt.
+- **Production public ingress:** Cloudflare Tunnel (`cloudflared` on sumo-jkt, credentials host-local) terminates public TLS at Cloudflare and forwards `loker.<domain>`, `app.loker.<domain>`, and `api.loker.<domain>` to **Caddy** on `127.0.0.1:8088`. Caddy (`deploy/Caddyfile`) routes by `Host` header to the production loopback ports (`18421` web, `18300` app, `38080` api). No inbound firewall ports are opened on sumo-jkt.
 - **Staging access:** tailnet only. Reach loopback ports through an SSH tunnel to sumo-jkt; staging is never added to Cloudflare Tunnel ingress.
 - **Internal AI/worker:** not publicly routed; `ai` is reached by the Go API over `pg-shared-net` at `http://loker-<env>-ai:8080`. Its loopback host port is for health/debug only.
 - **Tailscale** is used for deploy SSH and tailnet-only staging access.
@@ -46,7 +46,7 @@ ingress:
   - service: http_status:404
 ```
 
-Caddy needs only `PUBLIC_WEB_HOST`, `PUBLIC_APP_HOST`, and `PUBLIC_API_HOST` in its process environment (set those three in the Caddy systemd unit; do not give Caddy the app `.env` with secrets). Copy `deploy/Caddyfile` to the host and run Caddy as a systemd service binding `127.0.0.1:8088`.
+Caddy needs only `PUBLIC_WEB_HOST`, `PUBLIC_APP_HOST`, `PUBLIC_API_HOST`, and its own scoped `CF_DNS_API_TOKEN` in its process/systemd environment (do not give Caddy the app `.env` with other secrets). Copy `deploy/Caddyfile` to the host and run Caddy as a systemd service binding `127.0.0.1:8088`.
 
 **Session cookie domain:** the Go API owns sessions and issues the cookie with `Domain=${SESSION_COOKIE_DOMAIN}` (e.g. `.loker.example.com`), `Path=/`, `HttpOnly`, `Secure`, `SameSite=Lax`. Sharing the parent domain lets `app.loker.<domain>` read the session for SSR/guards and lets browser calls to `api.loker.<domain>` carry it. `AUTH_BASE_URL` is the app origin (`https://app.loker.<domain>`); CORS allowlist is the web/app origins only. SvelteKit `ORIGIN` is set to `PUBLIC_APP_ORIGIN` so adapter-node generates public URLs behind Caddy/Cloudflare.
 
@@ -83,6 +83,7 @@ Prerequisites on sumo-jkt: Docker Engine with Compose v2, `curl`, Tailscale, and
    ```
 
    Never commit either `.env`; `.env.example` lists variable names with placeholders only.
+   Set `R2_STORAGE_MODE=live` with the per-environment private R2 bucket names and scoped runtime token; keep the backup token/age identity in `/home/ubuntu/loker-backup.env` mode `600`. See [`object-storage.md`](object-storage.md) and [`env-inventory.md`](env-inventory.md).
 
 3. Make GHCR packages public (`ghcr.io/evanhfw/loker-{web,app,api,ai}`), or log the host into GHCR once with a read-only token if packages stay private.
 
@@ -97,6 +98,7 @@ Prerequisites on sumo-jkt: Docker Engine with Compose v2, `curl`, Tailscale, and
    | Secret | `DEPLOY_KNOWN_HOSTS` | `known_hosts` line(s) for `DEPLOY_HOST` |
    | Variable | `DEPLOY_HOST` | Optional; defaults to `100.105.109.12` |
    | Variable | `DEPLOY_USER` | Optional; defaults to `ubuntu` |
+   | Variable | `DEPLOY_STAGING_ENABLED` | Set to `true` only after the secrets above exist; otherwise automatic staging deploy is skipped and the documented manual rollout is used |
 
 ## Release, promote, rollback
 
@@ -125,8 +127,8 @@ Remote deploy (`deploy/remote-deploy.sh`) checks the SHA, `/opt/loker*/.env` mod
   docker ps --filter label=com.docker.compose.project=loker-prod
   curl -fsS http://127.0.0.1:18421/healthz
   curl -fsS http://127.0.0.1:18300/healthz
-  curl -fsS http://127.0.0.1:18080/healthz
-  curl -fsS http://127.0.0.1:18081/healthz
+  curl -fsS http://127.0.0.1:38080/healthz
+  curl -fsS http://127.0.0.1:38081/healthz
   docker logs --tail=20 loker-prod-worker
   ```
 
@@ -140,7 +142,7 @@ Hard per-container RAM limits (`mem_limit`); restart policy `unless-stopped`; js
 | `app` | 192 MiB | 128 MiB |
 | `api` | 96 MiB | 64 MiB |
 | `ai` | 512 MiB | 384 MiB |
-| `worker` | 512 MiB | not deployed |
-| **Total** | **1504 MiB** | **704 MiB** |
+| `worker` | 512 MiB | 384 MiB |
+| **Total** | **1504 MiB** | **1088 MiB** |
 
-Combined Loker budget is **2208 MiB (~2.16 GiB)**, leaving roughly 5.3 GiB of the 7.5 GiB host for existing monitoring, Scoreboard, shared Postgres, Alloy/OS. Recheck actual usage with `docker stats --no-stream` after deploying real workloads and before raising these caps.
+Combined Loker budget is **2592 MiB (~2.53 GiB)**, leaving roughly 5.0 GiB of the 7.5 GiB host for existing monitoring, Scoreboard, shared Postgres, Alloy/OS. Recheck actual usage with `docker stats --no-stream` after deploying real workloads and before raising these caps.

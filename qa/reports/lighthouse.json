@@ -1,0 +1,41 @@
+{
+  "generated_at": "2026-12-19T18:15:00.326Z",
+  "thresholds": {
+    "landing": {
+      "performance": 90,
+      "accessibility": 95,
+      "best-practices": 95,
+      "seo": 95,
+      "lcpMs": 2500,
+      "cls": 0.1
+    },
+    "jobs": {
+      "performance": 90,
+      "accessibility": 95,
+      "best-practices": 95,
+      "seo": 95,
+      "lcpMs": 2500,
+      "cls": 0.1
+    }
+  },
+  "results": {
+    "landing": {
+      "performance": 98,
+      "accessibility": 100,
+      "best-practices": 100,
+      "seo": 100,
+      "lcpMs": 1836,
+      "cls": 0
+    },
+    "jobs": {
+      "performance": 100,
+      "accessibility": 100,
+      "best-practices": 100,
+      "seo": 100,
+      "lcpMs": 1462,
+      "cls": 0
+    }
+  },
+  "passed": true,
+  "failures": []
+}

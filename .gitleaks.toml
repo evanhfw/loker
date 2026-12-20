@@ -1,0 +1,46 @@
+title = "Loker secret hygiene"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "loker-sensitive-env-assignment"
+description = "Sensitive environment variable assignment with a non-placeholder value"
+regex = '''(?m)(?:^|[^A-Za-z0-9_])["']?(?:export[ \t]+)?(?:(?:[A-Z][A-Z0-9_]*_)?(?:API_KEY|APIKEY|ACCESS_KEY_ID|ACCESS_KEY|SECRET_ACCESS_KEY|SECRET_KEY|CLIENT_SECRET|SECRET|PASSWORD|TOKEN|PRIVATE_KEY|HMAC_KEY)|TIA_ALGOLIA_APP_ID|TELEGRAM_CHAT_ID|GOOGLE_CLIENT_ID|R2_ACCOUNT_ID|TS_OAUTH_CLIENT_ID|RTSP_USER|DEPLOY_SSH_KEY)["']?[ \t]*[:=][ \t]*["']?([^\s"'#<>${},;]{8,})'''
+secretGroup = 1
+
+[[rules]]
+id = "loker-lowercase-secret-config"
+description = "Lowercase YAML/JSON secret field with a non-placeholder value"
+regex = '''(?im)^[ \t]*["']?(?:password|api[_-]?key|apikey|secret|token|client_secret|access_token|refresh_token)["']?[ \t]*:[ \t]*["']?([^\s"'#<>${},;]{8,})'''
+secretGroup = 1
+
+[[rules]]
+id = "loker-postgres-url-password"
+description = "Postgres connection URL containing a non-placeholder password"
+regex = '''(?i)\bpostgres(?:ql)?://[^\s/:@<>]+:([^\s/@<>]{6,})@'''
+secretGroup = 1
+
+[[rules]]
+id = "loker-rtsp-url-password"
+description = "RTSP URL containing credentials"
+regex = '''(?i)\brtsps?://[^\s/:@<>]+:([^\s/@<>]{4,})@'''
+secretGroup = 1
+
+[[rules]]
+id = "loker-telegram-bot-token"
+description = "Telegram bot API token"
+regex = '''\b[0-9]{8,10}:AA[A-Za-z0-9_-]{30,}\b'''
+
+[allowlist]
+description = "Known non-secret test fixtures, placeholders and env-reading code"
+paths = [
+  '''go/internal/auth/google_test\.go''',
+  '''go/internal/email/email_test\.go''',
+  '''python/tests/test_email_digest\.py''',
+  '''qa/e2e/mock-api\.ts''',
+  '''docs/email\.md''',
+  '''elt/README\.md''',
+  '''python/src/loker_ai/config\.py''',
+  '''python/src/loker_ai/offsite_backup\.py''',
+]

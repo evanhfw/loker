@@ -1,0 +1,14 @@
+{
+  "jobPostingInfo": {
+    "jobReqId": "REQ-1001",
+    "jobDescription": "<div><p>Build reliable data pipelines and dashboards for the analytics team.</p><ul><li>Write SQL and Python transformations</li><li>Maintain data quality checks</li></ul></div>",
+    "startDate": "2026-12-01",
+    "postedOn": "Posted 3 Days Ago",
+    "timeType": "Full time",
+    "remoteType": "Hybrid",
+    "externalUrl": "https://example.invalid/careers/apply/REQ-1001"
+  },
+  "hiringOrganization": {
+    "name": "Example Corp"
+  }
+}

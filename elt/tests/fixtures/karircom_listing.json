@@ -1,0 +1,17 @@
+{
+  "data": {
+    "opportunities": [
+      {
+        "id": 9101,
+        "job_position": "Data Analyst",
+        "company_name": "Example Corp",
+        "description": "Jakarta",
+        "salary_lower": 7000000,
+        "salary_upper": 9000000,
+        "salary_info": "per bulan",
+        "posted_at": "2026-12-01T09:00:00+07:00"
+      }
+    ],
+    "total_opportunities": 1
+  }
+}

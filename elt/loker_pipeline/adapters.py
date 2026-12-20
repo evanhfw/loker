@@ -16,6 +16,11 @@ import urllib.request
 from zoneinfo import ZoneInfo
 
 from .fetcher import AdapterError, RunContext
+from .normalize import (
+    normalize_employment_type,
+    normalize_work_arrangement,
+    parse_salary,
+)
 
 WIB = ZoneInfo("Asia/Jakarta")
 
@@ -26,13 +31,15 @@ def _rec(source, ext, title, company, location, work_type, url, salary="", extra
          description=None, posted_at=None, expires_at=None, apply_url=None,
          salary_min=None, salary_max=None, salary_currency=None, work_arrangement=None,
          employment_type=None):
+    parsed = parse_salary(salary)
+    wt = (work_type or "").strip()
     return {
         "source": source,
         "external_id": None if ext is None else str(ext),
         "title": (title or "").strip(),
         "company": (company or "").strip(),
         "location": (location or "").strip(),
-        "work_type": (work_type or "").strip(),
+        "work_type": wt,
         "salary_text": (salary or "").strip(),
         "extra": (extra or "").strip(),
         "url": (url or "").strip(),
@@ -40,11 +47,14 @@ def _rec(source, ext, title, company, location, work_type, url, salary="", extra
         "posted_at": posted_at,
         "expires_at": expires_at,
         "apply_url": apply_url,
-        "salary_min": salary_min,
-        "salary_max": salary_max,
-        "salary_currency": salary_currency,
-        "work_arrangement": work_arrangement,
-        "employment_type": employment_type,
+        "salary_min": salary_min if salary_min is not None else parsed["salary_min"],
+        "salary_max": salary_max if salary_max is not None else parsed["salary_max"],
+        "salary_currency": (str(salary_currency).upper() if salary_currency else None)
+        or parsed["salary_currency"],
+        "work_arrangement": normalize_work_arrangement(work_arrangement)
+        or normalize_work_arrangement(wt),
+        "employment_type": normalize_employment_type(employment_type)
+        or normalize_employment_type(wt),
     }
 
 
@@ -135,7 +145,8 @@ def adapter_kalibrr(ctx: RunContext, q: dict):
             loc = ", ".join(str(v) for v in (ac.get("city"), ac.get("region")) if v) or "Indonesia"
         comp = j.get("companyName") or (j.get("company") or {}).get("name") or j.get("companyInfo")
         out.append(_rec("kalibrr", j.get("id"), j.get("name"), comp, loc[:60],
-                        " / ".join(flags) or str(j.get("tenure") or ""), url_job, sal, extra=wx[:60]))
+                        " / ".join(flags) or str(j.get("tenure") or ""), url_job, sal, extra=wx[:60],
+                        employment_type=j.get("tenure")))
     return out
 
 
@@ -147,10 +158,12 @@ def adapter_remoteok(ctx: RunContext, q: dict):
     for j in data if isinstance(data, list) else []:
         if not isinstance(j, dict) or not j.get("position"):
             continue
+        desc = _strip_tags(j.get("description") or "")
         out.append(_rec(
             "remoteok", j.get("id"), j.get("position"), j.get("company"),
             j.get("location") or "Remote (global)", "REMOTE", j.get("url") or "",
             j.get("salary") or "", extra=", ".join((j.get("tags") or [])[:6]),
+            description=(desc[:15000] or None),
         ))
     return out
 
@@ -163,10 +176,12 @@ def adapter_remotive(ctx: RunContext, q: dict):
     data = _load_json(ctx, res)
     out = []
     for j in (data or {}).get("jobs", []):
+        desc = _strip_tags(j.get("description") or "")
         out.append(_rec(
             "remotive", j.get("id"), j.get("title"), j.get("company_name"),
             j.get("candidate_required_location") or "Remote", "REMOTE", j.get("url") or "",
             j.get("salary") or "", extra=j.get("job_type") or "",
+            description=(desc[:15000] or None),
         ))
     return out
 
@@ -243,8 +258,10 @@ def adapter_himalayas(ctx: RunContext, q: dict):
         salary = ""
         if j.get("minSalary") and j.get("maxSalary"):
             salary = f"{j.get('currency') or ''} {j['minSalary']}-{j['maxSalary']} {j.get('salaryPeriod') or ''}".strip()
+        desc = _strip_tags(j.get("description") or j.get("excerpt") or "")
         out.append(_rec("himalayas", j.get("guid"), j.get("title"), j.get("companyName"),
-                        loc, "REMOTE", j.get("guid"), salary, j.get("seniority") or ""))
+                        loc, "REMOTE", j.get("guid"), salary, j.get("seniority") or "",
+                        description=(desc[:15000] or None)))
     return out
 
 
@@ -254,8 +271,10 @@ def adapter_jobicy(ctx: RunContext, q: dict):
     out = []
     for j in (data or {}).get("jobs", []):
         extra = " ".join(list(j.get("jobType") or []) + [j.get("jobLevel") or ""]).strip()
+        desc = _strip_tags(j.get("jobDescription") or j.get("jobExcerpt") or "")
         out.append(_rec("jobicy", j.get("id"), j.get("jobTitle"), j.get("companyName"),
-                        j.get("jobGeo") or "Remote", "REMOTE", j.get("url"), "", extra))
+                        j.get("jobGeo") or "Remote", "REMOTE", j.get("url"), "", extra,
+                        description=(desc[:15000] or None)))
     return out
 
 
@@ -268,9 +287,11 @@ def adapter_arbeitnow(ctx: RunContext, q: dict):
         for j in (data or {}).get("data", []):
             if not j.get("remote"):
                 continue
+            desc = _strip_tags(j.get("description") or "")
             out.append(_rec("arbeitnow", j.get("slug"), j.get("title"), j.get("company_name"),
                             "Remote (global)", "REMOTE", j.get("url"), "",
-                            ", ".join(j.get("tags") or [])[:60]))
+                            ", ".join(j.get("tags") or [])[:60],
+                            description=(desc[:15000] or None)))
     return out
 
 
@@ -290,7 +311,10 @@ def adapter_weworkremotely(ctx: RunContext, q: dict):
             company, title = "", raw
         loc = html_lib.unescape(rm.group(1)).strip() if rm else "Remote (global)"
         link = lm.group(1).strip()
-        out.append(_rec("weworkremotely", link, title, company, loc, "REMOTE", link))
+        dm = re.search(r"<description>(.*?)</description>", block, re.S)
+        desc = _strip_tags(dm.group(1)) if dm else ""
+        out.append(_rec("weworkremotely", link, title, company, loc, "REMOTE", link,
+                        description=(desc[:15000] or None)))
     return out
 
 
@@ -696,6 +720,7 @@ def adapter_kitalulus(ctx: RunContext, q: dict):
 # ---------------------------------------------------------------- Workday CWS (multi-tenant)
 # source -> (host, tenant, site, company, max_pages)
 WORKDAY_SITES = {
+    "pwc": ("pwc.wd3.myworkdayjobs.com", "pwc", "Global_Experienced_Careers", "PwC", 4),
     "accenture": ("accenture.wd103.myworkdayjobs.com", "accenture", "AccentureCareers", "Accenture", 7),
     "pwc_campus": ("pwc.wd3.myworkdayjobs.com", "pwc", "Global_Campus_Careers", "PwC", 3),
     "tiket": ("tiketdotcom.wd3.myworkdayjobs.com", "tiketdotcom", "Tiket_Careers", "Tiket.com", 1),
@@ -736,7 +761,8 @@ def adapter_workday_cxs(ctx: RunContext, q: dict):
             ext = str(bf[0]) if bf else (p.get("externalPath") or "").rstrip("/").rsplit("/", 1)[-1]
             loc = bf[1] if len(bf) > 1 else (p.get("locationsText") or "Indonesia")
             out.append(_rec(
-                ctx.source, ext or None, p.get("title"), company, loc, "",
+                ctx.source, ext or None, p.get("title"), company, loc,
+                p.get("timeType") or "",
                 f"https://{host}/en-US/{site}{p.get('externalPath') or ''}",
                 extra=p.get("postedOn") or "",
             ))
@@ -1013,16 +1039,87 @@ def adapter_karircom(ctx: RunContext, q: dict):
                 sal = f"Rp {int(lo):,} - {int(hi):,}".replace(",", ".")
             elif lo:
                 sal = f"Rp {int(lo):,}".replace(",", ".")
+            exp = None
+            for key in ("expires_at", "expired_at", "valid_through", "validThrough"):
+                if it.get(key):
+                    exp = _wib_dt(it.get(key))
+                    if exp:
+                        break
             out.append(_rec(
                 "karircom", oid, title, it.get("company_name") or "", it.get("description") or "",
                 "", f"https://karir.com/search-lowongan/job/{oid}", sal,
                 extra=it.get("salary_info") or "",
                 posted_at=_wib_dt(it.get("posted_at")),
+                expires_at=exp,
             ))
         total = int(d.get("total_opportunities") or 0)
         offset += len(items)
         if not items or offset >= total:
             break
+    return out
+
+
+# ---------------------------------------------------------------- HN Who's Hiring (Algolia)
+HN_SEARCH_URL = (
+    "https://hn.algolia.com/api/v1/search?"
+    "query=Ask%20HN%3A%20Who%20is%20hiring%3F&tags=story&hitsPerPage=1"
+)
+HN_ITEM_URL = "https://hn.algolia.com/api/v1/items/{story_id}"
+
+
+def _hn_lines(text: str) -> list[str]:
+    raw = re.sub(r"</p\s*>|<br\s*/?>|<p[^>]*>", "\n", text or "", flags=re.I)
+    raw = html_lib.unescape(re.sub(r"<[^>]+>", " ", raw))
+    return [re.sub(r"\s+", " ", line).strip() for line in raw.splitlines() if line.strip()]
+
+
+def adapter_hn_whoishiring(ctx: RunContext, q: dict):
+    search = _load_json(ctx, ctx.get(HN_SEARCH_URL))
+    hits = (search or {}).get("hits") or []
+    if not hits:
+        return []
+    story_id = hits[0].get("objectID")
+    if not story_id:
+        return []
+    story = _load_json(ctx, ctx.get(HN_ITEM_URL.format(story_id=story_id)))
+    out = []
+    for comment in (story or {}).get("children") or []:
+        cid = comment.get("id")
+        lines = _hn_lines(comment.get("text") or "")
+        if not cid or not lines:
+            continue
+        header = lines[0]
+        parts = [p.strip() for p in header.split("|") if p.strip()]
+        if len(parts) < 2:
+            continue
+        company = parts[0][:120]
+        title = parts[1][:140]
+        if not title:
+            continue
+        line_low = header.lower()
+        remote = any(x in line_low for x in ("remote", "anywhere", "worldwide", "distributed"))
+        location = parts[2][:80] if len(parts) > 2 else ("Remote" if remote else "")
+        url_m = re.search(r"https?://[^\s|<>]+", header + " " + " ".join(lines[1:3]))
+        url = url_m.group(0).rstrip(".,);") if url_m else ""
+        if not url:
+            url = f"https://news.ycombinator.com/item?id={cid}"
+        salary = next(
+            (p for p in parts[3:] if re.search(r"[$€£]|\b(?:usd|idr|eur|sgd|salary)\b", p, re.I)),
+            "",
+        )
+        extra = " | ".join(parts[3:])[:200]
+        posted = None
+        ts = comment.get("created_at_i")
+        if isinstance(ts, (int, float)):
+            try:
+                posted = datetime.datetime.fromtimestamp(ts, tz=WIB)
+            except Exception:
+                posted = None
+        out.append(_rec(
+            "hn_whoishiring", cid, title, company, location,
+            "REMOTE" if remote else "", url, salary, extra=extra,
+            description=("\n".join(lines)[:15000] or None), posted_at=posted,
+        ))
     return out
 
 
@@ -1071,11 +1168,19 @@ def adapter_techinasia(ctx: RunContext, q: dict):
                     sal = f"{cur}{int(lo):,} - {cur}{int(hi):,}".replace(",", ".")
                 elif lo:
                     sal = f"{cur}{int(lo):,}".replace(",", ".")
+            exp = None
+            for key in ("expires_at", "expired_at", "valid_through", "validThrough", "expiry_date"):
+                if hit.get(key):
+                    exp = _wib_dt(hit.get(key))
+                    if exp:
+                        break
             out.append(_rec(
                 "techinasia", oid, title, company.get("name") or "Tech in Asia",
                 loc, wt, f"https://www.techinasia.com/jobs/{oid}", sal,
                 extra=extra, description=(desc[:15000] if desc else None),
                 posted_at=_wib_dt(hit.get("published_at")),
+                work_arrangement=arr,
+                expires_at=exp,
             ))
         nb = int(data.get("nbHits") or 0)
         if len(hits) < 200 or (page + 1) * 200 >= nb:
@@ -1114,4 +1219,5 @@ REGISTRY = {
     "bca": adapter_bca,
     "karircom": adapter_karircom,
     "techinasia": adapter_techinasia,
+    "hn_whoishiring": adapter_hn_whoishiring,
 }

@@ -6,6 +6,7 @@ import gzip
 import hashlib
 import os
 import random
+import re
 import time
 import urllib.error
 import urllib.request
@@ -24,6 +25,27 @@ class AdapterError(Exception):
 
 class SourceBlocked(AdapterError):
     pass
+
+
+_SECRET_RE = re.compile(
+    r"(?i)(authorization\s*:\s*bearer\s+|bearer\s+)[^\s\"']+|"
+    r"((?:api[_-]?key|access[_-]?token|token|password|secret)\s*[:=]\s*)[^\s,;\"']+"
+)
+_SECRET_ENV_VARS = (
+    "TIA_ALGOLIA_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID",
+    "LOKER_PG_PASSWORD", "LOKER_PG_DSN",
+)
+
+
+def sanitize_error(value: object, limit: int = 300) -> str:
+    """Redact credential-looking fragments and bound error log length."""
+    text = str(value)
+    for name in _SECRET_ENV_VARS:
+        val = os.environ.get(name)
+        if val and len(val) >= 4:
+            text = text.replace(val, "[redacted]")
+    text = _SECRET_RE.sub(lambda m: (m.group(1) or m.group(2) or "") + "[redacted]", text)
+    return text[:limit]
 
 
 class FetchResult:
@@ -120,7 +142,7 @@ class Fetcher:
             except Exception:
                 body = b""
         except Exception as e:  # URLError, timeout, dsb
-            err = f"{type(e).__name__}: {e}"[:300]
+            err = sanitize_error(f"{type(e).__name__}: {e}")
         duration_ms = int((time.monotonic() - t0) * 1000)
         self.requests_made += 1
 
@@ -157,6 +179,8 @@ class Fetcher:
 
     def record_browser_raw(self, source: str, query_id: str, url: str, text: str,
                            status: int | None = 200, error: str | None = None) -> FetchResult:
+        if error:
+            error = sanitize_error(error)
         body = (text or "").encode("utf-8", "ignore")
         sha, body_path = self._store_raw(body)
         pv = self.sources.get(source, {}).get("parser_version")
@@ -177,6 +201,8 @@ class Fetcher:
                            duration_ms=0, source=source)
 
     def mark_parse(self, fetch_id: int, ok: bool, error: str | None = None) -> None:
+        if error:
+            error = sanitize_error(error)
         with self.conn.cursor() as cur:
             cur.execute(
                 "UPDATE bronze.fetch SET parse_ok = %s, error = COALESCE(%s, error) WHERE fetch_id = %s",

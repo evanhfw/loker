@@ -1,12 +1,17 @@
 version: 2
 
 sources:
+  - name: config
+    schema: config
+    tables:
+      - name: source
   - name: silver
     schema: silver
     tables:
       - name: job
       - name: job_query_hit
       - name: ingest_error
+      - name: job_extract
   - name: ops
     schema: ops
     tables:
@@ -15,6 +20,7 @@ sources:
       - name: run_query_stat
       - name: run
       - name: session
+      - name: close_report
   - name: bronze
     schema: bronze
     tables:

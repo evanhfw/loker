@@ -1,0 +1,28 @@
+Ayu Example
+ayu@example.invalid | +62 812-3456-7890
+
+Professional Summary
+Backend engineer with 5 years building reliable APIs for job platforms.
+
+Work Experience
+Senior Backend Engineer | Example Corp | Jakarta
+Jan 2020 - Present
+- Built Go and Python services for job matching.
+- Improved API latency by 40 percent.
+
+Backend Engineer | Sample Studio | Bandung
+2018 - 2019
+- Developed REST APIs with FastAPI and PostgreSQL.
+
+Education
+Bachelor of Computer Science | Example University
+2014 - 2018
+
+Skills
+Go, Python, PostgreSQL, Docker, English
+
+Certifications
+AWS Certified Developer - Associate 2022
+
+Achievements
+Employee of the Year 2021

@@ -2,7 +2,7 @@
 
 Covers the shared Postgres `pg-shared` on **sumo-jkt** (`127.0.0.1:5433` on the host, `pg-shared:5432` inside `pg-shared-net`), which hosts the Loker app databases (`loker_app`, `loker_app_staging`), the ELT database (`loker`), and other projects (Scoreboard). Issues: [#2](https://github.com/evanhfw/loker/issues/2) databases/roles/backups, [#26](https://github.com/evanhfw/loker/issues/26) R2 offsite backups, [#3](https://github.com/evanhfw/loker/issues/3) deployment, [#5](https://github.com/evanhfw/loker/issues/5) secret hygiene.
 
-**Constraints:** there is one shared `pg-shared` host, so a host loss affects Loker and Scoreboard together. Daily dumps are host-local only until #26 adds an offsite copy. sumo-jkt has 7.5 GiB RAM shared with monitoring and all Loker services; run dump/restore tests quietly and avoid peak periods. Dumps contain user PII: never commit them, never leave them in `/tmp`, and never pass database passwords in command arguments or logs.
+**Constraints:** there is one shared `pg-shared` host, so a host loss affects Loker and Scoreboard together. Daily dumps are kept host-local for 14 days and encrypted copies are uploaded offsite to private Cloudflare R2 (#26, see below). sumo-jkt has 7.5 GiB RAM shared with monitoring and all Loker services; run dump/restore tests quietly and avoid peak periods. Dumps contain user PII: never commit them, never leave them in `/tmp`, and never pass database passwords in command arguments or logs.
 
 ## Dump location and timer
 
@@ -146,11 +146,75 @@ For a custom-format backup, restore it into scratch and verify before cleanup:
 
 For a plain SQL/compressed SQL dump, use `psql -v ON_ERROR_STOP=1 -f` after decompressing into the `umask 077` temporary directory, with the same scratch database, verification, and cleanup. Never point the restore at `loker_app`, `loker_app_staging`, or `loker` directly.
 
-## R2 offsite backup
+## R2 offsite backup (#26)
 
-**Status:** not available yet; tracked in [#26](https://github.com/evanhfw/loker/issues/26). Until it lands, backups are only on the single sumo-jkt host, so host loss loses both the databases and their local dumps.
+Encrypted offsite copies are implemented in `python/src/loker_ai/offsite_backup.py`
+and scheduled by `deploy/systemd/loker-r2-backup.timer` (daily `04:15 UTC`,
+persistent, ~5m randomized delay). See [`../object-storage.md`](../object-storage.md)
+for bucket ownership, private access, keys, and token rotation.
 
-When #26 is implemented, document the private backup bucket name, schedule, encryption, and retention here, using env variable names only (no credentials). Verify offsite recovery by downloading the latest encrypted dump into a `umask 077` temporary directory, decrypting with host-local credentials, restoring into scratch with the procedure above, checking row counts, and deleting the temporary copy. Rotate R2 credentials per [`../env-inventory.md`](../env-inventory.md) if a key is exposed.
+- **Bucket/prefix:** private `R2_BUCKET_BACKUPS` (`loker-backups` production,
+  `loker-backups-staging` staging) with key
+  `backups/{R2_BACKUP_PREFIX}/{env}/{database}/{UTC timestamp}.dump.age`
+  (`R2_BACKUP_PREFIX` default `pg-shared`; `env` from `APP_ENV`).
+- **Databases:** `BACKUP_DATABASES` defaults to `loker_app,loker_app_staging,loker`
+  (both app DBs plus ELT as documented above); adjust only with owner approval.
+- **Encryption:** each `pg_dump -Fc` custom-format dump is encrypted with
+  `age` to `R2_BACKUP_ENCRYPTION_RECIPIENT` before upload; plaintext lives only
+  in a mode `0700` temporary directory and is deleted in a `finally` block.
+  Host prerequisites: `age` CLI plus Postgres client tools (`pg_dump`,
+  `pg_restore`, `psql`, `createdb`, `dropdb`) and `uv`; install host-side, not in
+  app containers.
+  The host-only identity is `R2_BACKUP_IDENTITY_FILE` (mode `600`, default
+  `/home/ubuntu/.config/loker/backup-age-identity.txt`); back it up offline
+  outside sumo-jkt. Never upload unencrypted dumps or commit/print keys.
+- **Feature flag/modes:** `R2_BACKUP_ENABLED=true` enables scheduled backups
+  (`false`/unset is a successful no-op); `R2_STORAGE_MODE=live` is required for
+  network operations (`test` is a safe no-op); credentials are
+  `R2_BACKUP_ACCESS_KEY_ID` / `R2_BACKUP_SECRET_ACCESS_KEY` scoped to the
+  backup bucket only, in `/home/ubuntu/loker-backup.env` mode `600`.
+- **Retention/budget:** `R2_BACKUP_RETENTION_DAYS` default **30 days** (local
+  dumps stay 14 days), enforced by both the CLI prune and the `expire-backups`
+  R2 lifecycle rule. At current Loker sizes custom-format dumps are small; keep
+  total offsite storage within the Cloudflare R2 budget (30 daily encrypted
+  sets, lifecycle-expired, no egress fees for restore). `R2_BACKUP_MAX_DUMP_MB`
+  (default 256) fails closed if a dump is unexpectedly large; alert on backup
+  timer/journal failures.
+- **Schedule on sumo-jkt (host action, not run by CI):** copy
+  `deploy/systemd/loker-r2-backup.{service,timer}` and
+  `loker-storage-maintenance.{service,timer}`, adjust `WorkingDirectory` to the
+  host repo checkout if needed, create `/home/ubuntu/loker-backup.env` mode
+  `600` (names from `.env.example`), then `systemctl daemon-reload` and
+  `systemctl enable --now loker-r2-backup.timer loker-storage-maintenance.timer`.
+  Confirm `systemctl list-timers loker-r2-backup.timer`, `journalctl -u
+  loker-r2-backup.service -n 50 --no-pager`, and that the encrypted object count
+  grows; logs must not contain dumps/keys/credentials.
+
+### Restore test from offsite copy
+
+Run on sumo-jkt with host-local `.pgpass`/env credentials (never password argv)
+and `R2_STORAGE_MODE=live`; it downloads the latest encrypted dump into a
+`umask 077` temporary directory, decrypts with the age identity, restores into a
+scratch database whose name contains `restore_test`, verifies row counts, drops
+the scratch database, and deletes temporary files:
+
+```bash
+set -a; . /home/ubuntu/loker-backup.env; set +a
+cd /opt/loker-repo/python
+R2_STORAGE_MODE=live uv run --frozen python -m loker_ai.offsite_backup \
+  restore-test --database loker_app --scratch-database loker_app_restore_test \
+  --verify-sql 'SELECT count(*) FROM app.users;'
+# Repeat for loker_app_staging (scratch loker_app_staging_restore_test) and
+# optionally loker (verify a gold table). Verify no scratch DB remains:
+psql -h 127.0.0.1 -p 5433 -U postgres -d postgres -Atc \
+  "SELECT datname FROM pg_database WHERE datname LIKE '%restore_test';"
+```
+
+The CLI refuses live database names (`loker_app`, `loker_app_staging`, `loker`)
+as scratch targets and does not restore over production. Record only the
+counts/success in the change/issue; never paste dump contents or secrets.
+Rotate R2/age credentials per [`../env-inventory.md`](../env-inventory.md) if
+exposed.
 
 ## Safety rules
 

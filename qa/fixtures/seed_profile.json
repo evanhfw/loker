@@ -1,0 +1,301 @@
+{
+  "description": "Synthetic seeded profile used by AI evals and local/staging e2e smoke. No real personal data.",
+  "user": {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "email": "test.user@example.invalid",
+    "display_name": "Test User",
+    "locale": "en",
+    "email_verified": true,
+    "created_at": "2026-12-01T08:00:00Z"
+  },
+  "profile": {
+    "user_id": "11111111-1111-4111-8111-111111111111",
+    "full_name": "Test User",
+    "headline": "Backend Engineer",
+    "phone": null,
+    "location": "Jakarta",
+    "portfolio_url": null,
+    "linkedin_url": null,
+    "summary": "Backend engineer with 5 years building reliable APIs for job platforms.",
+    "skills": ["Go", "Python", "PostgreSQL", "Docker", "English"],
+    "years_experience": 5,
+    "onboarding_completed_at": null,
+    "version": 1,
+    "created_at": "2026-12-01T08:00:00Z",
+    "updated_at": "2026-12-01T08:00:00Z"
+  },
+  "preferences": {
+    "user_id": "11111111-1111-4111-8111-111111111111",
+    "preferred_functions": ["Data Analyst", "Backend Engineer", "Data Engineer"],
+    "role_families": ["data_ai"],
+    "preferred_location": "Jakarta",
+    "work_setups": ["hybrid"],
+    "preferred_level": "mid",
+    "skills": ["Go", "Python", "SQL", "PostgreSQL", "Docker"],
+    "min_salary": null,
+    "salary_currency": "IDR",
+    "daily_picks_cadence": "daily",
+    "email_reminders": true,
+    "version": 1,
+    "created_at": "2026-12-01T08:00:00Z",
+    "updated_at": "2026-12-01T08:00:00Z"
+  },
+  "facts": [
+    {
+      "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+      "kind": "experience",
+      "organization": "Example Corp",
+      "title": "Senior Backend Engineer",
+      "location": "Jakarta",
+      "start_date": "2020-01-01",
+      "end_date": null,
+      "is_current": true,
+      "bullets": [
+        "Built Go and Python services for job matching.",
+        "Improved API latency by 40 percent."
+      ],
+      "skills": ["Go", "Python", "PostgreSQL", "Docker"],
+      "source_cv_id": "22222222-2222-4222-8222-222222222222",
+      "source": "cv",
+      "verified": true,
+      "verified_at": "2026-12-12T08:00:00Z",
+      "metadata": {},
+      "version": 1,
+      "created_at": "2026-12-12T08:00:00Z",
+      "updated_at": "2026-12-12T08:00:00Z"
+    },
+    {
+      "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+      "kind": "education",
+      "organization": "Example University",
+      "title": "Bachelor of Computer Science",
+      "location": null,
+      "start_date": "2014-01-01",
+      "end_date": "2018-01-01",
+      "is_current": false,
+      "bullets": [],
+      "skills": [],
+      "source_cv_id": "22222222-2222-4222-8222-222222222222",
+      "source": "cv",
+      "verified": true,
+      "verified_at": "2026-12-12T08:00:00Z",
+      "metadata": {},
+      "version": 1,
+      "created_at": "2026-12-12T08:00:00Z",
+      "updated_at": "2026-12-12T08:00:00Z"
+    },
+    {
+      "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
+      "kind": "certification",
+      "organization": null,
+      "title": "AWS Certified Developer - Associate",
+      "location": null,
+      "start_date": "2022-01-01",
+      "end_date": null,
+      "is_current": false,
+      "bullets": [],
+      "skills": [],
+      "source_cv_id": "22222222-2222-4222-8222-222222222222",
+      "source": "cv",
+      "verified": true,
+      "verified_at": "2026-12-12T08:00:00Z",
+      "metadata": {},
+      "version": 1,
+      "created_at": "2026-12-12T08:00:00Z",
+      "updated_at": "2026-12-12T08:00:00Z"
+    },
+    {
+      "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4",
+      "kind": "skill",
+      "organization": null,
+      "title": "Go",
+      "location": null,
+      "start_date": null,
+      "end_date": null,
+      "is_current": false,
+      "bullets": [],
+      "skills": ["Go", "Python", "PostgreSQL", "Docker", "English"],
+      "source_cv_id": "22222222-2222-4222-8222-222222222222",
+      "source": "cv",
+      "verified": true,
+      "verified_at": "2026-12-12T08:00:00Z",
+      "metadata": {},
+      "version": 1,
+      "created_at": "2026-12-12T08:00:00Z",
+      "updated_at": "2026-12-12T08:00:00Z"
+    }
+  ],
+  "proposal": {
+    "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1",
+    "source_cv_id": "22222222-2222-4222-8222-222222222222",
+    "parser_version": "rules-v1",
+    "kind": "experience",
+    "organization": "Example Corp",
+    "title": "Senior Backend Engineer",
+    "location": "Jakarta",
+    "start_date": "2020-01-01",
+    "end_date": null,
+    "is_current": true,
+    "bullets": [
+      "Built Go and Python services for job matching.",
+      "Improved API latency by 40 percent."
+    ],
+    "skills": ["Go", "Python", "PostgreSQL", "Docker"],
+    "source_snippet": "Senior Backend Engineer | Example Corp | Jakarta Jan 2020 - Present - Built Go and Python services for job matching. - Improved API latency by 40 percent.",
+    "confidence": 0.85,
+    "status": "pending",
+    "fact_bank_item_id": null,
+    "reviewed_at": null,
+    "created_at": "2026-12-12T08:00:00Z",
+    "updated_at": "2026-12-12T08:00:00Z"
+  },
+  "cv": {
+    "id": "22222222-2222-4222-8222-222222222222",
+    "file_name": "synthetic-test-user-cv.pdf",
+    "role_tag": null,
+    "mime_type": "application/pdf",
+    "size_bytes": 1200,
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "r2_object_key": null,
+    "status": "uploaded",
+    "parse_error": null,
+    "include_in_ai_memory": true,
+    "uploaded_at": "2026-12-12T08:00:00Z",
+    "parsed_at": null,
+    "deleted_at": null,
+    "version": 1,
+    "created_at": "2026-12-12T08:00:00Z",
+    "updated_at": "2026-12-12T08:00:00Z"
+  },
+  "daily_picks": {
+    "pick_date": "2026-12-20",
+    "timezone": "Asia/Jakarta",
+    "items": [
+      {
+        "id": "cccccccc-cccc-4ccc-8ccc-ccccccccccc1",
+        "job_key": 1,
+        "pick_date": "2026-12-20",
+        "rank": 1,
+        "reason": "Skills: sql, python; Role: Data Analyst; Location: Jakarta; Level: entry",
+        "matched_skills": ["sql", "python"],
+        "why": {
+          "skills": ["sql", "python"],
+          "role": "Data Analyst",
+          "location": "Jakarta",
+          "level": "entry"
+        },
+        "status": "new",
+        "dismissed_reason": null,
+        "job_snapshot": {
+          "job_key": 1,
+          "slug": "data-analyst-flip-1",
+          "title": "Data Analyst",
+          "company": "Flip",
+          "location": "Jakarta",
+          "work_arrangement": "hybrid",
+          "employment_type": "full_time",
+          "salary_display": "IDR 10,000,000 - 15,000,000",
+          "summary": "Data Analyst at Flip. Hybrid full-time role in Jakarta, listed via glints.",
+          "skill_tags": ["sql", "python", "bigquery", "looker studio"]
+        },
+        "viewed_at": null,
+        "dismissed_at": null,
+        "expires_at": "2026-12-27T00:00:00Z",
+        "created_at": "2026-12-20T01:00:00Z",
+        "updated_at": "2026-12-20T01:00:00Z"
+      },
+      {
+        "id": "cccccccc-cccc-4ccc-8ccc-ccccccccccc2",
+        "job_key": 2,
+        "pick_date": "2026-12-20",
+        "rank": 2,
+        "reason": "Skills: sql, aml; Role: Risk Analyst; Location: Jakarta",
+        "matched_skills": ["sql", "aml"],
+        "why": {
+          "skills": ["sql", "aml"],
+          "role": "Risk Analyst",
+          "location": "Jakarta"
+        },
+        "status": "new",
+        "dismissed_reason": null,
+        "job_snapshot": {
+          "job_key": 2,
+          "slug": "senior-risk-analyst-bank-jago-2",
+          "title": "Senior Risk Analyst",
+          "company": "Bank Jago",
+          "location": "Jakarta",
+          "work_arrangement": "remote",
+          "employment_type": "full_time",
+          "salary_display": "IDR 18,000,000 - 25,000,000",
+          "summary": "Senior Risk Analyst at Bank Jago. Remote full-time role in Jakarta, listed via linkedin.",
+          "skill_tags": ["sql", "aml", "risk modeling"]
+        },
+        "viewed_at": null,
+        "dismissed_at": null,
+        "expires_at": "2026-12-27T00:00:00Z",
+        "created_at": "2026-12-20T01:00:00Z",
+        "updated_at": "2026-12-20T01:00:00Z"
+      }
+    ],
+    "total": 2,
+    "unreviewed_count": 2,
+    "reviewed": false
+  },
+  "tailored_resume": {
+    "id": "dddddddd-dddd-4ddd-8ddd-ddddddddddd1",
+    "job_key": 1,
+    "job_snapshot": {
+      "title": "Data Analyst",
+      "company": "Flip",
+      "location": "Jakarta"
+    },
+    "custom_jd": null,
+    "target_title": "Data Analyst",
+    "content": {
+      "headline": "Backend Engineer",
+      "summary": "Backend engineer with 5 years building reliable APIs for job platforms.",
+      "bullets": [
+        "Built Go and Python services for job matching.",
+        "Improved API latency by 40 percent."
+      ]
+    },
+    "fact_check": {
+      "supported": true,
+      "fact_ids": ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"]
+    },
+    "status": "approved",
+    "approved_at": "2026-12-20T02:00:00Z",
+    "version": 1,
+    "created_at": "2026-12-20T02:00:00Z",
+    "updated_at": "2026-12-20T02:00:00Z"
+  },
+  "application": {
+    "id": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1",
+    "job_key": 1,
+    "job_snapshot": {
+      "title": "Data Analyst",
+      "company": "Flip",
+      "location": "Jakarta",
+      "apply_url": "https://flip.id/careers/data-analyst-1"
+    },
+    "stage": "resume_ready",
+    "tailored_resume_id": "dddddddd-dddd-4ddd-8ddd-ddddddddddd1",
+    "cover_letter_id": null,
+    "note": "Synthetic tracker note.",
+    "applied_at": null,
+    "next_follow_up_at": null,
+    "version": 1,
+    "created_at": "2026-12-20T02:00:00Z",
+    "updated_at": "2026-12-20T02:00:00Z"
+  },
+  "application_event": {
+    "id": "ffffffff-ffff-4fff-8fff-fffffffffff1",
+    "application_id": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1",
+    "kind": "created",
+    "from_stage": null,
+    "to_stage": "resume_ready",
+    "note": null,
+    "metadata": {},
+    "created_at": "2026-12-20T02:00:00Z"
+  }
+}

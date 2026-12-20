@@ -9,17 +9,21 @@ INSERT_SQL = """
 INSERT INTO silver.job (
   source, external_id, canonical_url, title, title_norm, company, company_norm,
   city_bucket, dedupe_sig, location, work_type, salary_text, extra, description,
+  summary, skill_tags, level, company_domain, company_logo_url, company_verified,
   posted_at, expires_at, apply_url, salary_min, salary_max, salary_currency,
   work_arrangement, employment_type, role_family, location_focus, is_remote, fresh_flag,
-  score, eligible, reject_reason, first_seen, last_seen, last_verified_at, status, content_hash
+  score, eligible, reject_reason, first_seen, last_seen, last_verified_at, last_checked_at,
+  status, content_hash
 ) VALUES (
   %(source)s, %(external_id)s, %(canonical_url)s, %(title)s, %(title_norm)s, %(company)s,
   %(company_norm)s, %(city_bucket)s, %(dedupe_sig)s, %(location)s, %(work_type)s,
-  %(salary_text)s, %(extra)s, %(description)s, %(posted_at)s, %(expires_at)s,
+  %(salary_text)s, %(extra)s, %(description)s, %(summary)s, %(skill_tags)s, %(level)s,
+  %(company_domain)s, %(company_logo_url)s, %(company_verified)s,
+  %(posted_at)s, %(expires_at)s,
   %(apply_url)s, %(salary_min)s, %(salary_max)s, %(salary_currency)s,
   %(work_arrangement)s, %(employment_type)s, %(role_family)s,
   %(location_focus)s, %(is_remote)s, %(fresh_flag)s, %(score)s, %(eligible)s,
-  %(reject_reason)s, %(first_seen)s, %(last_seen)s, now(), 'active', %(content_hash)s
+  %(reject_reason)s, %(first_seen)s, %(last_seen)s, now(), now(), 'active', %(content_hash)s
 )
 RETURNING job_key
 """
@@ -40,6 +44,13 @@ UPDATE silver.job SET
   salary_text = %(salary_text)s,
   extra = %(extra)s,
   description = COALESCE(%(description)s, silver.job.description),
+  summary = COALESCE(%(summary)s, silver.job.summary),
+  skill_tags = CASE WHEN cardinality(%(skill_tags)s) > 0
+    THEN %(skill_tags)s ELSE silver.job.skill_tags END,
+  level = COALESCE(%(level)s, silver.job.level),
+  company_domain = COALESCE(%(company_domain)s, silver.job.company_domain),
+  company_logo_url = COALESCE(%(company_logo_url)s, silver.job.company_logo_url),
+  company_verified = silver.job.company_verified OR %(company_verified)s,
   posted_at = COALESCE(%(posted_at)s, silver.job.posted_at),
   expires_at = COALESCE(%(expires_at)s, silver.job.expires_at),
   apply_url = COALESCE(%(apply_url)s, silver.job.apply_url),
@@ -57,7 +68,10 @@ UPDATE silver.job SET
   reject_reason = %(reject_reason)s,
   last_seen = GREATEST(silver.job.last_seen, %(last_seen)s),
   last_verified_at = now(),
+  last_checked_at = now(),
   status = 'active',
+  status_reason = NULL,
+  closed_at = NULL,
   content_hash = %(content_hash)s
 WHERE job_key = %(job_key)s
 """
@@ -83,15 +97,6 @@ def _dt_opt(value):
         return None
 
 
-def _int_opt(value):
-    if value in (None, ""):
-        return None
-    try:
-        return int(float(value))
-    except Exception:
-        return None
-
-
 def upsert_job(conn, rec: dict, evcfg: dict, bonus: int = 0, first_seen=None,
                last_seen=None, query_id: str | None = None):
     """Return (job_key, inserted, eligible). Select-then-update/insert supaya aman
@@ -106,6 +111,10 @@ def upsert_job(conn, rec: dict, evcfg: dict, bonus: int = 0, first_seen=None,
         raise ValueError("record tanpa source/title/url")
 
     ev = evaluate(rec, evcfg)
+    raw_tags = rec.get("skill_tags") or []
+    if not isinstance(raw_tags, (list, tuple)):
+        raw_tags = [raw_tags]
+    skill_tags = [s_(tag) for tag in raw_tags if s_(tag)]
     params = {
         "source": source,
         "external_id": ext,
@@ -121,14 +130,20 @@ def upsert_job(conn, rec: dict, evcfg: dict, bonus: int = 0, first_seen=None,
         "salary_text": ev["salary_text"],
         "extra": ev["extra"],
         "description": (s_(rec.get("description")) or None),
+        "summary": (s_(rec.get("summary")) or None),
+        "skill_tags": skill_tags,
+        "level": (s_(rec.get("level")) or None),
+        "company_domain": (s_(rec.get("company_domain")) or None),
+        "company_logo_url": (s_(rec.get("company_logo_url")) or None),
+        "company_verified": bool(rec.get("company_verified", False)),
         "posted_at": rec.get("posted_at"),
         "expires_at": _dt_opt(rec.get("expires_at")),
         "apply_url": (s_(rec.get("apply_url")) or None),
-        "salary_min": _int_opt(rec.get("salary_min")),
-        "salary_max": _int_opt(rec.get("salary_max")),
-        "salary_currency": (s_(rec.get("salary_currency")) or None),
-        "work_arrangement": (s_(rec.get("work_arrangement")) or None),
-        "employment_type": (s_(rec.get("employment_type")) or None),
+        "salary_min": ev.get("salary_min"),
+        "salary_max": ev.get("salary_max"),
+        "salary_currency": ev.get("salary_currency"),
+        "work_arrangement": ev.get("work_arrangement"),
+        "employment_type": ev.get("employment_type"),
         "role_family": ev["role_family"],
         "location_focus": ev["location_focus"],
         "is_remote": ev["is_remote"],
