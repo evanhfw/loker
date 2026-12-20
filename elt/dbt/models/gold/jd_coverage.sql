@@ -9,7 +9,7 @@ with base as (
     c.detail_strategy,
     c.detail_blocked_reason
   from {{ source('silver', 'job') }} j
-  left join {{ source('config', 'source') }} c on c.source = j.source
+  join {{ source('config', 'source') }} c on c.source = j.source
 )
 select
   source,

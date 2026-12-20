@@ -13,6 +13,17 @@ models:
         data_tests: [not_null, unique]
       - name: url
         data_tests: [not_null]
+  - name: public_job_tombstone
+    description: >
+      Closed/stale/expired lookup for the public detail banner; never used for
+      list/search results. Contains no raw JD text.
+    columns:
+      - name: job_key
+        data_tests: [not_null, unique]
+      - name: slug
+        data_tests: [not_null, unique]
+      - name: status
+        data_tests: [not_null]
   - name: source_funnel
     columns:
       - name: source
@@ -29,6 +40,17 @@ models:
     columns:
       - name: source
         data_tests: [not_null, unique]
+      - name: stale_jobs
+        data_tests: [not_null]
+  - name: source_yield
+    description: Daily source yield trend (fetched/parsed/new/kept) from completed ingest runs.
+    columns:
+      - name: run_day
+        data_tests: [not_null]
+      - name: source
+        data_tests: [not_null]
+      - name: parsed
+        data_tests: [not_null]
   - name: public_job
     description: >
       Safe public job contract. Includes only active, fresh rows deduplicated

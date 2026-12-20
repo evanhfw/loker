@@ -1,17 +1,18 @@
 # TODO — Loker pipeline + public AI job-finding app (v3)
 
-Status: 19 Des 2026 (disinkronkan dengan kondisi pipeline). **Portfolio project** — legal/ToS
+Status: 19 Des 2026 (disinkronkan dengan kondisi pipeline + issue #29 housekeeping). **Portfolio project** — legal/ToS
 bukan blocker; **embedding pakai OVMS z6** (`OpenVINO/Qwen3-Embedding-0.6B-int8-ov`);
 detail-page adapter untuk semua sumber aktif. Pipeline data v1 sudah live.
 
 ## Snapshot sekarang (19 Des 2026)
 
-- **39 sumber aktif** di `config/sources.yaml` (11 lama + 28 baru); **331 query** di `config.query`.
+- **40 sumber aktif** di `config/sources.yaml` (11 lama + 28 baru + `hn_whoishiring` issue #29);
+  **358 query** di `config.query` (LinkedIn 21 keyword & JobStreet 14 path dirotasi shard 7 hari).
 - **silver.job**: 4.975 total · 3.266 active · **493 eligible active** · 224 stale · 1.472 zombie · 13 closed.
 - **description**: 1.172 active ber-JD (eligible: **291/493**, sisa **202** tanpa JD).
   Sumber yang sudah punya description: amartha, techinasia, ajaib, dana, goto, disnakerja,
   linkedin, lokerid, grab, traveloka, bca, karircom, glints, kalibrr, dealls, kitalulus,
-  deloitte, ey.
+  deloitte, ey, hn_whoishiring.
 - **Kolom baru** (migration 0003): `last_verified_at` (4.975 terisi), `expires_at` (78),
   `apply_url` (7), `salary_min/max/currency` (59), `work_arrangement` (2),
   `employment_type` (117). Status `stale` aktif di constraint.
@@ -32,12 +33,12 @@ detail-page adapter untuk semua sumber aktif. Pipeline data v1 sudah live.
 - [x] DB `loker` di `pg-shared`: schema `config` / `bronze` / `silver` / `gold` / `ops`
 - [x] Repo monorepo `evanhfw/loker` (`elt/`); old private `evanhfw/loker-pipeline` marked legacy/rollback-only
 - [x] Cutover runtime z6: systemd units + CLI virtualenv in `~/developer/personal/loker/elt`; host env unchanged
-- [x] Adapter **39 sumber aktif** (19 Des 2026): 11 lama (glints, kalibrr, dealls, talentics,
+- [x] Adapter **40 sumber aktif** (19 Des 2026): 11 lama (glints, kalibrr, dealls, talentics,
       pwc, ey, kpmg, deloitte, remotive, linkedin, jobstreet) + 28 baru:
       lokerid, disnakerja, karirhub, maganghub, kitalulus, 13 Workday CWS (accenture,
       pwc_campus, tiket, ntt, mufg, dbs, uob, mastercard, glencore, astrazeneca, erm, jd, bdx),
       grab (SmartRecruiters), amartha + ajaib (Workable), dana, traveloka, goto (Lever),
-      blibli, bca, karircom, techinasia
+      blibli, bca, karircom, techinasia + `hn_whoishiring` (issue #29, fixture + offline test)
 - [x] Description dari API sudah tersedia: disnakerja, amartha/ajaib (Workable), dana, goto,
       techinasia; LinkedIn lewat `enrich` (bertahap)
 - [x] Enrichment LinkedIn (awal P0.1): CLI `loker-pipeline enrich --source linkedin`
@@ -218,30 +219,43 @@ detail-page adapter untuk semua sumber aktif. Pipeline data v1 sudah live.
 - [ ] Skill gap roadmap; statistik publik/SEO
 - [ ] ML reranker / auto-tuning bobot (jangan sebelum ada data feedback)
 
-## Backlog sumber & coverage (sisa; jangan dikerjakan sebelum beta)
+## Backlog sumber & coverage (issue #29 selesai; adapters blocked didokumentasikan)
 
 - [x] 28 sumber baru masuk 19 Des 2026 (lihat "Selesai"): termasuk disnakerja, karirhub,
       maganghub, bca, techinasia, karircom, lokerid, kitalulus, 13 Workday CWS, grab,
       amartha/ajaib, dana, traveloka, goto, blibli
-- [ ] Sisa belum/blocked: `bi.go.id/id/karier` & `lps.go.id/karier` (pengumuman/periodik),
-      `rekrutmenbersama.fhcibumn.id` (timeout; batch seasonal), `sscasn.bkn.go.id` (landing;
-      seasonal), `ekrut` (SPA; butuh auth/reverse API), `wantedly` (Cloudflare 503),
-      HN Who's Hiring (belum dicek)
-- [ ] Perluas cakupan LinkedIn (5 keyword → rotation) & JobStreet (4 path)
+- [x] Evaluasi seasonal/blocked sources + alasan keputusan di
+      [`docs/source-evaluation.md`](../docs/source-evaluation.md): HN Who's Hiring **ditambahkan**
+      (`hn_whoishiring`, public Algolia API, fixture + test); BI/LPS (pengumuman periodik),
+      FHCI BUMN (timeout/batch seasonal), SSCASN (landing/SPA seasonal), Ekrut (SPA/auth/reverse
+      API), Wantedly (Cloudflare 503) tetap blocked/deferred dengan alasan terdokumentasi.
+- [x] Perluas cakupan LinkedIn (5 keyword → rotasi 21 keyword, 3/hari × 2 halaman) & JobStreet
+      (4 → 14 path, 2/hari) via `rotate: true`/shard mingguan di `queries.yaml`.
 - [x] 5 remote board low-yield dihapus dari config: RemoteOK, Himalayas, Jobicy, Arbeitnow,
       WeWorkRemotely (historical silver rows tetap ada → zombie)
 - [ ] Kandidat buang/rotate sumber lain setelah beta (mis. Remotive, atau source yield 0
-      seperti jd) — bukan sekarang
+      seperti jd) — pantau `gold.source_quality`/dashboard source yield sebelum menghapus
 - [ ] Perluas taxonomy/lokasi untuk publik (di luar selera Evan)
 
-## Housekeeping (pasca-launch, tidak memblokir)
+## Housekeeping (issue #29; manual/reversible, tidak masuk nightly)
 
-- [ ] Bersihkan `silver.ingest_error` (84) + `ops.alert_log` (2) sisa uji pra-fix
-- [ ] Isi `bronze.fetch.parse_ok` untuk request sweep (45 null)
-- [ ] Hapus `ops.legacy_seen` (1.876) setelah yakin tidak dibutuhkan; retensi manifest
-      `bronze.fetch` > 180 hari
-- [ ] Audit lineage `job_query_hit` (3.394 baris untuk 4.975 job; cek legacy 1.889 tanpa query_id)
-- [ ] Rapikan normalisasi `work_type` + parse salary sumber lain
+- [x] CLI `loker-pipeline housekeeping [--apply]` + migration `0008_housekeeping.sql`:
+      audit/apply `silver.ingest_error` (84) + `ops.alert_log` (2) residue, backfill
+      `bronze.fetch.parse_ok` sweep (45 null), purge `ops.legacy_seen` (1.876) + manifest
+      `bronze.fetch` >180 hari; semua delete/update dibackup ke `ops.housekeeping_backup`
+      dan dicatat di `ops.housekeeping_log` — lihat [`docs/housekeeping.md`](../docs/housekeeping.md).
+      Audit live di host via `cd elt && uv run loker-pipeline housekeeping [--apply]`.
+- [x] Audit lineage `job_query_hit` (3.394 baris untuk 4.975 job; cek legacy 1.889 tanpa
+      query_id), legacy materialized relations, dan retensi >180 hari tersedia di output
+      `housekeeping` (audit-only, tidak ada drop/delete otomatis untuk lineage/relasi legacy).
+- [x] Normalisasi `work_type`/`work_arrangement`/`employment_type` + parse salary lintas
+      sumber (`normalize.parse_salary`, diterapkan di adapter/evaluate/enrich; test di
+      `test_normalize.py`).
+- [x] Dashboard data quality `observability/grafana/dashboards/loker-pipeline.json`:
+      description coverage baseline+trend, status mix (`stale_jobs`), duplicate clusters,
+      source yield trend+summary; alert `source_yield_drop` ditambahkan di `alerts.py`
+      (plus `jd_coverage_low`/`jd_coverage_drop` yang sudah ada). Baseline snapshot 19 Des:
+      eligible 291/493, active 1.172/3.266.
 
 ---
 
@@ -254,7 +268,7 @@ detail-page adapter untuk semua sumber aktif. Pipeline data v1 sudah live.
 3. Embedding: **OVMS z6 `OpenVINO/Qwen3-Embedding-0.6B-int8-ov`** (1024-dim, GPU,
    `127.0.0.1:18000/v1/embeddings`); vektor disimpan di **pgvector Postgres `sumo-jkt`**;
    data publik di-sync batch dari z6, bukan query tunnel ke z6.
-4. **Detail-page adapter untuk semua sumber aktif (39)** — remote board tinggal Remotive weekly.
+4. **Detail-page adapter untuk semua sumber aktif (40)** — remote board tinggal Remotive weekly.
 5. CV: data layer multi-tenant baru (`user_profile`, `fact_bank_item`, `tailored_resume`,
    `llm_usage`), reuse template visual resume.ehw.my.id; CV tailor masuk MVP.
 

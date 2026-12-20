@@ -28,6 +28,7 @@ with clustered as (
     j.score,
     j.eligible,
     j.summary,
+    j.description,
     j.skill_tags,
     j.level,
     j.company_domain,
@@ -121,7 +122,15 @@ normalized as (
       when r.title ~* '(^|[^a-z])(senior|sr\.?)([^a-z]|$)' then 'senior'
       when r.title ~* '(^|[^a-z])(lead|principal|staff|head|manager|director)([^a-z]|$)' then 'lead'
       else null
-    end as normalized_level
+    end as normalized_level,
+    case
+      when nullif(btrim(r.summary), '') is not null
+        and not (
+          length(btrim(coalesce(r.description, ''))) >= 20
+          and position(lower(btrim(r.description)) in lower(btrim(r.summary))) > 0
+        )
+        then btrim(r.summary)
+    end as safe_summary
   from ranked r
   where r.rn = 1
 )
@@ -177,7 +186,7 @@ select
   nullif(btrim(n.role_family), '') as role_family,
   nullif(btrim(n.normalized_level), '') as level,
   coalesce(
-    nullif(btrim(n.summary), ''),
+    n.safe_summary,
     btrim(n.title) || ' at ' || btrim(n.company) || '. ' ||
     initcap(replace(n.normalized_work_arrangement, '_', ' ')) || ' ' ||
     replace(n.normalized_employment_type, '_', ' ') || ' role in ' ||

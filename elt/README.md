@@ -8,7 +8,7 @@ Lihat `loker_fetch.py` lama (`~/.hermes/profiles/loker/scripts/loker_fetch_legac
 ## Arsitektur
 
 ```
-sumber (39 aktif: portal Indonesia, Workday CWS, Lever/Workable/SmartRecruiters, Algolia/Tech in Asia, LinkedIn, JobStreet)
+sumber (40 aktif: portal Indonesia, Workday CWS, Lever/Workable/SmartRecruiters, Algolia/Tech in Asia, HN Who's Hiring, LinkedIn, JobStreet)
         │  loker-pipeline digest / nightly
         ▼
   Fetcher (rate limit + jitter + circuit breaker 429)
@@ -45,9 +45,12 @@ lihat [`docs/public-job-contract.md`](../docs/public-job-contract.md) dan
 [`docs/database.md`](../docs/database.md)).
 Env/DSN: `~/.config/loker-pipeline/env` (host-local, mode 600, tidak di-commit; berisi `LOKER_PG_*`,
 `LOKER_WEB_PASSWORD`, `LOKER_VECTORS_DSN`, `OVMS_MODEL`, `OVMS_MODEL_VERSION`,
-`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SSL_CERT_FILE`). Tidak ada
+`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TIA_ALGOLIA_APP_ID`, `TIA_ALGOLIA_API_KEY`,
+`SSL_CERT_FILE`). Unit systemd user memuat file ini lewat
+`EnvironmentFile=%h/.config/loker-pipeline/env` (mode 600). Tidak ada
 `.env`, `dbt/.user.yml`, `dbt/target`, atau `dbt/logs` yang disimpan di repo; handling secret
-`pg-shared` tidak berubah.
+`pg-shared` tidak berubah. `TIA_ALGOLIA_API_KEY` hanya host-side/server-side; jangan taruh di
+`web/`/`app/` atau commit, dan key search-only browser (jika ada) harus terpisah tanpa hak admin.
 
 Schema:
 - `config`: `source` (termasuk `detail_strategy` + `detail_blocked_reason`), `query`, `taxonomy`,
@@ -75,32 +78,45 @@ Schema:
   `gold.grant_public_job_read()` / `gold.protect_job_private()`)
 - Migration `0006_jd_enrichment.sql`: strategi detail + snapshot coverage; migration
   `0007_jd_extract.sql`: cache extractor `silver.job_extract` (keyed by `content_hash`)
+- `gold.source_yield`: tren yield harian per source dari `ops.run_query_stat` + `ops.run`
+  (fetched/parsed/new/kept/error_queries); `gold.job_freshness` menyertakan `stale_jobs`.
+- Migration `0008_housekeeping.sql`: `ops.housekeeping_backup` (JSONB backup per row),
+  `ops.housekeeping_log`, index retensi (`bronze.fetch.requested_at`,
+  `silver.ingest_error.at`, `ops.alert_log.at`).
 - `ops`: `run`, `run_query_stat`, `session`, `session_emit` (penanda emitted), `session_verdict`,
-  `verdict_raw`, `legacy_seen`, `alert_log`, `jd_coverage_snapshot` (riwayat coverage untuk alert drop)
+  `verdict_raw`, `legacy_seen`, `alert_log`, `jd_coverage_snapshot` (riwayat coverage untuk alert drop),
+  `housekeeping_backup`, `housekeeping_log`
 
 ## Config (`config/`)
 
-- `sources.yaml` — **39 sumber aktif** (19 Des 2026): 11 lama (glints, kalibrr, dealls,
+- `sources.yaml` — **40 sumber aktif** (19 Des 2026, issue #29): 11 lama (glints, kalibrr, dealls,
   talentics, pwc, ey, kpmg, deloitte, remotive, linkedin, jobstreet) + 28 baru:
   `lokerid`, `disnakerja`, `karirhub`, `maganghub`, `kitalulus`, 13 Workday CWS (`accenture`,
   `pwc_campus`, `tiket`, `ntt`, `mufg`, `dbs`, `uob`, `mastercard`, `glencore`,
   `astrazeneca`, `erm`, `jd`, `bdx`), `grab` (SmartRecruiters), `amartha` + `ajaib`
-  (Workable), `dana`, `traveloka`, `goto` (Lever), `blibli`, `bca`, `karircom`, `techinasia`.
+  (Workable), `dana`, `traveloka`, `goto` (Lever), `blibli`, `bca`, `karircom`, `techinasia`,
+  plus `hn_whoishiring` (HN Who's Hiring via public Algolia API; fixture + offline test).
   Adapter: per-source (`lokerid`, `disnakerja`, `karirhub`, `maganghub`, `kitalulus`, `dana`,
-  `traveloka`, `blibli`, `bca`, `karircom`, `techinasia`), generic `workday_cxs`,
-  `smartrecruiters`, `workable`, `lever`.
+  `traveloka`, `blibli`, `bca`, `karircom`, `techinasia`, `hn_whoishiring`), generic
+  `workday_cxs`, `smartrecruiters`, `workable`, `lever`.
   `jd` tetap dijadwalkan meski yield lolos filter 0; `uob`/`jd` dibatasi 10 halaman.
-  Description tersedia: disnakerja, workable (amartha/ajaib), dana, goto, techinasia;
-  karircom/bca/maganghub/blibli/lokerid/Workday/Grab/Traveloka belum.
+  Description tersedia: disnakerja, workable (amartha/ajaib), dana, goto, techinasia,
+  hn_whoishiring; karircom/bca/maganghub/blibli/lokerid/Workday/Grab/Traveloka belum.
   catatan: 5 remote board low-yield sudah tidak ada (RemoteOK, Himalayas, Jobicy, Arbeitnow,
   WeWorkRemotely dihapus sebelumnya; Remotive masih weekly). LinkedIn `rate_rps: 0.03`.
-  Disabled source tidak dipakai; adapter lama tetap ada di kode.
+  Disabled source tidak dipakai; adapter lama tetap ada di kode. Evaluasi sumber
+  seasonal/blocked (BI/LPS, FHCI BUMN, SSCASN, Ekrut, Wantedly, HN Who's Hiring) dan
+  alasan keputusan ada di [`docs/source-evaluation.md`](../docs/source-evaluation.md).
 - `taxonomy.yaml` — 4 family (`data_ai`, `risk_aml`, `programs`, `finance_audit`), title rules
   noise/block/boost, lokasi city/district/special.
 - `queries.yaml` — expansion query: `discovery` (08:00: keyword lama + `lokerid` &
   `disnakerja` 11 keyword masing-masing), `weekly` (Remotive, Minggu), `nightly`
   (semua term taxonomy di-shard 7 hari untuk glints/kalibrr/dealls/talentics + LinkedIn
-  5 keyword × 2 halaman + JobStreet 4 path + `sources:` 26 query non-keyword/API/ATS).
+  21 keyword dirotasi 3/hari × 2 halaman + JobStreet 14 path dirotasi 2/hari + `sources:`
+  27 query non-keyword/API/ATS termasuk `hn_whoishiring`; total 358 query).
+  Rotasi LinkedIn/JobStreet memakai `rotate: true` di `queries.yaml` sehingga tiap
+  keyword/path punya `shard` hari; keyword lama tetap tercakup tiap minggu tanpa menambah
+  beban request per malam.
 
 Ubah config = edit YAML, lalu jalankan `uv run loker-pipeline config-sync` (otomatis juga di
 digest/nightly). Jangan edit tabel `config.*` manual.
@@ -128,6 +144,12 @@ digest/nightly). Jangan edit tabel `config.*` manual.
   rerun tidak membuat duplikat, `content_hash` ikut diperbarui saat description berubah, dan
   404/410 menutup baris. Detail yang tetap gagal punya fallback manual:
   `loker-pipeline manual-jd --job-key <id> --file -`.
+- Normalisasi lintas sumber (`loker_pipeline.normalize`): `work_type` mentah tetap disimpan,
+  tetapi `work_arrangement` (`remote`/`hybrid`/`onsite`), `employment_type` (`full_time`,
+  `part_time`, `contract`, `temporary`, `freelance`, `internship`) dan `salary_min/max/currency`
+  diisi saat adapter/evaluate (`parse_salary`: `Rp 7.000.000`, `Rp 10-15 juta`, `8000000-10000`
+  `IDR`, `$90k-$120k`, dan format serupa; nilai invalid/tidak jelas → null). Enrichment juga
+  menormalkan nilai update metadata; `gold.public_job` tetap memvalidasi enum/range.
 - `loker-pipeline coverage` — metrik per source (`active`/`eligible`, ber-JD, coverage ratio,
   `detail_strategy`, `detail_blocked_reason`) dan ringkasan gap; juga tersedia sebagai
   `gold.jd_coverage` untuk Grafana/monitoring. Raw JD tetap privat di backend; produk publik
@@ -138,6 +160,17 @@ digest/nightly). Jangan edit tabel `config.*` manual.
   `zombie_update` active/stale lama → `zombie`. Budget LinkedIn/JobStreet lewat env
   `LOKER_SWEEP_LINKEDIN_BUDGET` / `LOKER_SWEEP_JOBSTREET_BUDGET` (default 0: LinkedIn 0.03 rps,
   JobStreet butuh CDP).
+- **Freshness lifecycle v2 (issue #11)**: `expires_at` lewat → `closed`;
+  TTL portal 7 hari / lainnya 14 hari (`config.source.ttl_days`); `last_checked_at`,
+  `status_reason`, `closed_at` tercatat. Priority sweeper: (1) user close reports,
+  (2) active paling lama belum diverifikasi, (3) stale/zombie. Budget harian LinkedIn/
+  JobStreet disimpan di `ops.sweep_budget` (tidak pernah melebihi limit, atomic reserve),
+  circuit breaker 429 Fetcher tetap aktif; budget & hasil sweep masuk `ops.run.meta`.
+- Close report user: tabel `ops.close_report` (hash reporter, tanpa PII) + API Go/app
+  `close_report`; threshold ≥2 laporan unik atau 1 bila `last_verified_at` >3 hari →
+  `stale` + antrean priority sweep. Metrik freshness: `loker-pipeline metrics [--path]`
+  (env `LOKER_ELT_METRICS_PATH`); alert Telegram `sweep_failures`, `closed_spike`,
+  `stale_ratio_high`. Audit sampel closed: `loker-pipeline audit-closed --sample 20`.
 - Snapshot: 4.975 job · 3.266 active · 493 eligible active (291 ber-JD) · 224 stale ·
   1.472 zombie · 13 closed (11 soft-404 + 2 redirect); 1.172 active ber-description.
 
@@ -161,6 +194,8 @@ uv run loker-pipeline manual-jd --job-key 123 --file -     # fallback tempel JD 
 uv run loker-pipeline sweep --budget 20
 uv run loker-pipeline load-verdicts
 uv run loker-pipeline prune --days 21
+uv run loker-pipeline housekeeping          # audit residue/lineage/retensi (dry-run)
+uv run loker-pipeline housekeeping --apply  # backup ke ops.housekeeping_backup + cleanup
 uv run loker-pipeline check-alerts
 uv run loker-pipeline alert-test         # kirim 1 pesan Telegram test
 uv run loker-pipeline embed              # sync embedding job publik + profil -> loker_vectors (sumo)
@@ -199,7 +234,8 @@ company kosong, dan raw JD sentinel. CI menjalankan seed yang sama lalu sengaja 
 status `public_job` untuk memastikan `public_job_fresh_active` gagal (acceptance).
 Model gold: `job_cluster` (table), `public_job` (view kontrak publik), `job_private` (view
 raw JD internal), `digest_candidate`, `role_family`, `source_funnel`, `source_quality`,
-`job_freshness`, `jd_coverage`, `extraction_coverage`; tests di `models/schema.yml` + `tests/`
+`job_freshness` (termasuk `stale_jobs`), `source_yield`, `jd_coverage`, `extraction_coverage`;
+tests di `models/schema.yml` + `tests/`
 (required/URL/domain/salary/enum, freshness/TTL + status aktif/stale/closed/zombie, dedupe,
 coverage per source, raw JD boundary). Kontrak field/tipe/policy:
 [`docs/public-job-contract.md`](../docs/public-job-contract.md). dbt-postgres dipin `<1.11`
@@ -234,6 +270,16 @@ LOKER_MOCK=1 uv run pytest -q
 - Parsed description coverage: `loker-pipeline coverage`, `gold.jd_coverage`,
   `gold.extraction_coverage`, snapshot `ops.jd_coverage_snapshot` (test: `test_coverage.py`,
   `jd_coverage_valid.sql`, `assert_extraction_coverage_rates.sql`).
+- Data-quality dashboard (Grafana Postgres datasource `loker`):
+  `observability/grafana/dashboards/loker-pipeline.json` — description coverage baseline +
+  trend, status mix (`gold.job_freshness`), duplicate clusters (`gold.job_cluster`), source
+  yield trend/summary (`gold.source_yield`, `gold.source_quality`). See
+  [`docs/observability.md`](../docs/observability.md).
+- Housekeeping audit/apply: `loker-pipeline housekeeping [--apply]` + migration
+  `0008_housekeeping.sql` (backup `ops.housekeeping_backup`, log
+  `ops.housekeeping_log`); criteria/restore in [`docs/housekeeping.md`](../docs/housekeeping.md).
+  Source backlog evaluation/reasons in
+  [`docs/source-evaluation.md`](../docs/source-evaluation.md).
 - Status transitions: `run_sweep` meta (`closed`/`active`/`transient`/`soft404`/`redirect_home`),
   `stale_update`/`zombie_update` counts, `ops.run`; test: `test_sweeper.py`.
 - Source adapter errors: `silver.ingest_error` + `ops.run_query_stat.error`, diblokir/parse gagal
@@ -264,12 +310,14 @@ LOKER_MOCK=1 uv run pytest -q
 - Pipeline (Python): Telegram exception-only via `alerts.py` — `digest_failed`,
   `nightly_failed`, `parse_ok_low` (<80% request run), `source_blocked` (circuit breaker 429),
   `top5_zero` (0 listing 48 jam untuk linkedin/jobstreet/glints/kalibrr/dealls), `jd_coverage_low`
-  (eligible active coverage < target `LOKER_JD_COVERAGE_TARGET`, default 0.95), dan
+  (eligible active coverage < target `LOKER_JD_COVERAGE_TARGET`, default 0.95),
   `jd_coverage_drop` (coverage eligible per source turun ≥5pp vs snapshot sebelumnya, denominator
-  minimal 5 job). Snapshot disimpan di `ops.jd_coverage_snapshot`; dedupe per kind (beberapa jam)
-  via `ops.alert_log`. Sukses = diam.
-- Grafana: datasource `loker` (uid) + dashboard `Loker · Pipeline (bronze/silver/gold)` di folder
-  `Apps`. Sumber file di repo `~/docker/monitoring/grafana/`, deploy rsync ke
+  minimal 5 job), dan `source_yield_drop` (parsed yield per source turun ≥50% vs rata-rata 7 hari
+  sebelumnya, baseline ≥5 parsed; jendela 7 hari menghaluskan rotasi keyword). Snapshot disimpan
+  di `ops.jd_coverage_snapshot`; dedupe per kind (beberapa jam) via `ops.alert_log`. Sukses = diam.
+- Grafana: datasource `loker` (uid) + dashboard service health `Loker` + dashboard data quality
+  `Loker · Pipeline data quality` (`observability/grafana/dashboards/loker-pipeline.json`) di
+  folder `Apps`. Sumber file di repo `~/docker/monitoring/grafana/`, deploy rsync ke
   `sumo-jkt:/home/ubuntu/docker/monitoring/grafana/`. Koneksi lewat reverse SSH tunnel
   `loker-pg-tunnel.service` (z6 → jkt `127.0.0.1:5433` → z6 `127.0.0.1:5432`); password
   `LOKER_PG_PASSWORD` ada di `.env` jkt + env compose grafana.

@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { isSafeSlug } from '../../../../lib/jobs';
-import { reportClosedJob } from '../../../../lib/api';
+import { getSiteOrigin, reportClosedJob } from '../../../../lib/api';
 
 export const prerender = false;
 
@@ -33,7 +33,7 @@ export const POST: APIRoute = async ({ params, request }) => {
 
   const fallback = new URL(
     `/jobs/${encodeURIComponent(slug)}?${result.ok ? 'reported=1' : 'report_error=1'}`,
-    request.url,
+    getSiteOrigin(new URL(request.url)),
   );
   return Response.redirect(fallback, 303);
 };

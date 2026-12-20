@@ -99,6 +99,47 @@ def test_evaluate_rejections_cover_noise_block_family_and_location():
     assert remote_anywhere["eligible"] is True
 
 
+def test_salary_parsing_formats_and_invalid_values():
+    assert normalize.parse_salary("Rp 7.000.000 - 9.000.000") == {
+        "salary_min": 7_000_000, "salary_max": 9_000_000, "salary_currency": "IDR",
+    }
+    assert normalize.parse_salary("Rp8.000.000 - Rp10.000.000")["salary_max"] == 10_000_000
+    assert normalize.parse_salary("8000000-10000000 IDR")["salary_min"] == 8_000_000
+    assert normalize.parse_salary("Rp 10-15 juta") == {
+        "salary_min": 10_000_000, "salary_max": 15_000_000, "salary_currency": "IDR",
+    }
+    assert normalize.parse_salary("$90k-$120k") == {
+        "salary_min": 90_000, "salary_max": 120_000, "salary_currency": "USD",
+    }
+    assert normalize.parse_salary("Competitive") == {
+        "salary_min": None, "salary_max": None, "salary_currency": None,
+    }
+    assert normalize.parse_salary("Rp 15.000.000 - 10.000.000")["salary_min"] is None
+    assert normalize.parse_salary("")["salary_max"] is None
+
+
+def test_work_type_normalization_and_evaluate_derives_structured_fields():
+    assert normalize.normalize_work_arrangement("WFH / Hybrid") == "hybrid"
+    assert normalize.normalize_work_arrangement("On-site Jakarta") == "onsite"
+    assert normalize.normalize_work_arrangement("Remote") == "remote"
+    assert normalize.normalize_employment_type("Full-time") == "full_time"
+    assert normalize.normalize_employment_type("Contract") == "contract"
+    assert normalize.normalize_employment_type("Magang") == "internship"
+    assert normalize.normalize_employment_type("") is None
+    out = normalize.evaluate({
+        "title": "Data Analyst",
+        "company": "Example",
+        "location": "Jakarta",
+        "work_type": "Hybrid Full-time",
+        "salary_text": "Rp 10-15 juta",
+    }, _evcfg())
+    assert out["work_arrangement"] == "hybrid"
+    assert out["employment_type"] == "full_time"
+    assert out["salary_min"] == 10_000_000
+    assert out["salary_max"] == 15_000_000
+    assert out["salary_currency"] == "IDR"
+
+
 def test_content_hash_tracks_description_and_ignores_tail_past_limit():
     base = normalize.job_content_hash(
         "Data Analyst", "Example", "Jakarta", "Full time", "", "", "Build pipelines."

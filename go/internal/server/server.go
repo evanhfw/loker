@@ -145,6 +145,9 @@ func observe(deps Deps, next http.Handler) http.Handler {
 		defer span.End()
 		r = r.WithContext(ctx)
 
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)

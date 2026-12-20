@@ -20,6 +20,7 @@ sources:
       - name: run_query_stat
       - name: run
       - name: session
+      - name: close_report
   - name: bronze
     schema: bronze
     tables:

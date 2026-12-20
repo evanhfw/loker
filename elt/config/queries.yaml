@@ -22,13 +22,53 @@ nightly:
   # keyword sources di-sweep dengan seluruh term taxonomy, di-shard 7 hari
   keyword_sources: [glints, kalibrr, dealls, talentics]
   shards: [mon, tue, wed, thu, fri, sat, sun]
+  # Rotasi: keyword/path dibagi ke 7 hari (shard) supaya beban request tetap kecil.
   linkedin:
-    keywords: [AI Engineer, Data Analyst, Data Scientist, Data Engineer, Machine Learning]
+    rotate: true
+    keywords:
+      - AI Engineer
+      - Data Analyst
+      - Data Scientist
+      - Data Engineer
+      - Machine Learning
+      - Business Intelligence
+      - Risk Analyst
+      - Compliance Analyst
+      - Analytics Engineer
+      - Product Analyst
+      - Financial Analyst
+      - AML Analyst
+      - Fraud Analyst
+      - Data Governance
+      - Management Trainee
+      - Graduate Program
+      - Quantitative Analyst
+      - Credit Risk
+      - Operations Research
+      - NLP Engineer
+      - Computer Vision Engineer
     pages: 2
   jobstreet:
-    paths: [data-analyst-jobs, risk-analyst-jobs, business-analyst-jobs, finance-analyst-jobs]
+    rotate: true
+    pages: 1
+    paths:
+      - data-analyst-jobs
+      - risk-analyst-jobs
+      - business-analyst-jobs
+      - finance-analyst-jobs
+      - data-scientist-jobs
+      - data-engineer-jobs
+      - machine-learning-jobs
+      - compliance-jobs
+      - fraud-analyst-jobs
+      - credit-analyst-jobs
+      - graduate-jobs
+      - management-trainee-jobs
+      - business-intelligence-jobs
+      - audit-jobs
   # Sumber non-keyword (API listing / ATS / company career): dijalankan nightly
   sources:
+    hn_whoishiring: [""]
     accenture: [""]
     pwc_campus: [""]
     tiket: [""]

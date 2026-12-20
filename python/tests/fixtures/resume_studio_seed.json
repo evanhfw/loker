@@ -1,0 +1,102 @@
+{
+  "profile": {
+    "full_name": "Nadia Putri",
+    "headline": "Data Analyst",
+    "email": "nadia.putri@example.invalid",
+    "phone": "+62 812 5550 0101",
+    "location": "Jakarta, Indonesia",
+    "portfolio_url": "https://nadia.example.invalid",
+    "linkedin_url": "https://www.linkedin.com/in/nadia-putri-example",
+    "summary": "Data analyst with 4 years of experience building SQL and Python analytics.",
+    "skills": ["SQL", "Python", "Airflow", "Tableau"]
+  },
+  "preferences": {
+    "preferred_functions": ["Data & Analytics"],
+    "preferred_location": "Jakarta",
+    "work_setups": ["hybrid", "remote"],
+    "preferred_level": "mid"
+  },
+  "job": {
+    "job_key": 4242,
+    "slug": "senior-data-analyst-contoh",
+    "title": "Senior Data Analyst",
+    "company": "PT Karya Data",
+    "location": "Jakarta",
+    "summary": "Build reliable analytics pipelines and dashboards for a fintech product team.",
+    "skill_tags": ["SQL", "Python", "Airflow", "Tableau"]
+  },
+  "facts": [
+    {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "kind": "experience",
+      "organization": "PT Karya Data",
+      "title": "Data Analyst",
+      "location": "Jakarta",
+      "start_date": "2023-01-01",
+      "end_date": null,
+      "is_current": true,
+      "bullets": [
+        "Built 12 SQL dashboards used by 40 finance analysts.",
+        "Automated Python and Airflow reporting pipelines, cutting manual prep time by 35%."
+      ],
+      "skills": ["SQL", "Python", "Airflow"],
+      "verified": true
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "kind": "experience",
+      "organization": "PT Contoh Analitik",
+      "title": "Junior Data Analyst",
+      "location": "Bandung",
+      "start_date": "2021-06-01",
+      "end_date": "2022-12-31",
+      "is_current": false,
+      "bullets": [
+        "Prepared weekly Tableau reports for 5 product squads."
+      ],
+      "skills": ["Tableau", "SQL"],
+      "verified": true
+    },
+    {
+      "id": "33333333-3333-4333-8333-333333333333",
+      "kind": "education",
+      "organization": "Universitas Contoh",
+      "title": "Bachelor of Statistics",
+      "location": "Bandung",
+      "start_date": "2017-08-01",
+      "end_date": "2021-05-31",
+      "is_current": false,
+      "bullets": [],
+      "skills": [],
+      "verified": true
+    },
+    {
+      "id": "44444444-4444-4444-8444-444444444444",
+      "kind": "skill",
+      "organization": null,
+      "title": "Tableau",
+      "location": null,
+      "start_date": null,
+      "end_date": null,
+      "is_current": false,
+      "bullets": [],
+      "skills": ["Tableau"],
+      "verified": true
+    },
+    {
+      "id": "55555555-5555-4555-8555-555555555555",
+      "kind": "summary",
+      "organization": null,
+      "title": "Data analyst with 4 years of experience",
+      "location": null,
+      "start_date": null,
+      "end_date": null,
+      "is_current": false,
+      "bullets": [
+        "Data analyst with 4 years of experience building SQL and Python analytics."
+      ],
+      "skills": [],
+      "verified": true
+    }
+  ]
+}

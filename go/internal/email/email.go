@@ -6,17 +6,37 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 )
 
-// Message is a plain-text transactional email.
+// Template names stored in app.email_outbox.template.
+const (
+	TemplateMagicLink           = "magic_link"
+	TemplateDailyPicksDigest    = "daily_picks_digest"
+	TemplateAccountSecurity     = "account_security"
+	TemplateApplicationReminder = "application_reminder"
+)
+
+// Message is a rendered transactional email ready for the outbox.
 type Message struct {
-	From    string
-	To      string
-	Subject string
-	Text    string
+	From           string
+	To             string
+	Subject        string
+	Text           string
+	HTML           string
+	Template       string
+	IdempotencyKey string
+	UserID         string
+	ReplyTo        string
+	Headers        map[string]string
+	// ScheduledAt delays delivery until the given time; nil schedules now.
+	ScheduledAt *time.Time
+	// Reschedule revives a canceled/failed row with the same idempotency key.
+	Reschedule bool
 }
 
-// Sender delivers transactional email. Real providers are wired in issue #24.
+// Sender delivers transactional email. In the API this enqueues into
+// app.email_outbox; tests may use an in-memory fake.
 type Sender interface {
 	Send(ctx context.Context, msg Message) error
 }
@@ -27,9 +47,9 @@ type TestSender struct{}
 // Send discards the message.
 func (TestSender) Send(context.Context, Message) error { return nil }
 
-// LoadFromEnv selects the configured provider. Only test/noop is implemented
-// in this issue; any other value is rejected so staging never sends real mail
-// until the email-provider issue explicitly wires one.
+// LoadFromEnv selects the configured provider for standalone test tooling.
+// The API enqueues into app.email_outbox and the Python worker handles real
+// delivery; unknown providers fail closed to the no-send test sender.
 func LoadFromEnv() (Sender, string, error) {
 	provider := strings.ToLower(strings.TrimSpace(os.Getenv("EMAIL_PROVIDER")))
 	switch provider {

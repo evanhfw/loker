@@ -100,7 +100,7 @@ const initials = companyInitials(job.company);
       <span aria-hidden="true">·</span>
       <span>{sourceLabel(job.source)}</span>
     </span>
-    <span class="flex items-center gap-3">
+    <div class="flex flex-wrap items-center gap-3">
       <a href={detailUrl} class="font-semibold text-[#4F46E5] hover:text-[#4338CA]">
         View details<span class="sr-only"> for {job.title}</span>
       </a>
@@ -113,6 +113,16 @@ const initials = companyInitials(job.company);
       >
         Apply ↗
       </a>
-    </span>
+      <form method="post" action={`/api/jobs/${encodeURIComponent(job.slug)}/save`} class="inline">
+        <input type="hidden" name="next" value={`${Astro.url.pathname}${Astro.url.search}`} />
+        <button
+          type="submit"
+          class="rounded-md border border-[#E2E8F0] bg-white px-2 py-1 text-xs font-semibold text-[#475569] transition hover:border-[#C7D2FE] hover:text-[#3730A3]"
+          aria-label={`Save ${job.title} at ${job.company} to your tracker`}
+        >
+          Save
+        </button>
+      </form>
+    </div>
   </div>
 </article>

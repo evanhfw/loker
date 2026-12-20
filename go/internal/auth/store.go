@@ -374,6 +374,11 @@ func (s *PostgresStore) RevokeAllSessions(ctx context.Context, userID string, no
 	return res.RowsAffected()
 }
 
+// RequestAccountDeletion permanently removes the account and all user-owned
+// rows in one transaction. Object storage deletion happens before this call so
+// a failed object delete never leaves recoverable CV/export bytes behind.
+// Legal backups are retained only per the documented encrypted backup policy
+// (they expire on the backup retention schedule and are not queried by the app).
 func (s *PostgresStore) RequestAccountDeletion(ctx context.Context, userID string, now time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -381,26 +386,39 @@ func (s *PostgresStore) RequestAccountDeletion(ctx context.Context, userID strin
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	res, err := tx.ExecContext(ctx, `
-		UPDATE app.users
-		SET status = 'pending_deletion', deleted_at = COALESCE(deleted_at, $2)
-		WHERE id = $1::uuid AND status <> 'pending_deletion'`, userID, now)
+	var email string
+	err = tx.QueryRowContext(ctx,
+		`SELECT email FROM app.users WHERE id = $1::uuid FOR UPDATE`, userID).Scan(&email)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
 	if err != nil {
 		return err
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		// Already pending deletion is idempotent only if the user exists.
-		if _, err := userByID(ctx, tx, userID); err != nil {
-			return err
-		}
-	}
+	// Revoke sessions first, then purge rows that would otherwise be kept via
+	// ON DELETE SET NULL (queue payloads, outbox, suppression, usage logs).
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE app.sessions SET revoked_at = $2
 		WHERE user_id = $1::uuid AND revoked_at IS NULL`, userID, now); err != nil {
+		return err
+	}
+	for _, stmt := range []struct {
+		query string
+		args  []any
+	}{
+		{`DELETE FROM app.email_suppression WHERE user_id = $1::uuid OR lower(email) = lower($2)`,
+			[]any{userID, email}},
+		{`DELETE FROM app.email_outbox WHERE user_id = $1::uuid OR lower(to_email) = lower($2)`,
+			[]any{userID, email}},
+		{`DELETE FROM app.queue_job WHERE user_id = $1::uuid OR payload->>'user_id' = $2`,
+			[]any{userID, userID}},
+		{`DELETE FROM app.llm_usage WHERE user_id = $1::uuid`, []any{userID}},
+	} {
+		if _, err := tx.ExecContext(ctx, stmt.query, stmt.args...); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM app.users WHERE id = $1::uuid`, userID); err != nil {
 		return err
 	}
 	return tx.Commit()
