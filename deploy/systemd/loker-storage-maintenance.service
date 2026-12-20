@@ -1,0 +1,14 @@
+[Unit]
+Description=Loker private R2 orphan CV cleanup and expired export cleanup
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+# Host-only mode 600 runtime env (runtime R2 token scoped to cvs/exports + QUEUE_DATABASE_URL).
+EnvironmentFile=/opt/loker/.env
+WorkingDirectory=/opt/loker-repo/python
+ExecStart=/home/ubuntu/.local/bin/uv run --frozen python -m loker_ai.storage_maintenance --apply
+TimeoutStartSec=900
+Nice=10

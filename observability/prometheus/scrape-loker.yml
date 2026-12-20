@@ -1,0 +1,38 @@
+# Example scrape config for the Loker services. Merge into the host Prometheus
+# configuration and adjust targets/env for the deployed Compose/network layout.
+scrape_configs:
+  - job_name: loker-api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["loker-api:8080"]
+        labels:
+          service: loker-api
+          env: staging
+  - job_name: loker-ai
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["loker-ai:8080"]
+        labels:
+          service: loker-ai
+          env: staging
+  - job_name: loker-worker
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["loker-worker:9100"]
+        labels:
+          service: loker-worker
+          env: staging
+  - job_name: loker-web
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["loker-web:4321"]
+        labels:
+          service: loker-web
+          env: staging
+  - job_name: loker-app
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["loker-app:3000"]
+        labels:
+          service: loker-app
+          env: staging

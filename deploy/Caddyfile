@@ -1,0 +1,60 @@
+# Loker sites for the host Caddy on sumo-jkt (systemd caddy, DNS-01 via Cloudflare).
+# Access is tailnet-only: requests from outside 100.64.0.0/10 return 404.
+# DNS records: loker.evanhfw.my.id and loker-staging.evanhfw.my.id -> 100.105.109.12 (DNS only).
+# Both domains serve public Astro at /, SvelteKit app at app routes, and Go API at /api, /v1, /auth.
+
+loker.evanhfw.my.id {
+	tls {
+		dns cloudflare {env.CF_DNS_API_TOKEN}
+	}
+	@offsite not remote_ip 100.64.0.0/10
+	respond @offsite 404
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	@api path /v1/* /api/v1/* /auth/* /api/auth/*
+	handle @api {
+		reverse_proxy 127.0.0.1:38080
+	}
+
+	@app path /login* /logout* /onboarding* /profile* /studio* /resume-studio* /cover-letters* /artifacts* /bank* /picks* /tracker* /settings* /api/app/* /_app/*
+	handle @app {
+		reverse_proxy 127.0.0.1:18300
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:18421
+	}
+}
+
+loker-staging.evanhfw.my.id {
+	tls {
+		dns cloudflare {env.CF_DNS_API_TOKEN}
+	}
+	@offsite not remote_ip 100.64.0.0/10
+	respond @offsite 404
+
+	header X-Robots-Tag "noindex, nofollow"
+	header Cache-Control "private, no-store"
+	header X-Content-Type-Options nosniff
+	header Referrer-Policy strict-origin-when-cross-origin
+	header -Server
+
+	@api path /v1/* /api/v1/* /auth/* /api/auth/*
+	handle @api {
+		reverse_proxy 127.0.0.1:28080
+	}
+
+	@app path /login* /logout* /onboarding* /profile* /studio* /resume-studio* /cover-letters* /artifacts* /bank* /picks* /tracker* /settings* /api/app/* /_app/*
+	handle @app {
+		reverse_proxy 127.0.0.1:28300
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:28421
+	}
+}

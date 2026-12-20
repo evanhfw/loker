@@ -1,0 +1,228 @@
+# Production stack for /opt/loker on sumo-jkt.
+# Host-local .env (mode 600) supplies the ${...} values; never commit it.
+name: loker-prod
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-healthcheck: &healthcheck-base
+  interval: 15s
+  timeout: 5s
+  retries: 5
+  start_period: 15s
+
+services:
+  web:
+    image: ghcr.io/evanhfw/loker-web:${IMAGE_TAG:?set IMAGE_TAG to the 40-char commit SHA}
+    container_name: loker-prod-web
+    restart: unless-stopped
+    mem_limit: 192m
+    logging: *default-logging
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "4321"
+      APP_ENV: production
+      PUBLIC_WEB_ORIGIN: "${PUBLIC_WEB_ORIGIN:?set PUBLIC_WEB_ORIGIN in .env}"
+      PUBLIC_APP_ORIGIN: "${PUBLIC_APP_ORIGIN:?set PUBLIC_APP_ORIGIN in .env}"
+      PUBLIC_API_ORIGIN: "${PUBLIC_API_ORIGIN:?set PUBLIC_API_ORIGIN in .env}"
+      GO_API_URL: "${GO_API_URL:-}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
+      OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-loker}-web"
+    ports:
+      - "127.0.0.1:18421:4321"
+    healthcheck:
+      <<: *healthcheck-base
+      test: ["CMD", "/nodejs/bin/node", "-e", "fetch('http://127.0.0.1:4321/healthz', { signal: AbortSignal.timeout(4000) }).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+    networks: [pg-shared-net]
+
+  app:
+    image: ghcr.io/evanhfw/loker-app:${IMAGE_TAG:?set IMAGE_TAG to the 40-char commit SHA}
+    container_name: loker-prod-app
+    restart: unless-stopped
+    mem_limit: 192m
+    logging: *default-logging
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3000"
+      BODY_SIZE_LIMIT: "${BODY_SIZE_LIMIT:-4M}"
+      ORIGIN: "${PUBLIC_APP_ORIGIN:?set PUBLIC_APP_ORIGIN in .env}"
+      APP_ENV: production
+      PUBLIC_WEB_ORIGIN: "${PUBLIC_WEB_ORIGIN:?set PUBLIC_WEB_ORIGIN in .env}"
+      PUBLIC_APP_ORIGIN: "${PUBLIC_APP_ORIGIN:?set PUBLIC_APP_ORIGIN in .env}"
+      PUBLIC_API_ORIGIN: "${PUBLIC_API_ORIGIN:?set PUBLIC_API_ORIGIN in .env}"
+      GO_API_URL: "${GO_API_URL:-}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
+      OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-loker}-app"
+    ports:
+      - "127.0.0.1:18300:3000"
+    healthcheck:
+      <<: *healthcheck-base
+      test: ["CMD", "/nodejs/bin/node", "-e", "fetch('http://127.0.0.1:3000/healthz', { signal: AbortSignal.timeout(4000) }).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+    networks: [pg-shared-net]
+
+  api:
+    image: ghcr.io/evanhfw/loker-api:${IMAGE_TAG:?set IMAGE_TAG to the 40-char commit SHA}
+    container_name: loker-prod-api
+    restart: unless-stopped
+    mem_limit: 96m
+    logging: *default-logging
+    environment:
+      APP_ENV: production
+      PORT: "8080"
+      DATABASE_URL: "${DATABASE_URL:?set DATABASE_URL in .env}"
+      GOLD_DATABASE_URL: "${GOLD_DATABASE_URL:-}"
+      ELT_DATABASE_URL: "${ELT_DATABASE_URL:-}"
+      LOKER_REPORT_HASH_SALT: "${LOKER_REPORT_HASH_SALT:-}"
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
+      GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
+      MAGIC_LINK_SECRET: "${MAGIC_LINK_SECRET:?set MAGIC_LINK_SECRET in .env}"
+      SESSION_SECRET: "${SESSION_SECRET:?set SESSION_SECRET in .env}"
+      SESSION_COOKIE_DOMAIN: "${SESSION_COOKIE_DOMAIN:?set SESSION_COOKIE_DOMAIN in .env}"
+      AUTH_BASE_URL: "${AUTH_BASE_URL:?set AUTH_BASE_URL in .env}"
+      PUBLIC_WEB_ORIGIN: "${PUBLIC_WEB_ORIGIN:?set PUBLIC_WEB_ORIGIN in .env}"
+      PUBLIC_APP_ORIGIN: "${PUBLIC_APP_ORIGIN:?set PUBLIC_APP_ORIGIN in .env}"
+      PUBLIC_API_ORIGIN: "${PUBLIC_API_ORIGIN:-}"
+      EMAIL_FROM: "${EMAIL_FROM:-}"
+      EMAIL_UNSUBSCRIBE_SECRET: "${EMAIL_UNSUBSCRIBE_SECRET:-}"
+      EMAIL_WEBHOOK_SECRET: "${EMAIL_WEBHOOK_SECRET:-}"
+      AI_BASE_URL: http://loker-prod-ai:8080
+      R2_STORAGE_MODE: "${R2_STORAGE_MODE:-test}"
+      R2_ACCOUNT_ID: "${R2_ACCOUNT_ID:-}"
+      R2_ENDPOINT: "${R2_ENDPOINT:-}"
+      R2_ACCESS_KEY_ID: "${R2_ACCESS_KEY_ID:-}"
+      R2_SECRET_ACCESS_KEY: "${R2_SECRET_ACCESS_KEY:-}"
+      R2_BUCKET_CVS: "${R2_BUCKET_CVS:-loker-cvs}"
+      R2_BUCKET_EXPORTS: "${R2_BUCKET_EXPORTS:-loker-exports}"
+      CV_PARSER_VERSION: "${CV_PARSER_VERSION:-rules-v1}"
+      R2_SIGNED_URL_TTL_SECONDS: "${R2_SIGNED_URL_TTL_SECONDS:-300}"
+      BANK_PROFILE_CHAT_LIMIT: "${BANK_PROFILE_CHAT_LIMIT:-30}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
+      OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-loker}-api"
+    ports:
+      - "127.0.0.1:38080:8080"
+    healthcheck:
+      <<: *healthcheck-base
+      test: ["CMD", "/app/loker-api", "-healthcheck"]
+    networks: [pg-shared-net]
+
+  ai:
+    image: ghcr.io/evanhfw/loker-ai:${IMAGE_TAG:?set IMAGE_TAG to the 40-char commit SHA}
+    container_name: loker-prod-ai
+    restart: unless-stopped
+    mem_limit: 512m
+    logging: *default-logging
+    environment:
+      APP_ENV: production
+      PORT: "8080"
+      QUEUE_DATABASE_URL: "${QUEUE_DATABASE_URL:?set QUEUE_DATABASE_URL in .env}"
+      OVMS_ENDPOINT: "${OVMS_ENDPOINT:-}"
+      LLM_API_KEY: "${LLM_API_KEY:-}"
+      R2_STORAGE_MODE: "${R2_STORAGE_MODE:-test}"
+      LLM_PROVIDER: "${LLM_PROVIDER:-openai_compatible}"
+      LLM_BASE_URL: "${LLM_BASE_URL:-https://api.openai.com/v1}"
+      LLM_MODEL: "${LLM_MODEL:-}"
+      LLM_TIMEOUT_SECONDS: "${LLM_TIMEOUT_SECONDS:-20}"
+      LLM_MAX_RETRIES: "${LLM_MAX_RETRIES:-0}"
+      LLM_MAX_OUTPUT_TOKENS: "${LLM_MAX_OUTPUT_TOKENS:-1200}"
+      LLM_INPUT_COST_PER_MILLION_USD: "${LLM_INPUT_COST_PER_MILLION_USD:-0}"
+      LLM_OUTPUT_COST_PER_MILLION_USD: "${LLM_OUTPUT_COST_PER_MILLION_USD:-0}"
+      LLM_SPEND_CAP_USD: "${LLM_SPEND_CAP_USD:-25}"
+      BANK_PROFILE_MAX_MESSAGE_CHARS: "${BANK_PROFILE_MAX_MESSAGE_CHARS:-4000}"
+      BANK_PROFILE_MAX_HISTORY_MESSAGES: "${BANK_PROFILE_MAX_HISTORY_MESSAGES:-20}"
+      BANK_PROFILE_MAX_CONTEXT_FACTS: "${BANK_PROFILE_MAX_CONTEXT_FACTS:-100}"
+      BANK_PROFILE_MAX_PROPOSALS: "${BANK_PROFILE_MAX_PROPOSALS:-5}"
+      BANK_PROFILE_MAX_INTERRUPTS: "${BANK_PROFILE_MAX_INTERRUPTS:-3}"
+      BANK_PROFILE_HISTORY_LIMIT: "${BANK_PROFILE_HISTORY_LIMIT:-50}"
+      R2_ACCOUNT_ID: "${R2_ACCOUNT_ID:-}"
+      R2_ENDPOINT: "${R2_ENDPOINT:-}"
+      R2_ACCESS_KEY_ID: "${R2_ACCESS_KEY_ID:-}"
+      R2_SECRET_ACCESS_KEY: "${R2_SECRET_ACCESS_KEY:-}"
+      R2_BUCKET_CVS: "${R2_BUCKET_CVS:-loker-cvs}"
+      R2_BUCKET_EXPORTS: "${R2_BUCKET_EXPORTS:-loker-exports}"
+      R2_SIGNED_URL_TTL_SECONDS: "${R2_SIGNED_URL_TTL_SECONDS:-300}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
+      OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-loker}-ai"
+    ports:
+      - "127.0.0.1:38081:8080"
+    healthcheck:
+      <<: *healthcheck-base
+      test: ["CMD", "/usr/bin/python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=4)"]
+    networks: [pg-shared-net]
+
+  worker:
+    image: ghcr.io/evanhfw/loker-ai:${IMAGE_TAG:?set IMAGE_TAG to the 40-char commit SHA}
+    container_name: loker-prod-worker
+    command: ["-m", "loker_ai.worker"]
+    restart: unless-stopped
+    mem_limit: 512m
+    logging: *default-logging
+    environment:
+      APP_ENV: production
+      QUEUE_DATABASE_URL: "${QUEUE_DATABASE_URL:?set QUEUE_DATABASE_URL in .env}"
+      GO_API_URL: "http://loker-prod-api:8080"
+      QUEUE_TABLE: "${QUEUE_TABLE:-app.queue_job}"
+      OVMS_ENDPOINT: "${OVMS_ENDPOINT:-}"
+      LLM_API_KEY: "${LLM_API_KEY:-}"
+      R2_STORAGE_MODE: "${R2_STORAGE_MODE:-test}"
+      LLM_PROVIDER: "${LLM_PROVIDER:-openai_compatible}"
+      LLM_BASE_URL: "${LLM_BASE_URL:-https://api.openai.com/v1}"
+      LLM_MODEL: "${LLM_MODEL:-}"
+      LLM_TIMEOUT_SECONDS: "${LLM_TIMEOUT_SECONDS:-20}"
+      LLM_MAX_RETRIES: "${LLM_MAX_RETRIES:-0}"
+      LLM_MAX_OUTPUT_TOKENS: "${LLM_MAX_OUTPUT_TOKENS:-1200}"
+      LLM_INPUT_COST_PER_MILLION_USD: "${LLM_INPUT_COST_PER_MILLION_USD:-0}"
+      LLM_OUTPUT_COST_PER_MILLION_USD: "${LLM_OUTPUT_COST_PER_MILLION_USD:-0}"
+      LLM_SPEND_CAP_USD: "${LLM_SPEND_CAP_USD:-25}"
+      BANK_PROFILE_MAX_MESSAGE_CHARS: "${BANK_PROFILE_MAX_MESSAGE_CHARS:-4000}"
+      BANK_PROFILE_MAX_HISTORY_MESSAGES: "${BANK_PROFILE_MAX_HISTORY_MESSAGES:-20}"
+      BANK_PROFILE_MAX_CONTEXT_FACTS: "${BANK_PROFILE_MAX_CONTEXT_FACTS:-100}"
+      BANK_PROFILE_MAX_PROPOSALS: "${BANK_PROFILE_MAX_PROPOSALS:-5}"
+      BANK_PROFILE_MAX_INTERRUPTS: "${BANK_PROFILE_MAX_INTERRUPTS:-3}"
+      BANK_PROFILE_HISTORY_LIMIT: "${BANK_PROFILE_HISTORY_LIMIT:-50}"
+      R2_ACCOUNT_ID: "${R2_ACCOUNT_ID:-}"
+      R2_ENDPOINT: "${R2_ENDPOINT:-}"
+      R2_ACCESS_KEY_ID: "${R2_ACCESS_KEY_ID:-}"
+      R2_SECRET_ACCESS_KEY: "${R2_SECRET_ACCESS_KEY:-}"
+      R2_BUCKET_CVS: "${R2_BUCKET_CVS:-loker-cvs}"
+      R2_BUCKET_EXPORTS: "${R2_BUCKET_EXPORTS:-loker-exports}"
+      R2_SIGNED_URL_TTL_SECONDS: "${R2_SIGNED_URL_TTL_SECONDS:-300}"
+      CV_PARSER_VERSION: "${CV_PARSER_VERSION:-rules-v1}"
+      CV_DELETE_RAW_AFTER_PARSE: "${CV_DELETE_RAW_AFTER_PARSE:-true}"
+      WORKER_LEASE_SECONDS: "${WORKER_LEASE_SECONDS:-300}"
+      WORKER_RETRY_BASE_SECONDS: "${WORKER_RETRY_BASE_SECONDS:-30}"
+      WORKER_RETRY_MAX_SECONDS: "${WORKER_RETRY_MAX_SECONDS:-3600}"
+      WORKER_MAX_JOBS_PER_TICK: "${WORKER_MAX_JOBS_PER_TICK:-10}"
+      WORKER_ALERT_WEBHOOK_URL: "${WORKER_ALERT_WEBHOOK_URL:-}"
+      EMAIL_PROVIDER: "${EMAIL_PROVIDER:-test}"
+      EMAIL_LIVE_SEND: "${EMAIL_LIVE_SEND:-false}"
+      EMAIL_FROM: "${EMAIL_FROM:-}"
+      EMAIL_PROVIDER_API_KEY: "${EMAIL_PROVIDER_API_KEY:-}"
+      EMAIL_API_BASE_URL: "${EMAIL_API_BASE_URL:-https://api.resend.com}"
+      EMAIL_TEST_RECIPIENT: "${EMAIL_TEST_RECIPIENT:-}"
+      EMAIL_CAPTURE_DIR: "${EMAIL_CAPTURE_DIR:-/tmp/loker-email-capture}"
+      EMAIL_RATE_LIMIT_PER_MINUTE: "${EMAIL_RATE_LIMIT_PER_MINUTE:-60}"
+      EMAIL_MAX_PER_TICK: "${EMAIL_MAX_PER_TICK:-10}"
+      EMAIL_RETRY_BASE_SECONDS: "${EMAIL_RETRY_BASE_SECONDS:-30}"
+      EMAIL_RETRY_MAX_SECONDS: "${EMAIL_RETRY_MAX_SECONDS:-3600}"
+      EMAIL_UNSUBSCRIBE_SECRET: "${EMAIL_UNSUBSCRIBE_SECRET:-}"
+      EMAIL_UNSUBSCRIBE_TTL_DAYS: "${EMAIL_UNSUBSCRIBE_TTL_DAYS:-90}"
+      PUBLIC_API_ORIGIN: "${PUBLIC_API_ORIGIN:-}"
+      PUBLIC_WEB_ORIGIN: "${PUBLIC_WEB_ORIGIN:-}"
+      PUBLIC_APP_ORIGIN: "${PUBLIC_APP_ORIGIN:-}"
+      AUTH_BASE_URL: "${AUTH_BASE_URL:-}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
+      OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-loker}-worker"
+      WORKER_METRICS_PORT: "9100"
+    ports:
+      - "127.0.0.1:19100:9100"
+    networks: [pg-shared-net]
+
+networks:
+  pg-shared-net:
+    external: true
+    name: pg-shared-net

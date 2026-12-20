@@ -1,0 +1,20 @@
+{
+  "nbHits": 1,
+  "hits": [
+    {
+      "objectID": "tia-1",
+      "title": "Data Analyst",
+      "company": {"name": "Example Corp"},
+      "city": {"name": "Jakarta"},
+      "job_type": {"name": "Full-time"},
+      "position": {"name": "Junior"},
+      "work_arrangement": "Hybrid",
+      "description": "<p>Handle reporting and data quality checks for internal teams.</p>",
+      "published_at": "2026-12-01T09:00:00+07:00",
+      "is_salary_visible": true,
+      "salary_min": 8000000,
+      "salary_max": 10000000,
+      "currency": {"currency_symbol": "Rp"}
+    }
+  ]
+}

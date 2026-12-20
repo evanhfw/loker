@@ -1,0 +1,14 @@
+{
+  "id": "posting-1001",
+  "name": "Reporting Coordinator",
+  "releasedDate": "2026-11-28T10:00:00Z",
+  "typeOfEmployment": {"id": "full-time", "label": "Full-time"},
+  "postingUrl": "https://example.invalid/jobs/posting-1001",
+  "jobAd": {
+    "sections": {
+      "companyDescription": {"title": "Company", "text": "<p>Example Corp builds sample products.</p>"},
+      "jobDescription": {"title": "Role", "text": "<p>Coordinate reporting and maintain useful documentation.</p>"},
+      "qualifications": {"title": "Requirements", "text": "<ul><li>Attention to detail</li><li>Basic SQL</li></ul>"}
+    }
+  }
+}

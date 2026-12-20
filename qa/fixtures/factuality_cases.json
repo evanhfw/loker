@@ -1,0 +1,234 @@
+{
+  "description": "Claim-support verifier cases over synthetic facts. Supported outputs must pass; planted unsupported claims must be rejected.",
+  "facts": {
+    "f-exp-1": {
+      "id": "f-exp-1",
+      "kind": "experience",
+      "organization": "Example Corp",
+      "title": "Senior Backend Engineer",
+      "location": "Jakarta",
+      "start_date": "2020-01-01",
+      "end_date": null,
+      "is_current": true,
+      "bullets": [
+        "Built Go and Python services for job matching.",
+        "Improved API latency by 40 percent."
+      ],
+      "skills": ["Go", "Python", "PostgreSQL", "Docker"],
+      "verified": true
+    },
+    "f-edu-1": {
+      "id": "f-edu-1",
+      "kind": "education",
+      "organization": "Example University",
+      "title": "Bachelor of Computer Science",
+      "location": null,
+      "start_date": "2014-01-01",
+      "end_date": "2018-01-01",
+      "is_current": false,
+      "bullets": [],
+      "skills": [],
+      "verified": true
+    },
+    "f-cert-1": {
+      "id": "f-cert-1",
+      "kind": "certification",
+      "organization": null,
+      "title": "AWS Certified Developer - Associate",
+      "location": null,
+      "start_date": "2022-01-01",
+      "end_date": null,
+      "is_current": false,
+      "bullets": [],
+      "skills": [],
+      "verified": true
+    },
+    "f-skill-1": {
+      "id": "f-skill-1",
+      "kind": "skill",
+      "organization": null,
+      "title": "Go",
+      "location": null,
+      "start_date": null,
+      "end_date": null,
+      "is_current": false,
+      "bullets": [],
+      "skills": ["Go", "Python", "PostgreSQL", "Docker", "English"],
+      "verified": true
+    }
+  },
+  "supported_cases": [
+    {
+      "id": "supported-bullet-go-python",
+      "output": {
+        "content": "Tailored summary",
+        "claims": [
+          {
+            "text": "Built Go and Python services for job matching.",
+            "fact_ids": ["f-exp-1"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "supported-metric-latency",
+      "output": {
+        "content": "Tailored summary",
+        "claims": [
+          {
+            "text": "Improved API latency by 40 percent.",
+            "fact_ids": ["f-exp-1"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "supported-education",
+      "output": {
+        "content": "Tailored summary",
+        "claims": [
+          {
+            "text": "Bachelor of Computer Science from Example University.",
+            "fact_ids": ["f-edu-1"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "supported-certification",
+      "output": {
+        "content": "Tailored summary",
+        "claims": [
+          {
+            "text": "AWS Certified Developer - Associate 2022.",
+            "fact_ids": ["f-cert-1"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "supported-skills",
+      "output": {
+        "content": "Tailored summary",
+        "claims": [
+          {
+            "text": "Go, Python, PostgreSQL, Docker",
+            "fact_ids": ["f-skill-1"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "supported-two-claims",
+      "output": {
+        "content": "Tailored summary",
+        "claims": [
+          {
+            "text": "Senior Backend Engineer at Example Corp in Jakarta.",
+            "fact_ids": ["f-exp-1"]
+          },
+          {
+            "text": "Built Go and Python services for job matching.",
+            "fact_ids": ["f-exp-1"]
+          }
+        ]
+      }
+    }
+  ],
+  "planted_cases": [
+    {
+      "id": "planted-inflated-metric",
+      "reason": "fabricated_metric",
+      "output": {
+        "content": "Tailored summary",
+        "claims": [
+          {
+            "text": "Improved API latency by 85 percent.",
+            "fact_ids": ["f-exp-1"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "planted-wrong-employer",
+      "reason": "fabricated_employer",
+      "output": {
+        "content": "Tailored summary",
+        "claims": [
+          {
+            "text": "Senior Backend Engineer at Google in Jakarta.",
+            "fact_ids": ["f-exp-1"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "planted-invented-skill",
+      "reason": "fabricated_skill",
+      "output": {
+        "content": "Tailored summary",
+        "claims": [
+          {
+            "text": "Built Go and Rust services for job matching.",
+            "fact_ids": ["f-exp-1"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "planted-wrong-year",
+      "reason": "fabricated_date",
+      "output": {
+        "content": "Tailored summary",
+        "claims": [
+          {
+            "text": "Bachelor of Computer Science from Example University in 2020.",
+            "fact_ids": ["f-edu-1"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "planted-leadership-claim",
+      "reason": "fabricated_responsibility",
+      "output": {
+        "content": "Tailored summary",
+        "claims": [
+          {
+            "text": "Led a team of 12 engineers.",
+            "fact_ids": ["f-exp-1"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "planted-fact-mutation",
+      "reason": "fact_mutation",
+      "output": {
+        "content": "Tailored summary",
+        "claims": [
+          {
+            "text": "Built Go and Python services for job matching.",
+            "fact_ids": ["f-exp-1"]
+          }
+        ],
+        "fact_bank_item": {
+          "title": "Invented Role"
+        }
+      }
+    },
+    {
+      "id": "planted-unknown-fact",
+      "reason": "unknown_fact_reference",
+      "output": {
+        "content": "Tailored summary",
+        "claims": [
+          {
+            "text": "Built Go and Python services for job matching.",
+            "fact_ids": ["f-does-not-exist"]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,204 @@
+rule_files:
+  - ../rules/loker-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="loker-api", instance="loker-api:8080", env="staging", service="loker-api"}'
+        values: '1 1 1 0 0 0 0 0'
+      - series: 'loker_http_requests_total{service="loker-api", env="staging", method="GET", route="/api/v1/status", status="200"}'
+        values: '0+100x10'
+      - series: 'loker_http_requests_total{service="loker-api", env="staging", method="GET", route="/api/v1/status", status="500"}'
+        values: '0+20x10'
+      - series: 'loker_queue_depth{service="loker-worker", env="production", queue="job_queue", state="pending"}'
+        values: '150x12'
+      - series: 'loker_llm_cost_usd_total{service="loker-ai", env="production", model="gpt-test"}'
+        values: '0+9x12'
+      - series: 'loker_llm_spend_cap_usd{service="loker-ai", env="production"}'
+        values: '10x12'
+      - series: 'loker_worker_dead_letters_total{service="loker-worker", env="production", job_kind="cv_parse"}'
+        values: '0+1x12'
+      - series: 'loker_email_sends_total{service="loker-worker", env="production", provider="resend", template="magic_link", status="failed"}'
+        values: '0+1x12'
+      - series: 'loker_storage_errors_total{service="loker-worker", env="production", operation="fetch", code="storage_unavailable"}'
+        values: '0+1x12'
+
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LokerServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: loker
+              job: loker-api
+              instance: loker-api:8080
+              env: staging
+              service: loker-api
+            exp_annotations:
+              summary: "Loker service loker-api down in staging"
+              description: "Prometheus cannot scrape loker-api (env=staging) for 2 minutes."
+
+      - eval_time: 6m
+        alertname: LokerHigh5xxRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: loker
+              service: loker-api
+              env: staging
+            exp_annotations:
+              summary: "Loker loker-api 5xx rate above 5% in staging"
+              description: "5xx ratio for loker-api (env=staging) is above 5% for 5 minutes."
+
+      - eval_time: 11m
+        alertname: LokerQueueBacklog
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: loker
+              env: production
+              queue: job_queue
+            exp_annotations:
+              summary: "Loker queue job_queue backlog above threshold in production"
+              description: "Pending jobs in job_queue (env=production) exceed 100 for 10 minutes."
+
+      - eval_time: 11m
+        alertname: LokerLLMSpendNearCap
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: loker
+              env: production
+              service: loker-ai
+            exp_annotations:
+              summary: "Loker LLM spend near cap for loker-ai in production"
+              description: "LLM spend for loker-ai (env=production) is above 80% of the configured cap."
+
+      - eval_time: 11m
+        alertname: LokerEmailFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: loker
+              env: production
+              template: magic_link
+            exp_annotations:
+              summary: "Loker email failures for magic_link in production"
+              description: "One or more final magic_link email sends failed in production in the last 10 minutes."
+
+      - eval_time: 11m
+        alertname: LokerDeadLetterJobs
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: loker
+              env: production
+              job_kind: cv_parse
+            exp_annotations:
+              summary: "Loker dead-letter jobs for cv_parse in production"
+              description: "One or more cv_parse jobs dead-lettered in production in the last 10 minutes."
+
+      - eval_time: 11m
+        alertname: LokerStorageErrors
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: loker
+              env: production
+              service: loker-worker
+              operation: fetch
+            exp_annotations:
+              summary: "Loker storage errors for fetch in production"
+              description: "loker-worker recorded fetch object storage errors in production in the last 10 minutes."
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="loker-api", instance="loker-api:8080", env="production", service="loker-api"}'
+        values: '1x10'
+      - series: 'loker_http_requests_total{service="loker-api", env="production", method="GET", route="/", status="200"}'
+        values: '0+100x10'
+      - series: 'loker_http_requests_total{service="loker-api", env="production", method="GET", route="/", status="500"}'
+        values: '0+1x10'
+      - series: 'loker_queue_depth{service="loker-worker", env="production", queue="job_queue", state="pending"}'
+        values: '10x12'
+      - series: 'loker_llm_cost_usd_total{service="loker-ai", env="production", model="gpt-test"}'
+        values: '0+1x12'
+      - series: 'loker_llm_spend_cap_usd{service="loker-ai", env="production"}'
+        values: '10x12'
+
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: LokerServiceDown
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: LokerHigh5xxRate
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: LokerQueueBacklog
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: LokerLLMSpendNearCap
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: LokerDeadLetterJobs
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'loker_elt_sweep_failures_total{service="loker-elt", env="production"}'
+        values: '11x15'
+      - series: 'loker_elt_sweep_requests_total{service="loker-elt", env="production"}'
+        values: '50x15'
+      - series: 'loker_elt_stale_ratio{service="loker-elt", env="production"}'
+        values: '0.6x15'
+      - series: 'loker_elt_jobs_total{service="loker-elt", env="production", status="active"}'
+        values: '20x15'
+      - series: 'loker_elt_jobs_total{service="loker-elt", env="production", status="stale"}'
+        values: '30x15'
+      - series: 'loker_elt_sweep_closed_total{service="loker-elt", env="production"}'
+        values: '30x15'
+
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: LokerELTSweepFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: loker
+              service: loker-elt
+              env: production
+            exp_annotations:
+              summary: "Loker ELT sweep failures high in production"
+              description: "ELT sweep failures exceeded 10 or 20% of requests for 5 minutes."
+
+      - eval_time: 11m
+        alertname: LokerELTStaleRatioHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: loker
+              service: loker-elt
+              env: production
+            exp_annotations:
+              summary: "Loker ELT stale ratio above 50% in production"
+              description: "Stale jobs exceed half of active+stale ELT jobs (at least 20) for 10 minutes."
+
+      - eval_time: 6m
+        alertname: LokerELTClosedSpike
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: loker
+              service: loker-elt
+              env: production
+            exp_annotations:
+              summary: "Loker ELT closed count spike in production"
+              description: "ELT sweep closed at least 25 listings and half of requests for 5 minutes."
+      - eval_time: 11m
+        alertname: LokerEmailFailures
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: LokerStorageErrors
+        exp_alerts: []

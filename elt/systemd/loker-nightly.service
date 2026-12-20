@@ -5,7 +5,8 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-WorkingDirectory=/home/evan/developer/personal/loker-pipeline
-ExecStart=/home/evan/.local/bin/uv run --quiet --project /home/evan/developer/personal/loker-pipeline loker-pipeline nightly
+EnvironmentFile=%h/.config/loker-pipeline/env
+WorkingDirectory=/home/evan/developer/personal/loker/elt
+ExecStart=/home/evan/.local/bin/uv run --quiet --project /home/evan/developer/personal/loker/elt loker-pipeline nightly
 TimeoutStartSec=14400
 Nice=10
