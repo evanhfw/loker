@@ -23,7 +23,11 @@ from zoneinfo import ZoneInfo
 from .config import load_cfg, sources_map
 from .fetcher import Fetcher, SourceBlocked, sanitize_error
 from .ingest import new_run_id
-from .normalize import job_content_hash
+from .normalize import (
+    job_content_hash,
+    normalize_employment_type,
+    normalize_work_arrangement,
+)
 
 WIB = ZoneInfo("Asia/Jakarta")
 
@@ -750,8 +754,95 @@ def _parse_jobposting_fields(doc: dict) -> dict:
     return out
 
 
+class _ExactAttrTextParser(HTMLParser):
+    """Collect visible text from the first element with an exact attribute value."""
+
+    def __init__(self, attr: str, value: str):
+        super().__init__(convert_charrefs=True)
+        self.attr = attr.lower()
+        self.value = value
+        self.active = False
+        self.done = False
+        self.depth = 0
+        self.skip_depth = 0
+        self.buf: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        tag = tag.lower()
+        if not self.active:
+            if tag in _SectionParser.SKIP or tag in ("html", "body"):
+                return
+            if any(str(k).lower() == self.attr and (v or "") == self.value for k, v in attrs):
+                self.active = True
+                self.depth = 1
+                self.buf = []
+            return
+        if tag in _SectionParser.SKIP:
+            self.skip_depth += 1
+            if tag not in _SectionParser.VOID:
+                self.depth += 1
+            return
+        if tag not in _SectionParser.VOID:
+            self.depth += 1
+        if tag in _SectionParser.BLOCK:
+            self.buf.append("\n")
+
+    def handle_endtag(self, tag):
+        tag = tag.lower()
+        if not self.active or tag in _SectionParser.VOID:
+            return
+        if tag in _SectionParser.SKIP and self.skip_depth > 0:
+            self.skip_depth -= 1
+            self.depth -= 1
+        else:
+            if tag in _SectionParser.BLOCK:
+                self.buf.append("\n")
+            self.depth -= 1
+        if self.depth <= 0:
+            self.active = False
+            self.done = True
+
+    def handle_data(self, data):
+        if self.active and not self.skip_depth and not self.done:
+            self.buf.append(data)
+
+
+def _attr_text(h: str, attr: str, value: str) -> str:
+    parser = _ExactAttrTextParser(attr, value)
+    try:
+        parser.feed(h or "")
+    except Exception:
+        pass
+    return _clean("".join(parser.buf))
+
+
 def _parse_jobstreet(h: str) -> dict:
-    return _parse_generic(h)
+    # SEEK/JobStreet wraps the real ad copy in data-automation="jobAdDetails";
+    # generic section fallback grabs the whole page (report form/career advice).
+    out = _parse_jobposting(h)
+    md = _parse_microdata(h)
+    for key, value in md.items():
+        if not out.get(key):
+            out[key] = value
+    if not out.get("description"):
+        for attr, value in (
+            ("data-automation", "jobAdDetails"),
+            ("data-automation", "jobDescription"),
+            ("data-testid", "job-details"),
+        ):
+            desc = _attr_text(h, attr, value)
+            if len(desc) >= 20:
+                out["description"] = desc[:15000]
+                break
+    if not out.get("description"):
+        embedded = _embedded_descriptions(h)
+        if embedded:
+            out["description"] = embedded[:15000]
+    if not out.get("description"):
+        meta = _meta_description(h)
+        if meta:
+            out["description"] = meta[:15000]
+    return out
 
 
 def _parse_workable(h: str) -> dict:
@@ -890,6 +981,7 @@ SOURCE_KINDS = {
     "bca": "bca",
     "karircom": "karircom",
     "techinasia": "jsonld",
+    "hn_whoishiring": "html",
     # Historical/removed boards may still have active silver rows until swept.
     "jobicy": "jsonld",
     "himalayas": "jsonld",
@@ -929,12 +1021,23 @@ ALLOWED_UPDATE = {
 LEGACY_DETAIL_SOURCES = ("jobicy", "himalayas", "remoteok", "weworkremotely", "arbeitnow", "other")
 
 
+def _normalize_update_value(key: str, value):
+    if key == "work_arrangement":
+        return normalize_work_arrangement(value) or value
+    if key == "employment_type":
+        return normalize_employment_type(value) or value
+    if key == "salary_currency":
+        return str(value).strip().upper() or value
+    return value
+
+
 def _merge_updates(row: dict, fields: dict) -> dict:
     """Filter parsed fields and add a new content_hash when the description changes."""
     changes: dict = {}
     for key, value in (fields or {}).items():
         if key not in ALLOWED_UPDATE or value in (None, ""):
             continue
+        value = _normalize_update_value(key, value)
         if key == "description":
             value = str(value)
             if len(value.strip()) < 20:
@@ -977,6 +1080,7 @@ def _apply_update(conn, cur, job_key: int, fields: dict, mark_verified: bool = T
         for key, value in (fields or {}).items():
             if key not in ALLOWED_UPDATE or value in (None, ""):
                 continue
+            value = _normalize_update_value(key, value)
             if key == "description" and len(str(value).strip()) < 20:
                 continue
             changes[key] = value
@@ -989,6 +1093,7 @@ def _apply_update(conn, cur, job_key: int, fields: dict, mark_verified: bool = T
         vals.append(value)
     if mark_verified:
         sets.append("last_verified_at = now()")
+        sets.append("last_checked_at = now()")
     vals.append(job_key)
     cur.execute(f"UPDATE silver.job SET {', '.join(sets)} WHERE job_key = %s", vals)
     return True
@@ -1301,9 +1406,11 @@ def run_enrich(conn, source: str = "linkedin", limit: int = 10, delay: float = 0
                         continue
                     if res.status in (404, 410):
                         cur.execute(
-                            """UPDATE silver.job SET status='closed', last_verified_at=now()
+                            """UPDATE silver.job
+                               SET status='closed', status_reason=%s, closed_at=COALESCE(closed_at, now()),
+                                   last_checked_at=now(), last_verified_at=now()
                                WHERE job_key=%s""",
-                            (row["job_key"],),
+                            (f"enrich_http_{res.status}", row["job_key"]),
                         )
                         conn.commit()
                         fetcher.mark_parse(res.fetch_id, False, f"http {res.status}")

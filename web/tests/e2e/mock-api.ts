@@ -2,6 +2,7 @@ import { buildSampleJobs, type RawSampleJob } from '../fixtures/jobs';
 
 const jobs = buildSampleJobs();
 const reports: Array<{ slug: string; body: unknown; cookie: string | null }> = [];
+const saved: Array<{ body: unknown; cookie: string | null }> = [];
 
 function activeJob(job: RawSampleJob): boolean {
   if (job.verified !== true) return false;
@@ -35,6 +36,13 @@ const server = Bun.serve({
       }
       return json({ reports });
     }
+    if (path === '/__saved') {
+      if (request.method === 'DELETE') {
+        saved.length = 0;
+        return json({ ok: true });
+      }
+      return json({ saved });
+    }
 
     if (request.method === 'GET' && path === '/v1/jobs') {
       const limitRaw = Number.parseInt(url.searchParams.get('limit') ?? '20', 10);
@@ -49,6 +57,15 @@ const server = Bun.serve({
       const job = jobs.find((candidate) => candidate.slug === slug && activeJob(candidate));
       if (!job) return json({ error: 'job not found' }, 404);
       return json(job);
+    }
+
+    if (request.method === 'POST' && path === '/v1/me/saved-jobs') {
+      const body = await request.json().catch(() => null);
+      if (!body || typeof body !== 'object' || !('job_key' in body)) {
+        return json({ error: 'job_key is required' }, 400);
+      }
+      saved.push({ body, cookie: request.headers.get('cookie') });
+      return json(body, 201);
     }
 
     const reportMatch = path.match(/^\/v1\/jobs\/([^/]+)\/report$/);

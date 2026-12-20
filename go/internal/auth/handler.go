@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -15,12 +16,18 @@ import (
 	"github.com/evanhfw/loker/go/internal/email"
 )
 
+// AccountObjectDeleter removes user-owned private objects on account deletion.
+type AccountObjectDeleter interface {
+	DeleteUserObjects(ctx context.Context, userID string) error
+}
+
 // Deps are the runtime dependencies of the auth routes.
 type Deps struct {
 	Config   Config
 	Store    Store
 	Provider OAuthProvider
 	Email    email.Sender
+	Storage  AccountObjectDeleter
 	Logger   *slog.Logger
 	Now      func() time.Time
 }
@@ -31,6 +38,7 @@ type Handler struct {
 	store    Store
 	provider OAuthProvider
 	email    email.Sender
+	storage  AccountObjectDeleter
 	logger   *slog.Logger
 	now      func() time.Time
 	limiter  *rateLimiter
@@ -56,14 +64,16 @@ func NewHandler(deps Deps) *Handler {
 		store:    deps.Store,
 		provider: deps.Provider,
 		email:    sender,
+		storage:  deps.Storage,
 		logger:   logger,
 		now:      now,
 		limiter:  newRateLimiter(cfg.RateLimitWindow),
 	}
 }
 
-// RegisterRoutes adds the auth API routes to mux.
-func RegisterRoutes(mux *http.ServeMux, deps Deps) {
+// RegisterRoutes adds the auth API routes to mux and returns the handler so
+// other API routes can reuse session/CSRF authentication.
+func RegisterRoutes(mux *http.ServeMux, deps Deps) *Handler {
 	h := NewHandler(deps)
 	mux.Handle("GET /v1/auth/csrf", h.wrap(h.handleCSRF))
 	mux.Handle("GET /v1/auth/session", h.wrap(h.handleSession))
@@ -76,6 +86,29 @@ func RegisterRoutes(mux *http.ServeMux, deps Deps) {
 	mux.Handle("POST /v1/auth/session/rotate", h.wrap(h.handleSessionRotate))
 	mux.Handle("POST /v1/auth/account/delete", h.wrap(h.handleAccountDelete))
 	mux.Handle("OPTIONS /v1/auth/", h.wrap(h.handlePreflight))
+	return h
+}
+
+// Ready reports whether auth storage and secrets are configured.
+func (h *Handler) Ready() bool {
+	return h.store != nil && h.cfg.authConfigured()
+}
+
+// Authenticate resolves the session cookie and writes a 401 response when the
+// caller is not authenticated.
+func (h *Handler) Authenticate(w http.ResponseWriter, r *http.Request) (User, bool) {
+	user, _, _, _, ok := h.requireUser(w, r)
+	return user, ok
+}
+
+// CheckCSRF validates the signed CSRF cookie, matching header, and origin.
+func (h *Handler) CheckCSRF(w http.ResponseWriter, r *http.Request) bool {
+	return h.requireCSRF(w, r)
+}
+
+// OriginAllowed reports whether origin is in the configured allowlist.
+func (h *Handler) OriginAllowed(origin string) bool {
+	return h.cfg.originAllowed(origin)
 }
 
 func (h *Handler) wrap(next http.HandlerFunc) http.Handler {
@@ -371,12 +404,24 @@ func (h *Handler) handleMagicLinkRequest(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		link := appendQuery(redirectURI, url.Values{"token": {token}})
+		rendered, renderErr := email.RenderMagicLink(email.MagicLinkData{
+			Link:      link,
+			ExpiresIn: h.cfg.MagicLinkTTL,
+		})
+		if renderErr != nil {
+			h.logError(r, "render magic link email failed", renderErr)
+			writeAuthJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not process request"})
+			return
+		}
 		msg := email.Message{
-			From:    h.cfg.EmailFrom,
-			To:      emailAddr,
-			Subject: "Your Loker sign-in link",
-			Text: fmt.Sprintf("Sign in to Loker: %s\n\nThis link expires in %d minutes and can only be used once.\n",
-				link, int(h.cfg.MagicLinkTTL.Minutes())),
+			From:           h.cfg.EmailFrom,
+			To:             emailAddr,
+			Subject:        rendered.Subject,
+			Text:           rendered.Text,
+			HTML:           rendered.HTML,
+			Template:       email.TemplateMagicLink,
+			UserID:         user.ID,
+			IdempotencyKey: "magic_link:" + tokenHash,
 		}
 		if err := h.email.Send(r.Context(), msg); err != nil {
 			h.logError(r, "send magic link email failed", err)
@@ -682,6 +727,16 @@ func (h *Handler) handleAccountDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Delete private objects first; if object cleanup fails, fail closed and
+	// keep the account so the user can retry instead of leaving orphaned bytes.
+	if h.storage != nil {
+		if err := h.storage.DeleteUserObjects(r.Context(), user.ID); err != nil {
+			h.logger.ErrorContext(r.Context(), "account object deletion failed",
+				"error_type", fmt.Sprintf("%T", err))
+			writeAuthJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "could not delete account data"})
+			return
+		}
+	}
 	if err := h.store.RequestAccountDeletion(r.Context(), user.ID, h.now()); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			writeAuthJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
@@ -692,7 +747,9 @@ func (h *Handler) handleAccountDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.clearCookies(w)
-	h.logger.InfoContext(r.Context(), "account deletion requested")
+	// The account is purged immediately, so no post-deletion outbox row or
+	// security notice is enqueued (it would either leak deleted PII or fail FK).
+	h.logger.InfoContext(r.Context(), "account deletion completed")
 	writeAuthJSON(w, http.StatusAccepted, map[string]string{"status": "pending_deletion"})
 }
 

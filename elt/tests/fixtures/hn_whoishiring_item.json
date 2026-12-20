@@ -1,0 +1,23 @@
+{
+  "id": 42424242,
+  "type": "story",
+  "title": "Ask HN: Who is hiring? (December 2026)",
+  "created_at_i": 1796083200,
+  "children": [
+    {
+      "id": 42424301,
+      "created_at_i": 1796086800,
+      "text": "<p>Example Analytics | Data Analyst | Remote (global) | $90k-$120k | <a href=\"https://example.invalid/jobs/analyst\" rel=\"nofollow\">https://example.invalid/jobs/analyst</a></p><p>Build reporting pipelines with SQL and Python. Fully remote, async team.</p>"
+    },
+    {
+      "id": 42424302,
+      "created_at_i": 1796087100,
+      "text": "<p>Example Risk Co | Compliance Analyst | Jakarta, Indonesia | Onsite</p><p>Review transaction monitoring alerts and prepare compliance reports.</p>"
+    },
+    {
+      "id": 42424303,
+      "created_at_i": 1796087400,
+      "text": "<p>Noise comment without a role header</p>"
+    }
+  ]
+}

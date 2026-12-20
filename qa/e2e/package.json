@@ -1,0 +1,15 @@
+{
+  "name": "@loker/qa-e2e",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.2",
+  "scripts": {
+    "test:e2e": "playwright test",
+    "test:e2e:install": "playwright install chromium"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.11.0",
+    "@playwright/test": "^1.66.1",
+    "@types/bun": "^1.5.0"
+  }
+}

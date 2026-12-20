@@ -23,12 +23,18 @@ class FakeCursor:
     def execute(self, sql, params=None):
         self.conn.calls.append((sql, params))
         norm = " ".join(sql.split())
-        if "FROM silver.job j WHERE j.eligible" in norm:
+        if "WITH ranked AS" in norm:
             self.result = list(self.conn.pool)
             self.conn.pool_params = params
-        elif norm.startswith("UPDATE silver.job j SET status='stale'"):
+        elif norm.startswith("SELECT source, used FROM ops.sweep_budget"):
+            self.result = []
+        elif norm.startswith("INSERT INTO ops.sweep_budget"):
+            self.result = [{"used": 1}]
+        elif norm.startswith("SELECT count(*) AS open_reports"):
+            self.result = [{"open_reports": 0}]
+        elif norm.startswith("UPDATE silver.job j SET status = 'stale'"):
             self.rowcount = self.conn.stale_count
-        elif norm.startswith("UPDATE silver.job j SET status='zombie'"):
+        elif norm.startswith("UPDATE silver.job j SET status = 'zombie'"):
             self.rowcount = self.conn.zombie_count
         elif "RETURNING fetch_id" in norm:
             self.result = [{"fetch_id": self.conn.next_fetch_id()}]
@@ -153,15 +159,21 @@ def test_sweep_transitions_closed_soft404_redirect_active_and_transient(monkeypa
 
     closed_keys = []
     active_keys = []
+    pool_sql = ""
     for sql, params in conn.calls:
         norm = " ".join(sql.split())
-        if "SET status='closed'" in norm:
-            closed_keys.append(params[0])
-        if "SET last_seen=now(), last_verified_at=now(), status='active'" in norm:
-            active_keys.append(params[0])
+        if "WITH ranked AS" in norm:
+            pool_sql = norm
+        if "SET status = 'closed'" in norm and "status_reason = %s" in norm and params:
+            closed_keys.append(params[-1])
+        if "SET last_seen = %s" in norm and "status = 'active'" in norm:
+            active_keys.append(params[-1])
     assert closed_keys == [1, 2, 3, 4]
     # Job 5 was stale and verified 200 -> active; job 6 transient untouched.
     assert active_keys == [5]
+    # Priority sweeper checks user reports first, then oldest verified/seen.
+    assert "ops.close_report" in pool_sql
+    assert "COALESCE(j.last_verified_at, j.last_seen) ASC" in pool_sql
 
     fetcher = FakeFetcher.instances[-1]
     assert fetcher.requests_made == 6
@@ -170,10 +182,9 @@ def test_sweep_transitions_closed_soft404_redirect_active_and_transient(monkeypa
     assert parse_by_fetch[5] is True  # verified active
     assert parse_by_fetch[6] is False  # transient 503
 
-    # Pool query excludes budget-0 sources linkedin/jobstreet.
+    # Budget-0 LinkedIn/JobStreet sources receive no per-source pool slots.
     assert conn.pool_params is not None
-    excluded = conn.pool_params[0]
-    assert set(excluded) == {"linkedin", "jobstreet"}
+    assert conn.pool_params[1:4] == (0, 0, 10)
 
     final_update = conn.calls[-1]
     assert "UPDATE ops.run SET finished_at=now(), status='ok'" in final_update[0]
@@ -203,6 +214,7 @@ def test_sweep_respects_per_source_budget_and_blocked_sources(monkeypatch):
     assert result["errors"] == 0
     assert result["per_source_used"] == {"linkedin": 1}
     assert result["blocked_sources"] == {"glints": "429 circuit breaker"}
+    assert any("INSERT INTO ops.sweep_budget" in sql for sql, _ in conn.calls)
     fetcher = FakeFetcher.instances[-1]
     assert fetcher.requested == [
         ("linkedin", "sweep", "https://example.invalid/jobs/1"),
@@ -215,16 +227,18 @@ def test_stale_and_zombie_updates_issue_expected_sql_and_return_rowcounts():
 
     assert ingest.stale_update(conn) == 4
     stale_sql, stale_params = conn.calls[-1]
-    assert "SET status='stale'" in stale_sql
-    assert "status='active'" in stale_sql
+    assert "SET status = 'stale'" in stale_sql
+    assert "status_reason = 'ttl_expired'" in stale_sql
+    assert "status = 'active'" in stale_sql
     assert "ttl_days" in stale_sql
-    assert stale_params is None
+    assert stale_params is not None and len(stale_params) == 2
 
     assert ingest.zombie_update(conn) == 2
-    zombie_sql, _ = conn.calls[-1]
-    assert "SET status='zombie'" in zombie_sql
+    zombie_sql, zombie_params = conn.calls[-1]
+    assert "SET status = 'zombie'" in zombie_sql
     assert "status IN ('active', 'stale')" in zombie_sql
     assert "zombie_after_days" in zombie_sql
+    assert zombie_params is not None and len(zombie_params) == 1
     assert conn.commits == 2
 
 

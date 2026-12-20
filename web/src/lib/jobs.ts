@@ -91,6 +91,22 @@ export interface JobsResponse {
   count?: number;
 }
 
+export type ClosedJobStatus = 'closed' | 'stale' | 'zombie';
+
+export interface JobTombstone {
+  job_key: number;
+  slug: string;
+  status: ClosedJobStatus;
+  status_reason: string | null;
+  title: string;
+  company: string;
+  location: string;
+  last_checked_at: string | null;
+  last_verified_at: string | null;
+  expires_at: string | null;
+  apply_disabled: true;
+}
+
 export interface JobQuery {
   q: string;
   location: string;
@@ -266,6 +282,41 @@ export function parsePublicJob(raw: unknown, now = new Date()): PublicJob | null
     verified: true,
     last_verified_at: lastVerifiedAt,
     posted_at: postedAt,
+  };
+}
+
+export function parseJobTombstone(raw: unknown): JobTombstone | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const jobKey = Reflect.get(raw, 'job_key');
+  const slug = nonEmptyString(Reflect.get(raw, 'slug'));
+  const statusRaw = Reflect.get(raw, 'status');
+  const status =
+    statusRaw === 'closed' || statusRaw === 'stale' || statusRaw === 'zombie'
+      ? statusRaw
+      : null;
+  if (
+    typeof jobKey !== 'number' ||
+    !Number.isFinite(jobKey) ||
+    !slug ||
+    !isSafeSlug(slug) ||
+    !status
+  ) {
+    return null;
+  }
+  const lastChecked =
+    parseDate(Reflect.get(raw, 'last_checked_at')) ?? parseDate(Reflect.get(raw, 'last_verified_at'));
+  return {
+    job_key: jobKey,
+    slug,
+    status,
+    status_reason: optionalString(Reflect.get(raw, 'status_reason')),
+    title: nonEmptyString(Reflect.get(raw, 'title')) ?? 'Closed job',
+    company: nonEmptyString(Reflect.get(raw, 'company')) ?? '',
+    location: nonEmptyString(Reflect.get(raw, 'location')) ?? '',
+    last_checked_at: lastChecked,
+    last_verified_at: parseDate(Reflect.get(raw, 'last_verified_at')),
+    expires_at: parseDate(Reflect.get(raw, 'expires_at')),
+    apply_disabled: true,
   };
 }
 

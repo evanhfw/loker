@@ -17,6 +17,7 @@ import {
   type SpanExporter,
 } from '@opentelemetry/sdk-trace';
 import { Counter, Histogram, Registry } from 'prom-client';
+import { redactField, redactText } from './redaction';
 
 export type LogLevel = 'info' | 'error';
 
@@ -143,7 +144,7 @@ export function createLogger(
     const entry: Record<string, unknown> = {
       time: new Date().toISOString(),
       level,
-      msg: message,
+      msg: redactText(message),
       service: config.service,
       env: config.env,
       version: config.version,
@@ -158,7 +159,7 @@ export function createLogger(
     }
     for (const [key, value] of Object.entries(fields || {})) {
       if (value !== undefined && SAFE_LOG_FIELDS[key]) {
-        entry[key] = value;
+        entry[key] = redactField(value);
       }
     }
     stream(JSON.stringify(entry));

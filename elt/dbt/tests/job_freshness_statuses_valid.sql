@@ -5,10 +5,11 @@ with freshness as (
 select source, 'freshness counters invalid' as failure
 from freshness
 where active_jobs < 0
+   or stale_jobs < 0
    or zombie_jobs < 0
    or closed_jobs < 0
    or total_jobs < 0
-   or active_jobs + zombie_jobs + closed_jobs > total_jobs
+   or active_jobs + stale_jobs + zombie_jobs + closed_jobs <> total_jobs
 union all
 select 'ALL', 'freshness ALL row does not match source rows' as failure
 where (

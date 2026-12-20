@@ -21,7 +21,7 @@ case "$environment" in
   staging)
     deploy_dir=/opt/loker-staging
     project=loker-staging
-    services="web app api ai"
+    services="web app api ai worker"
     ;;
   production)
     deploy_dir=/opt/loker

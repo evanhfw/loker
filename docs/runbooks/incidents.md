@@ -4,7 +4,7 @@ Quick first-response procedures for Loker on **sumo-jkt** (apps, `pg-shared`, mo
 
 ## First steps and constraints
 
-- Note UTC time, environment (`loker-staging` / `loker-prod`), deployed SHA (from `/opt/loker*` compose images), and visible symptoms. Never paste secrets, DSNs, tokens, CVs, or user PII into issues, chat, screenshots, or logs.
+- Note UTC time, environment (`loker-staging` / `loker-prod`), deployed SHA (from `/opt/loker*` compose images), and visible symptoms. Never paste secrets, DSNs, tokens, CVs, or user PII into issues, chat, screenshots, or logs. Full rotation/history/GitHub steps: [`secrets.md`](secrets.md).
 - **sumo-jkt has 7.5 GiB RAM shared** by monitoring, Scoreboard, and all Loker services; memory pressure can take down multiple services. **`pg-shared` is one shared Postgres host** for Loker app/staging/ELT and Scoreboard, so DB incidents affect all of them. z6 is only ELT + OVMS. Postgres backs the app queue (no Redis/RabbitMQ).
 - Escalate to **Evan (`@evanhfw`)** before restoring over live data, dropping databases, force-pushing history, or changing provider/Cloudflare/Google settings. Never run destructive Docker commands (`down -v`, volume removal) or `TRUNCATE`/mass deletes.
 - Fast status from the host:
@@ -99,7 +99,7 @@ Responses:
 
 ## LLM spend kill-switch
 
-**Current state:** global daily cap/kill-switch configuration is tracked in [#25](https://github.com/evanhfw/loker/issues/25) and is not implemented in the skeleton yet. Immediate containment is to stop the LLM-calling services and, if abuse is suspected, revoke the provider key.
+**Current state:** guardrails from [#25](https://github.com/evanhfw/loker/issues/25) are implemented in `python/src/loker_ai/guardrails.py` and `config.py`: set `LLM_KILL_SWITCH=true` (or `LLM_DISABLED=true`) to block all LLM calls, set a positive global daily cap `LLM_SPEND_CAP_USD`, and tune per-user quotas with `CHAT_LIMIT`/`TAILOR_LIMIT`/`CV_PARSE_LIMIT`. Blocked calls emit safe `abuse guardrail triggered` logs and `loker_abuse_events_total{guardrail,outcome}` (no PII). Immediate containment is still to stop the LLM-calling services and, if abuse is suspected, revoke the provider key.
 
 On sumo-jkt (prod; use `-p loker-staging` for staging):
 
@@ -118,12 +118,12 @@ psql -h 127.0.0.1 -p 5433 -U loker_web_ro -d loker_app \
 To block spend beyond a stop:
 
 1. Rotate/revoke the LLM provider key (see credential checklist below), then edit the host `.env` with an editor (mode `600`) to remove/replace `LLM_API_KEY`; never echo the value. Restarting without a valid key stops new calls.
-2. When #25 lands, use its documented global daily cap and kill-switch variable names (update [`../env-inventory.md`](../env-inventory.md) and `.env.example`), set the kill switch in the host env, and restart `ai` + `worker`. Verify `/healthz` still responds and `llm_usage` stops increasing.
-3. Resume only after the owner sets/approves the budget: clear the kill switch/raise cap, restart `ai` + `worker`, verify new usage rows and dashboard metrics (#4), and check queue backlog drains slowly.
+2. Set `LLM_KILL_SWITCH=true` (or lower `LLM_SPEND_CAP_USD`) in the host env file (mode `600`) and restart `ai` + `worker`; see [`../security.md`](../security.md#guardrail-configuration) and [`../env-inventory.md`](../env-inventory.md). Verify `/healthz` still responds, `llm_usage` stops increasing, and `loker_abuse_events_total{guardrail="llm_kill_switch"}` increments.
+3. Resume only after the owner sets/approves the budget: clear the kill switch/raise cap to a positive `LLM_SPEND_CAP_USD`, restart `ai` + `worker`, verify new usage rows and dashboard metrics (#4), and check queue backlog drains slowly.
 
 ## Leaked credential checklist
 
-Assume any credential pasted into chat/issues/logs or committed publicly is compromised. Never repeat the value; work by variable name and host path from [`../env-inventory.md`](../env-inventory.md).
+Assume any credential pasted into chat/issues/logs or committed publicly is compromised. Never repeat the value; work by variable name and host path from [`../env-inventory.md`](../env-inventory.md) and follow [`secrets.md`](secrets.md) for WAHA/RTSP/frigate-ha, TIA Algolia, GitHub, R2, OAuth, email, and history-cleanup specifics.
 
 1. **Contain and identify:** note variable name, owning service, host path, and how it leaked (no value). If abuse is active, stop the affected service(s) with Compose on sumo-jkt or the ELT timer/unit on z6.
 2. **Revoke/rotate at the source immediately:**
@@ -139,9 +139,10 @@ Assume any credential pasted into chat/issues/logs or committed publicly is comp
      # Repeat the psql \password step for each affected role:
      # loker_ai, loker_web_ro, owner roles, and staging equivalents.
      ```
-   - Session/magic-link secrets: generate a new random value, update host env with an editor (mode `600`), restart the owning service; this invalidates existing sessions/links as expected.
+  - Session/magic-link secrets: generate a new random value, update host env with an editor (mode `600`), restart the owning service; this invalidates existing sessions/links as expected.
+  - Email provider key / unsubscribe / webhook secrets: see [`../email.md`](../email.md). Set `EMAIL_LIVE_SEND=false` (or `EMAIL_PROVIDER=test`/`noop`) as the send kill switch, inspect `app.email_outbox`/`app.email_suppression` with host-local credentials, and never paste recipients, payloads, or tokens into issues/chat. Resend API key rotation: revoke in Resend dashboard, update host env (mode `600`), restart `worker`; webhook secret update also requires restarting `api`.
 3. **Update host env files:** only the relevant mode `600` file (`/opt/loker*/.env`, owner migration env, `Z6_ELT_ENV`, Grafana env). Preserve permissions and never commit.
 4. **Restart and verify:** restart owning Compose services (`docker compose -p loker-prod up -d <service>`/`restart`) or reload the z6 timer; verify health via [`deploy.md`](deploy.md), ELT next run, and that the old credential is rejected.
 5. **Check for exposure:** run `gitleaks git --redact --verbose .` if available; inspect logs/traces for accidental use with the old value (do not copy secrets into issues); if a DB credential was exposed, consider terminating unknown sessions after rotation.
-6. **History cleanup:** if a real credential was ever committed to a public repo, follow [#5](https://github.com/evanhfw/loker/issues/5) (coordinate history scrub/force-push and keep `loker-pipeline` private until audited). Rotating first is mandatory regardless of history cleanup.
-7. **Record:** open/append to an incident issue with timeline, affected variable names, rotation confirmation, and follow-ups — zero secret values. Review whether dashboards/alerts (#4) need tuning.
+6. **History cleanup:** if a real credential was ever committed to a public or private repo, follow [#5](https://github.com/evanhfw/loker/issues/5) and [`secrets.md`](secrets.md) (backup, coordinate `git filter-repo`, force-push, verify old commits gone; keep `loker-pipeline` private until audited and keep `homelab-docker` scrubbed after commit `57f5964`). Rotating first is mandatory regardless of history cleanup.
+7. **Record:** open/append to an incident issue with timeline, affected variable names, rotation confirmation, and follow-ups — zero secret values. Review whether dashboards/alerts (#4) need tuning; verify host env files with `python3 scripts/check_host_env.py --host sumo-jkt`/`--host z6` and confirm public repo/GitHub security checks with `scripts/github_security.sh --check evanhfw/loker`.

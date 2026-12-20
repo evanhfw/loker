@@ -1,0 +1,5 @@
+name: Loker CodeQL configuration
+paths-ignore:
+  # Legacy Vite design prototype; never built or deployed. Production UI lives
+  # in web/ (Astro) and app/ (SvelteKit).
+  - prototype

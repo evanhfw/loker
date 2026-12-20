@@ -330,6 +330,9 @@ def _parse_years(description: str) -> tuple[int | None, int | None, dict]:
         plus = bool(m.group("plus") or m.group("plus2"))
         exp_after = bool(_EXP_AFTER_RE.match(after))
         exp_before = bool(_EXP_BEFORE_RE.search(before[-60:]))
+        # "Usia 18-30 tahun" / "age 18-30" is an age limit, not experience.
+        if re.search(r"(?:usia|umur|berusia|age)\s*(?:minimal|min\.?|maksimal|max\.?)?\s*$", near_before, re.I):
+            continue
         upper_only = bool(_UPPER_ONLY_RE.search(near_before))
         if _CONTRACT_AFTER_RE.match(after) and not exp_after and not plus:
             continue

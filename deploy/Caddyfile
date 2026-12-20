@@ -16,12 +16,12 @@ loker.evanhfw.my.id {
 		-Server
 	}
 
-	@api path /api/* /v1/* /auth/*
+	@api path /v1/* /api/v1/* /auth/* /api/auth/*
 	handle @api {
-		reverse_proxy 127.0.0.1:18080
+		reverse_proxy 127.0.0.1:38080
 	}
 
-	@app path /login* /logout* /onboarding* /studio* /bank* /picks* /tracker* /settings* /_app/*
+	@app path /login* /logout* /onboarding* /profile* /studio* /resume-studio* /cover-letters* /artifacts* /bank* /picks* /tracker* /settings* /api/app/* /_app/*
 	handle @app {
 		reverse_proxy 127.0.0.1:18300
 	}
@@ -44,12 +44,12 @@ loker-staging.evanhfw.my.id {
 	header Referrer-Policy strict-origin-when-cross-origin
 	header -Server
 
-	@api path /api/* /v1/* /auth/*
+	@api path /v1/* /api/v1/* /auth/* /api/auth/*
 	handle @api {
 		reverse_proxy 127.0.0.1:28080
 	}
 
-	@app path /login* /logout* /onboarding* /studio* /bank* /picks* /tracker* /settings* /_app/*
+	@app path /login* /logout* /onboarding* /profile* /studio* /resume-studio* /cover-letters* /artifacts* /bank* /picks* /tracker* /settings* /api/app/* /_app/*
 	handle @app {
 		reverse_proxy 127.0.0.1:28300
 	}
