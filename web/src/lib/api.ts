@@ -50,6 +50,7 @@ export class JobsApiError extends Error {
 export interface FetchJobsOptions {
   origin?: string;
   limit?: number;
+  offset?: number;
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
   env?: Env;
@@ -63,11 +64,13 @@ function requestHeaders(): Record<string, string> {
 export async function fetchPublicJobs(options: FetchJobsOptions = {}): Promise<PublicJob[]> {
   const origin = httpOrigin(options.origin, getApiOrigin(options.env));
   const limit = Math.min(Math.max(options.limit ?? 100, 1), 100);
+  const offset = Math.max(options.offset ?? 0, 0);
   const fetchImpl = options.fetchImpl ?? fetch;
   const signal = options.signal ?? AbortSignal.timeout(4000);
+  const query = offset > 0 ? `?limit=${limit}&offset=${offset}` : `?limit=${limit}`;
   let response: Response;
   try {
-    response = await fetchImpl(`${origin}/v1/jobs?limit=${limit}`, {
+    response = await fetchImpl(`${origin}/v1/jobs${query}`, {
       headers: requestHeaders(),
       signal,
     });
@@ -87,6 +90,23 @@ export async function fetchPublicJobs(options: FetchJobsOptions = {}): Promise<P
     throw new JobsApiError('jobs API returned invalid JSON', 502);
   }
   return parsePublicJobsResponse(body, options.now);
+}
+
+/**
+ * Fetch the full public board by following the API's offset pagination.
+ * The board renders filters and pagination client-side, so partial data would
+ * silently hide older verified jobs.
+ */
+export async function fetchAllPublicJobs(options: FetchJobsOptions = {}): Promise<PublicJob[]> {
+  const pageLimit = 100;
+  const all: PublicJob[] = [];
+  const maxPages = 200;
+  for (let pageIndex = 0; pageIndex < maxPages; pageIndex += 1) {
+    const page = await fetchPublicJobs({ ...options, limit: pageLimit, offset: all.length });
+    all.push(...page);
+    if (page.length < pageLimit) break;
+  }
+  return all;
 }
 
 export type PublicJobDetail =

@@ -3,7 +3,7 @@ import Layout from '../../layouts/Layout.astro';
 import JobFilters from '../../components/JobFilters.astro';
 import JobCard from '../../components/JobCard.astro';
 import Pagination from '../../components/Pagination.astro';
-import { fetchPublicJobs, getAppOrigin, getSiteOrigin } from '../../lib/api';
+import { fetchAllPublicJobs, getAppOrigin, getSiteOrigin } from '../../lib/api';
 import {
   EMPLOYMENT_LABELS,
   LEVEL_LABELS,
@@ -48,7 +48,7 @@ const openTrackerHref = appOrigin ? `${appOrigin}/tracker` : '/jobs';
 let allJobs: PublicJob[] = [];
 let loadError = false;
 try {
-  allJobs = await fetchPublicJobs({ limit: 100 });
+  allJobs = await fetchAllPublicJobs();
 } catch {
   loadError = true;
 }
