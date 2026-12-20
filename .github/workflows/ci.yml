@@ -544,6 +544,7 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
           source-root: ${{ matrix.source-root }}
+          config-file: .github/codeql/codeql-config.yml
       - name: Build Go
         if: matrix.language == 'go'
         working-directory: go

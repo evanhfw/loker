@@ -212,18 +212,19 @@ def canonical_url(url: str, source: str | None = None) -> str:
     except Exception:
         return url
     scheme = (p.scheme or "https").lower()
-    host = (p.netloc or "").lower()
+    host = (p.hostname or "").lower()
     if host.startswith("www."):
         host = host[4:]
     path = re.sub(r"/+", "/", p.path or "/")
     if len(path) > 1:
         path = path.rstrip("/")
-    if "linkedin.com" in host:
+    if host == "linkedin.com" or host.endswith(".linkedin.com"):
         m = re.search(r"/jobs/view/(?:[^/]*?-)?(\d{6,})", path)
         if m:
             return f"https://www.linkedin.com/jobs/view/{m.group(1)}/"
         return f"https://www.linkedin.com{path}"
-    if "jobstreet" in host:
+    if (host == "jobstreet.com" or host.endswith(".jobstreet.com")
+            or host.endswith(".jobstreet.co.id")):
         m = re.search(r"/job/(\d{5,})", path)
         if m:
             return f"https://id.jobstreet.com/job/{m.group(1)}"
@@ -233,10 +234,13 @@ def canonical_url(url: str, source: str | None = None) -> str:
 
 
 def infer_source_from_url(url: str) -> str:
-    h = (urlsplit(url).netloc or "").lower()
+    h = (urlsplit(url).hostname or "").lower()
+    if h.startswith("www."):
+        h = h[4:]
     table = [
         ("linkedin.com", "linkedin"),
-        ("jobstreet", "jobstreet"),
+        ("jobstreet.com", "jobstreet"),
+        ("jobstreet.co.id", "jobstreet"),
         ("glints.com", "glints"),
         ("kalibrr.com", "kalibrr"),
         ("dealls.com", "dealls"),
@@ -248,12 +252,12 @@ def infer_source_from_url(url: str) -> str:
         ("arbeitnow.com", "arbeitnow"),
         ("weworkremotely.com", "weworkremotely"),
         ("ey.com", "ey"),
-        ("kpmg", "kpmg"),
+        ("kpmg.com", "kpmg"),
         ("deloitte.com", "deloitte"),
-        ("pwc", "pwc"),
+        ("pwc.com", "pwc"),
     ]
     for needle, src in table:
-        if needle in h:
+        if h == needle or h.endswith("." + needle):
             return src
     return "other"
 
