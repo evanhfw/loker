@@ -1,0 +1,15 @@
+[Unit]
+Description=Loker encrypted offsite Postgres backup to private Cloudflare R2
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+# Host-only mode 600 file with backup env (R2_BACKUP_* / BACKUP_PG_* / APP_ENV=production).
+EnvironmentFile=/home/ubuntu/loker-backup.env
+# Adjust to the repo checkout on sumo-jkt (host-local, outside /opt/loker runtime dirs).
+WorkingDirectory=/opt/loker-repo/python
+ExecStart=/home/ubuntu/.local/bin/uv run --frozen python -m loker_ai.offsite_backup backup
+TimeoutStartSec=1800
+Nice=10

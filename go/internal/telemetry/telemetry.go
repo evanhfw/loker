@@ -219,23 +219,36 @@ func (h *logHandler) Enabled(ctx context.Context, level slog.Level) bool {
 }
 
 func (h *logHandler) Handle(ctx context.Context, record slog.Record) error {
-	record.AddAttrs(
+	safe := slog.NewRecord(record.Time, record.Level, Redact(record.Message), record.PC)
+	record.Attrs(func(attr slog.Attr) bool {
+		if item, ok := redactAttr(attr); ok {
+			safe.AddAttrs(item)
+		}
+		return true
+	})
+	safe.AddAttrs(
 		slog.String("service", h.service),
 		slog.String("env", h.env),
 		slog.String("version", h.version),
 	)
 	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
-		record.AddAttrs(
+		safe.AddAttrs(
 			slog.String("trace_id", sc.TraceID().String()),
 			slog.String("span_id", sc.SpanID().String()),
 		)
 	}
-	return h.inner.Handle(ctx, record)
+	return h.inner.Handle(ctx, safe)
 }
 
 func (h *logHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	safe := make([]slog.Attr, 0, len(attrs))
+	for _, attr := range attrs {
+		if item, ok := redactAttr(attr); ok {
+			safe = append(safe, item)
+		}
+	}
 	return &logHandler{
-		inner:   h.inner.WithAttrs(attrs),
+		inner:   h.inner.WithAttrs(safe),
 		service: h.service,
 		env:     h.env,
 		version: h.version,
