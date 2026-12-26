@@ -16,7 +16,7 @@
     "check:budget": "bun scripts/check-landing-budget.mjs"
   },
   "dependencies": {
-    "@astrojs/node": "11.2.1",
+    "@astrojs/node": "11.2.2",
     "@astrojs/svelte": "9.1.7",
     "@opentelemetry/api": "1.10.0",
     "@opentelemetry/context-async-hooks": "3.2.0",
